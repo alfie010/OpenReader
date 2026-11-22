@@ -2,16 +2,24 @@
 //  OpenReaderApp.swift
 //  OpenReader
 //
-//  Created by alfie on 2026/11/22.
-//
 
 import SwiftUI
 
 @main
 struct OpenReaderApp: App {
+    @SceneBuilder
     var body: some Scene {
+        #if os(macOS)
+        WindowGroup {
+            ContentView()
+                .frame(minWidth: 760, minHeight: 620)
+        }
+        .defaultSize(width: 1040, height: 760)
+        .windowResizability(.contentMinSize)
+        #else
         WindowGroup {
             ContentView()
         }
+        #endif
     }
 }
