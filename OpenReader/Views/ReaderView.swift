@@ -15,6 +15,7 @@ struct ReaderView: View {
     @State private var pager = PagerController()
     @State private var isChromeVisible = true
     @State private var isSettingsPresented = false
+    @State private var isTextPaginating = false
     @State private var saveTask: Task<Void, Never>?
     @FocusState private var isKeyboardFocused: Bool
 
@@ -40,7 +41,7 @@ struct ReaderView: View {
 
                 readerContent(metrics: metrics)
 
-                chrome
+                chrome(compact: metrics.isCompactHeight)
 
                 if !isChromeVisible {
                     pageWhisper
@@ -51,14 +52,17 @@ struct ReaderView: View {
             .focusable()
             .focused($isKeyboardFocused)
             .onKeyPress(.leftArrow) {
+                guard !isTextPaginating else { return .handled }
                 pager.requestPrevious()
                 return .handled
             }
             .onKeyPress(.rightArrow) {
+                guard !isTextPaginating else { return .handled }
                 pager.requestNext()
                 return .handled
             }
             .onKeyPress(.space) {
+                guard !isTextPaginating else { return .handled }
                 pager.requestNext()
                 return .handled
             }
@@ -83,12 +87,8 @@ struct ReaderView: View {
             .task(id: textLayoutTaskKey(metrics: metrics)) {
                 await paginateTextIfNeeded(metrics: metrics)
             }
-            .onChange(of: pager.currentPage) { _, newPage in
-                guard pager.isReady else { return }
-                if model.isText {
-                    model.updateTextOffset(forPage: newPage)
-                }
-                scheduleProgressSave()
+            .onChange(of: themeRawValue) { _, _ in
+                model.recolorPagination(theme: theme)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase != .active {
@@ -161,9 +161,11 @@ struct ReaderView: View {
         } else {
             InteractivePager(
                 controller: pager,
+                isInteractionEnabled: !isTextPaginating,
                 tapTopInset: metrics.chromeTopClearance,
                 tapBottomInset: metrics.chromeBottomClearance,
-                onCenterTap: toggleChrome
+                onCenterTap: toggleChrome,
+                onPageCommitted: handlePageCommitted
             ) { pageIndex in
                 textPage(at: pageIndex, metrics: metrics)
             }
@@ -196,9 +198,11 @@ struct ReaderView: View {
         if let renderer = model.pdfRenderer, model.hasReadableContent {
             InteractivePager(
                 controller: pager,
+                isInteractionEnabled: true,
                 tapTopInset: metrics.chromeTopClearance,
                 tapBottomInset: metrics.chromeBottomClearance,
-                onCenterTap: toggleChrome
+                onCenterTap: toggleChrome,
+                onPageCommitted: handlePageCommitted
             ) { pageIndex in
                 pdfPage(
                     at: pageIndex,
@@ -245,16 +249,16 @@ struct ReaderView: View {
         .frame(width: metrics.size.width, height: metrics.size.height)
     }
 
-    private var chrome: some View {
+    private func chrome(compact: Bool) -> some View {
         VStack(spacing: 0) {
-            topBar
-                .padding(.horizontal, 14)
-                .padding(.top, 6)
+            topBar(compact: compact)
+                .padding(.horizontal, compact ? 10 : 14)
+                .padding(.top, compact ? 2 : 6)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: compact ? 0 : 12)
 
-            bottomBar
-                .padding(.bottom, 8)
+            bottomBar(compact: compact)
+                .padding(.bottom, compact ? 2 : 8)
         }
         .opacity(isChromeVisible ? 1 : 0)
         .offset(y: isChromeVisible ? 0 : 8)
@@ -262,12 +266,12 @@ struct ReaderView: View {
         .animation(.easeInOut(duration: 0.2), value: isChromeVisible)
     }
 
-    private var topBar: some View {
+    private func topBar(compact: Bool) -> some View {
         HStack(spacing: 0) {
             chromeButton(systemName: "chevron.left", label: "返回书库") {
                 dismiss()
             }
-            .frame(width: 46, height: 46)
+            .frame(width: 44, height: 44)
 
             Spacer(minLength: 8)
 
@@ -285,14 +289,14 @@ struct ReaderView: View {
                 chromeButton(systemName: "textformat.size", label: "阅读设置") {
                     isSettingsPresented = true
                 }
-                .frame(width: 46, height: 46)
+                .frame(width: 44, height: 44)
             } else {
                 Color.clear
-                    .frame(width: 46, height: 46)
+                    .frame(width: 44, height: 44)
             }
         }
         .padding(.horizontal, 4)
-        .frame(height: 54)
+        .frame(height: compact ? 44 : 54)
         .frame(maxWidth: 760)
         .background {
             ZStack {
@@ -308,57 +312,60 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var bottomBar: some View {
-        HStack(spacing: 2) {
-            chromeButton(systemName: "chevron.left", label: "上一页") {
-                pager.requestPrevious()
-            }
-            .disabled(pager.isFirstPage)
-            .opacity(pager.isFirstPage ? 0.28 : 1)
-            .frame(width: 46, height: 46)
-
-            VStack(spacing: 6) {
-                Text("\(pager.currentPage + 1) / \(max(pager.pageCount, 1))")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.inkColor.opacity(0.86))
-
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(theme.inkColor.opacity(0.11))
-
-                        Capsule()
-                            .fill(theme.accentColor)
-                            .frame(width: proxy.size.width * displayedProgress)
-                    }
+    @ViewBuilder
+    private func bottomBar(compact: Bool) -> some View {
+        if pager.isReady {
+            HStack(spacing: 2) {
+                chromeButton(systemName: "chevron.left", label: "上一页") {
+                    pager.requestPrevious()
                 }
-                .frame(width: 86, height: 2)
-            }
-            .frame(minWidth: 96)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页")
+                .disabled(pager.isFirstPage || isTextPaginating)
+                .opacity((pager.isFirstPage || isTextPaginating) ? 0.28 : 1)
+                .frame(width: 44, height: 44)
 
-            chromeButton(systemName: "chevron.right", label: "下一页") {
-                pager.requestNext()
+                VStack(spacing: 6) {
+                    Text("\(pager.currentPage + 1) / \(max(pager.pageCount, 1))")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.inkColor.opacity(0.86))
+
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(theme.inkColor.opacity(0.11))
+
+                            Capsule()
+                                .fill(theme.accentColor)
+                                .frame(width: proxy.size.width * displayedProgress)
+                        }
+                    }
+                    .frame(width: 86, height: 2)
+                }
+                .frame(minWidth: 96)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页")
+
+                chromeButton(systemName: "chevron.right", label: "下一页") {
+                    pager.requestNext()
+                }
+                .disabled(pager.isLastPage || isTextPaginating)
+                .opacity((pager.isLastPage || isTextPaginating) ? 0.28 : 1)
+                .frame(width: 44, height: 44)
             }
-            .disabled(pager.isLastPage)
-            .opacity(pager.isLastPage ? 0.28 : 1)
-            .frame(width: 46, height: 46)
-        }
-        .padding(.horizontal, 6)
-        .frame(height: 56)
-        .background {
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(theme.pageColor.opacity(0.42))
+            .padding(.horizontal, 6)
+            .frame(height: compact ? 44 : 56)
+            .background {
+                ZStack {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(theme.pageColor.opacity(0.42))
+                }
             }
+            .overlay {
+                Capsule()
+                    .strokeBorder(theme.inkColor.opacity(0.09), lineWidth: 0.7)
+            }
+            .shadow(color: .black.opacity(theme == .night ? 0.28 : 0.08), radius: 18, x: 0, y: 8)
         }
-        .overlay {
-            Capsule()
-                .strokeBorder(theme.inkColor.opacity(0.09), lineWidth: 0.7)
-        }
-        .shadow(color: .black.opacity(theme == .night ? 0.28 : 0.08), radius: 18, x: 0, y: 8)
     }
 
     private var displayedProgress: Double {
@@ -375,7 +382,7 @@ struct ReaderView: View {
             Image(systemName: systemName)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.inkColor)
-                .frame(width: 46, height: 46)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ReaderIconButtonStyle())
@@ -463,47 +470,68 @@ struct ReaderView: View {
         TextLayoutTaskKey(
             bookID: book.id,
             contentRevision: model.contentRevision,
-            width: Int(metrics.textSize.width.rounded()),
-            height: Int(metrics.textSize.height.rounded()),
+            layout: metrics.textLayout,
             fontSize: fontSize,
-            lineSpacing: lineSpacingRawValue,
-            theme: themeRawValue
+            lineSpacing: lineSpacingRawValue
         )
     }
 
     private func paginateTextIfNeeded(metrics: ReaderMetrics) async {
+        let layout = metrics.textLayout
         guard model.isText,
               !model.isLoading,
               model.loadError == nil,
               model.text != nil,
-              metrics.textSize.width > 2,
-              metrics.textSize.height > 2
+              layout.size.width > 2,
+              layout.size.height > 2
         else {
             return
         }
 
         if model.contentRevision == 0 { return }
 
-        try? await Task.sleep(for: .milliseconds(70))
+        isTextPaginating = true
+        defer {
+            if !Task.isCancelled {
+                isTextPaginating = false
+            }
+        }
+
+        try? await Task.sleep(for: .milliseconds(120))
         guard !Task.isCancelled else { return }
 
-        guard let targetPage = model.paginate(
-            pageSize: metrics.textSize,
+        let spacing = (fontSize * lineSpacing.factor).rounded()
+        guard let targetPage = await model.paginateAsync(
+            pageLayout: layout,
             fontSize: fontSize,
-            lineSpacing: lineSpacing,
-            theme: theme
+            lineSpacing: spacing,
+            color: theme.inkPlatformColor
         ) else {
             return
         }
 
-        pager.configure(
-            pageCount: model.pageCount,
-            page: targetPage,
-            isReady: model.hasReadableContent
-        )
-        if model.hasReadableContent {
-            model.updateTextOffset(forPage: targetPage)
+        guard !Task.isCancelled else { return }
+
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            pager.configure(
+                pageCount: model.pageCount,
+                page: targetPage,
+                isReady: model.hasReadableContent
+            )
         }
+        if model.hasReadableContent {
+            scheduleProgressSave()
+        }
+    }
+
+    private func handlePageCommitted(_ page: Int) {
+        guard pager.isReady else { return }
+        if model.isText {
+            model.updateTextOffset(forPage: page)
+        }
+        scheduleProgressSave()
     }
 
     private func scheduleProgressSave() {
@@ -517,16 +545,10 @@ struct ReaderView: View {
 
     private func saveProgress() {
         guard pager.isReady, pager.pageCount > 0 else { return }
-        let characterOffset: Int
-        if model.isText, let pagination = model.pagination {
-            characterOffset = pagination.characterOffset(forPage: pager.currentPage)
-        } else {
-            characterOffset = 0
-        }
         library.updateProgress(
             bookID: book.id,
             pageIndex: pager.currentPage,
-            characterOffset: characterOffset,
+            characterOffset: model.isText ? model.currentTextOffset : 0,
             fraction: model.progress(forPage: pager.currentPage)
         )
     }
@@ -539,16 +561,16 @@ private struct ReaderMetrics {
         self.size = size
     }
 
-    private var isCompactHeight: Bool {
+    var isCompactHeight: Bool {
         size.height < 520
     }
 
     var contentTop: CGFloat {
-        isCompactHeight ? 66 : 82
+        isCompactHeight ? 46 : 82
     }
 
     var contentBottom: CGFloat {
-        isCompactHeight ? 72 : 96
+        isCompactHeight ? 46 : 96
     }
 
     var contentHeight: CGFloat {
@@ -556,14 +578,27 @@ private struct ReaderMetrics {
     }
 
     var horizontalInset: CGFloat {
+        if isCompactHeight && usesTwoColumns {
+            return 10
+        }
         let proportional = size.width * 0.065
         return min(max(proportional, 24), 76)
     }
 
-    var textSize: CGSize {
-        CGSize(
-            width: min(size.width - horizontalInset * 2, 680),
-            height: contentHeight
+    var usesTwoColumns: Bool {
+        size.width > size.height && size.width >= 600
+    }
+
+    var textLayout: TextPageLayout {
+        let maxWidth: CGFloat = usesTwoColumns ? 940 : 680
+        let availableWidth = max(1, size.width - horizontalInset * 2)
+        return TextPageLayout(
+            size: CGSize(
+                width: min(availableWidth, maxWidth),
+                height: contentHeight
+            ),
+            columnCount: usesTwoColumns ? 2 : 1,
+            gutter: usesTwoColumns ? 36 : 0
         )
     }
 
@@ -572,7 +607,7 @@ private struct ReaderMetrics {
     }
 
     var chromeTopClearance: CGFloat {
-        contentTop - 6
+        contentTop
     }
 
     var chromeBottomClearance: CGFloat {
@@ -583,11 +618,9 @@ private struct ReaderMetrics {
 private struct TextLayoutTaskKey: Hashable {
     let bookID: UUID
     let contentRevision: Int
-    let width: Int
-    let height: Int
+    let layout: TextPageLayout
     let fontSize: Double
     let lineSpacing: String
-    let theme: String
 }
 
 private struct ReaderIconButtonStyle: ButtonStyle {

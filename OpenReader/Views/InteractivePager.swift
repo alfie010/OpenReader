@@ -12,12 +12,14 @@ final class PagerController {
     private(set) var currentPage = 0
     private(set) var pageCount = 1
     private(set) var isReady = false
+    private(set) var configurationToken = UUID()
     var request: PageRequest?
 
     var isFirstPage: Bool { currentPage <= 0 }
     var isLastPage: Bool { currentPage >= pageCount - 1 }
 
     func configure(pageCount: Int, page: Int, isReady: Bool) {
+        configurationToken = UUID()
         self.pageCount = max(1, pageCount)
         self.isReady = isReady
         let clamped = min(max(page, 0), self.pageCount - 1)
@@ -51,9 +53,11 @@ final class PagerController {
 
 struct InteractivePager<PageContent: View>: View {
     @Bindable var controller: PagerController
+    let isInteractionEnabled: Bool
     let tapTopInset: CGFloat
     let tapBottomInset: CGFloat
     let onCenterTap: () -> Void
+    let onPageCommitted: (Int) -> Void
     @ViewBuilder let content: (Int) -> PageContent
 
     @Environment(\.colorScheme) private var colorScheme
@@ -61,6 +65,7 @@ struct InteractivePager<PageContent: View>: View {
     @State private var dragOffset: CGFloat = 0
     @State private var isAnimating = false
     @State private var pageWidth: CGFloat = 1
+    @State private var turnGeneration = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -81,6 +86,7 @@ struct InteractivePager<PageContent: View>: View {
             .frame(width: width, height: height, alignment: .leading)
             .clipped()
             .contentShape(Rectangle())
+            .allowsHitTesting(isInteractionEnabled)
             .overlay {
                 if dragOffset < -1 || dragOffset > 1 {
                     let seam = dragOffset < 0 ? width + dragOffset : dragOffset
@@ -114,8 +120,8 @@ struct InteractivePager<PageContent: View>: View {
             }
             .onChange(of: width) { _, newValue in
                 pageWidth = newValue
-                if !isAnimating {
-                    dragOffset = 0
+                if isAnimating || dragOffset != 0 {
+                    cancelCurrentTurn()
                 }
             }
         }
@@ -123,8 +129,15 @@ struct InteractivePager<PageContent: View>: View {
             handleRequestIfNeeded()
         }
         .onChange(of: controller.pageCount) { _, _ in
-            dragOffset = 0
-            isAnimating = false
+            cancelCurrentTurn()
+        }
+        .onChange(of: controller.configurationToken) { _, _ in
+            cancelCurrentTurn()
+        }
+        .onChange(of: isInteractionEnabled) { _, enabled in
+            if !enabled {
+                cancelCurrentTurn()
+            }
         }
         .onChange(of: controller.currentPage) { _, _ in
             if !isAnimating {
@@ -152,7 +165,7 @@ struct InteractivePager<PageContent: View>: View {
     private func dragGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                guard !isAnimating, controller.isReady else { return }
+                guard isInteractionEnabled, !isAnimating, controller.isReady else { return }
                 var translation = value.translation.width
                 if controller.isFirstPage && translation > 0 {
                     translation *= 0.22
@@ -162,7 +175,7 @@ struct InteractivePager<PageContent: View>: View {
                 dragOffset = translation
             }
             .onEnded { value in
-                guard !isAnimating, controller.isReady else { return }
+                guard isInteractionEnabled, !isAnimating, controller.isReady else { return }
                 let threshold = max(56, width * 0.18)
                 let predicted = value.predictedEndTranslation.width
                 let shouldGoNext = predicted < -threshold || value.translation.width < -threshold
@@ -181,7 +194,7 @@ struct InteractivePager<PageContent: View>: View {
     }
 
     private func handleTap(at location: CGPoint, width: CGFloat, height: CGFloat) {
-        guard controller.isReady else { return }
+        guard controller.isReady, isInteractionEnabled else { return }
         guard location.y > tapTopInset,
               location.y < height - tapBottomInset
         else {
@@ -201,6 +214,7 @@ struct InteractivePager<PageContent: View>: View {
     }
 
     private func handleRequestIfNeeded() {
+        guard isInteractionEnabled else { return }
         guard let request = controller.request,
               !isAnimating,
               request.target != controller.currentPage
@@ -213,11 +227,13 @@ struct InteractivePager<PageContent: View>: View {
         } else {
             controller.setCurrentPage(request.target)
             dragOffset = 0
+            onPageCommitted(request.target)
         }
     }
 
     private func finishTurn(to target: Int, width: CGFloat) {
-        guard !isAnimating,
+        guard isInteractionEnabled,
+              !isAnimating,
               target >= 0,
               target < controller.pageCount,
               target != controller.currentPage
@@ -228,11 +244,14 @@ struct InteractivePager<PageContent: View>: View {
         let origin = controller.currentPage
         let direction: CGFloat = target > origin ? -1 : 1
         let distance = max(width, 1)
+        let generation = turnGeneration
         isAnimating = true
 
         withAnimation(.easeOut(duration: 0.26)) {
             dragOffset = direction * distance
         } completion: {
+            guard generation == turnGeneration else { return }
+
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) {
@@ -240,11 +259,22 @@ struct InteractivePager<PageContent: View>: View {
                 dragOffset = 0
                 isAnimating = false
             }
+            onPageCommitted(target)
 
             Task { @MainActor in
                 await Task.yield()
                 handleRequestIfNeeded()
             }
+        }
+    }
+
+    private func cancelCurrentTurn() {
+        turnGeneration &+= 1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            dragOffset = 0
+            isAnimating = false
         }
     }
 }

@@ -130,7 +130,11 @@ actor PDFDocumentRenderer {
     }
 
     nonisolated static func writeCover(from pdfURL: URL, to destinationURL: URL) async {
-        guard let renderer = try? PDFDocumentRenderer(url: pdfURL),
+        let renderer = await Task.detached(priority: .utility) {
+            try? PDFDocumentRenderer(url: pdfURL)
+        }.value
+
+        guard let renderer,
               let image = await renderer.image(
                 at: 0,
                 maxPixelWidth: 900,

@@ -6,21 +6,46 @@ import UIKit
 import AppKit
 #endif
 
-struct TextLayoutStyle: Hashable {
+nonisolated struct TextLayoutStyle: Hashable, Sendable {
     let fontSize: CGFloat
     let lineSpacing: CGFloat
+}
 
-    init(fontSize: CGFloat, lineSpacingOption: ReaderLineSpacing) {
-        self.fontSize = fontSize
-        lineSpacing = (fontSize * lineSpacingOption.factor).rounded()
+nonisolated struct TextPageLayout: Hashable, Sendable {
+    let size: CGSize
+    let columnCount: Int
+    let gutter: CGFloat
+
+    init(size: CGSize, columnCount: Int, gutter: CGFloat = 0) {
+        self.size = size
+        self.columnCount = max(1, columnCount)
+        self.gutter = max(0, gutter)
+        if self.columnCount > 1 {
+            let usableWidth = max(1, self.size.width - CGFloat(self.columnCount - 1) * self.gutter)
+            columnWidth = usableWidth / CGFloat(self.columnCount)
+        } else {
+            columnWidth = self.size.width
+        }
+    }
+
+    let columnWidth: CGFloat
+
+    func columnRect(at index: Int) -> CGRect {
+        CGRect(
+            x: CGFloat(index) * (columnWidth + gutter),
+            y: 0,
+            width: columnWidth,
+            height: size.height
+        )
     }
 }
 
-struct TextPagination {
+nonisolated struct TextPagination: @unchecked Sendable {
     let id = UUID()
     let text: String
     let ranges: [NSRange]
-    let pageSize: CGSize
+    let columnRanges: [[NSRange]]
+    let layout: TextPageLayout
     let style: TextLayoutStyle
     let framesetter: CTFramesetter
 
@@ -32,11 +57,22 @@ struct TextPagination {
         (text as NSString).length
     }
 
+    var pageSize: CGSize {
+        layout.size
+    }
+
     func range(at index: Int) -> NSRange {
         guard ranges.indices.contains(index) else {
             return NSRange(location: 0, length: 0)
         }
         return ranges[index]
+    }
+
+    func columns(at index: Int) -> [NSRange] {
+        guard columnRanges.indices.contains(index) else {
+            return [NSRange(location: 0, length: 0)]
+        }
+        return columnRanges[index]
     }
 
     func pageText(at index: Int) -> String {
@@ -67,20 +103,49 @@ struct TextPagination {
         guard characterCount > 0 else { return 0 }
         return min(max(Double(range(at: index).location) / Double(characterCount), 0), 1)
     }
+
+    nonisolated func replacingFramesetter(_ framesetter: CTFramesetter) -> TextPagination {
+        TextPagination(
+            text: text,
+            ranges: ranges,
+            columnRanges: columnRanges,
+            layout: layout,
+            style: style,
+            framesetter: framesetter
+        )
+    }
+}
+
+nonisolated struct TextPaginationPreparation: @unchecked Sendable {
+    let text: String
+    let layout: TextPageLayout
+    let style: TextLayoutStyle
+    let framesetter: CTFramesetter
 }
 
 enum TextPaginator {
-    static func paginate(
+    /// Builds the attributed string and framesetter on the main actor. The
+    /// expensive page-layout pass is performed later by `paginate(prepared:)`.
+    static func prepare(
         text: String,
-        pageSize: CGSize,
+        layout: TextPageLayout,
         style: TextLayoutStyle,
         color: ReaderColor
-    ) -> TextPagination {
-        let safeSize = CGSize(
-            width: max(1, pageSize.width.rounded(.down)),
-            height: max(1, pageSize.height.rounded(.down))
+    ) -> TextPaginationPreparation {
+        let framesetter = makeFramesetter(text: text, style: style, color: color)
+        return TextPaginationPreparation(
+            text: text,
+            layout: layout,
+            style: style,
+            framesetter: framesetter
         )
+    }
 
+    static func makeFramesetter(
+        text: String,
+        style: TextLayoutStyle,
+        color: ReaderColor
+    ) -> CTFramesetter {
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineBreakMode = .byWordWrapping
         paragraphStyle.lineSpacing = style.lineSpacing
@@ -94,59 +159,109 @@ enum TextPaginator {
             .foregroundColor: color
         ]
         let attributedText = NSAttributedString(string: text, attributes: attributes)
-        let framesetter = CTFramesetterCreateWithAttributedString(attributedText)
+        return CTFramesetterCreateWithAttributedString(attributedText)
+    }
 
-        guard !text.isEmpty, safeSize.width > 2, safeSize.height > 2 else {
+    /// Runs off the main actor. The returned pagination keeps the same
+    /// framesetter so rendering uses the exact layout measured here.
+    nonisolated static func paginate(
+        prepared: TextPaginationPreparation
+    ) -> TextPagination? {
+        let layout = prepared.layout
+        let text = prepared.text
+        let style = prepared.style
+        let framesetter = prepared.framesetter
+        let characterCount = (text as NSString).length
+        let pageSize = CGSize(
+            width: max(1, layout.size.width.rounded(.down)),
+            height: max(1, layout.size.height.rounded(.down))
+        )
+        let safeLayout = TextPageLayout(
+            size: pageSize,
+            columnCount: layout.columnCount,
+            gutter: layout.gutter
+        )
+
+        guard characterCount > 0, pageSize.width > 2, pageSize.height > 2 else {
             return TextPagination(
                 text: text,
                 ranges: [NSRange(location: 0, length: 0)],
-                pageSize: safeSize,
+                columnRanges: [[NSRange(location: 0, length: 0)]],
+                layout: safeLayout,
                 style: style,
                 framesetter: framesetter
             )
         }
 
-        let path = CGPath(
-            rect: CGRect(origin: .zero, size: safeSize),
-            transform: nil
-        )
-
-        var ranges: [NSRange] = []
+        var pageRanges: [NSRange] = []
+        var pageColumns: [[NSRange]] = []
         var location = 0
-        let characterCount = attributedText.length
 
         while location < characterCount {
-            let frame = CTFramesetterCreateFrame(
-                framesetter,
-                CFRange(location: location, length: 0),
-                path,
-                nil
-            )
-            let visibleRange = CTFrameGetVisibleStringRange(frame)
-            guard visibleRange.length > 0 else { break }
-            let range = NSRange(location: visibleRange.location, length: visibleRange.length)
-            ranges.append(range)
-            location = NSMaxRange(range)
+            if Task.isCancelled { return nil }
+
+            var columns: [NSRange] = []
+            for columnIndex in 0..<safeLayout.columnCount {
+                let path = CGPath(rect: safeLayout.columnRect(at: columnIndex), transform: nil)
+                let frame = CTFramesetterCreateFrame(
+                    framesetter,
+                    CFRange(location: location, length: 0),
+                    path,
+                    nil
+                )
+                let visibleRange = CTFrameGetVisibleStringRange(frame)
+                guard visibleRange.length > 0 else { break }
+                let columnRange = NSRange(
+                    location: visibleRange.location,
+                    length: visibleRange.length
+                )
+                columns.append(columnRange)
+                location = NSMaxRange(columnRange)
+                if location >= characterCount { break }
+            }
+
+            guard let firstColumn = columns.first, let lastColumn = columns.last else {
+                break
+            }
+
+            let pageStart = firstColumn.location
+            let pageEnd = NSMaxRange(lastColumn)
+            pageRanges.append(NSRange(location: pageStart, length: pageEnd - pageStart))
+            pageColumns.append(columns)
         }
 
-        if ranges.isEmpty {
-            ranges = [NSRange(location: 0, length: characterCount)]
+        if pageRanges.isEmpty {
+            pageRanges = [NSRange(location: 0, length: characterCount)]
+            pageColumns = [[NSRange(location: 0, length: characterCount)]]
         }
 
         return TextPagination(
             text: text,
-            ranges: ranges,
-            pageSize: safeSize,
+            ranges: pageRanges,
+            columnRanges: pageColumns,
+            layout: safeLayout,
             style: style,
             framesetter: framesetter
         )
+    }
+
+    static func recolored(
+        _ pagination: TextPagination,
+        color: ReaderColor
+    ) -> TextPagination {
+        let framesetter = makeFramesetter(
+            text: pagination.text,
+            style: pagination.style,
+            color: color
+        )
+        return pagination.replacingFramesetter(framesetter)
     }
 }
 
 private extension Array {
     /// Returns the first index for which the predicate is true, assuming it is
     /// true for a suffix of the array.
-    func partitioningIndex(where predicate: (Element) -> Bool) -> Int {
+    nonisolated func partitioningIndex(where predicate: (Element) -> Bool) -> Int {
         var low = 0
         var high = count
         while low < high {

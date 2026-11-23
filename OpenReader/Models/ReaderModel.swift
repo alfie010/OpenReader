@@ -55,7 +55,9 @@ final class ReaderModel {
                 }.value
                 text = loadedText
             case .pdf:
-                let renderer = try PDFDocumentRenderer(url: url)
+                let renderer = try await Task.detached(priority: .userInitiated) {
+                    try PDFDocumentRenderer(url: url)
+                }.value
                 pdfRenderer = renderer
                 pdfPageSizes = renderer.pageSizes
             }
@@ -68,39 +70,52 @@ final class ReaderModel {
     }
 
     /// Repaginates text and returns the page holding the current reading position.
-    func paginate(
-        pageSize: CGSize,
+    func paginateAsync(
+        pageLayout: TextPageLayout,
         fontSize: CGFloat,
-        lineSpacing: ReaderLineSpacing,
-        theme: ReaderTheme
-    ) -> Int? {
+        lineSpacing: CGFloat,
+        color: ReaderColor
+    ) async -> Int? {
         guard let text else { return nil }
-        guard pageSize.width > 2, pageSize.height > 2 else { return nil }
+        guard pageLayout.size.width > 2, pageLayout.size.height > 2 else { return nil }
 
-        let style = TextLayoutStyle(fontSize: fontSize, lineSpacingOption: lineSpacing)
-        let key = TextLayoutKey(
-            width: pageSize.width.rounded(),
-            height: pageSize.height.rounded(),
-            style: style,
-            theme: theme.rawValue
-        )
-        guard key != lastTextLayoutKey else {
-            return pagination?.pageIndex(containingCharacter: currentTextOffset)
+        let style = TextLayoutStyle(fontSize: fontSize, lineSpacing: lineSpacing)
+        let key = TextLayoutKey(layout: pageLayout, style: style)
+        if key == lastTextLayoutKey,
+           let pagination {
+            return pagination.pageIndex(containingCharacter: currentTextOffset)
         }
 
-        let result = TextPaginator.paginate(
+        let offset = currentTextOffset
+        let prepared = TextPaginator.prepare(
             text: text,
-            pageSize: pageSize,
+            layout: pageLayout,
             style: style,
-            color: theme.inkPlatformColor
+            color: color
         )
+
+        let worker = Task.detached(priority: .userInitiated) {
+            TextPaginator.paginate(prepared: prepared)
+        }
+        let result = await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+
+        guard !Task.isCancelled, let result else { return nil }
+
         lastTextLayoutKey = key
         pagination = result
-        return result.pageIndex(containingCharacter: currentTextOffset)
+        return result.pageIndex(containingCharacter: offset)
     }
 
-    func accessibilityText(at index: Int) -> String {
-        pagination?.pageText(at: index) ?? ""
+    func recolorPagination(theme: ReaderTheme) {
+        guard let pagination else { return }
+        self.pagination = TextPaginator.recolored(
+            pagination,
+            color: theme.inkPlatformColor
+        )
     }
 
     func updateTextOffset(forPage index: Int) {
@@ -122,8 +137,6 @@ final class ReaderModel {
 }
 
 private struct TextLayoutKey: Hashable {
-    let width: CGFloat
-    let height: CGFloat
+    let layout: TextPageLayout
     let style: TextLayoutStyle
-    let theme: String
 }

@@ -24,25 +24,29 @@ enum CoreTextPageDrawing {
         pageIndex: Int,
         in context: CGContext
     ) {
-        let pageRange = pagination.range(at: pageIndex)
-        guard pageRange.length > 0 else { return }
+        let columnRanges = pagination.columns(at: pageIndex)
+        guard !columnRanges.isEmpty else { return }
 
         context.saveGState()
         context.textMatrix = .identity
         context.translateBy(x: 0, y: pagination.pageSize.height)
         context.scaleBy(x: 1, y: -1)
 
-        let path = CGPath(
-            rect: CGRect(origin: .zero, size: pagination.pageSize),
-            transform: nil
-        )
-        let frame = CTFramesetterCreateFrame(
-            pagination.framesetter,
-            CFRange(location: pageRange.location, length: 0),
-            path,
-            nil
-        )
-        CTFrameDraw(frame, context)
+        for (columnIndex, columnRange) in columnRanges.enumerated() {
+            guard columnRange.length > 0 else { continue }
+            let path = CGPath(
+                rect: pagination.layout.columnRect(at: columnIndex),
+                transform: nil
+            )
+            let frame = CTFramesetterCreateFrame(
+                pagination.framesetter,
+                CFRange(location: columnRange.location, length: 0),
+                path,
+                nil
+            )
+            CTFrameDraw(frame, context)
+        }
+
         context.restoreGState()
     }
 }

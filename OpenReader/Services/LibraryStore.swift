@@ -78,11 +78,22 @@ final class LibraryStore {
             title = format == .pdf ? "未命名 PDF" : "未命名文本"
         }
 
-        if format == .pdf, let pdf = PDFDocument(url: destination),
-           let metadataTitle = pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String {
-            let cleaned = metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            if cleaned.count >= 2 && cleaned.count <= 80 {
-                title = cleaned
+        if format == .pdf {
+            let destinationURL = destination
+            let metadataTitle: String? = await Task.detached(priority: .utility) { () -> String? in
+                guard let pdf = PDFDocument(url: destinationURL),
+                      let value = pdf.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+                else {
+                    return nil
+                }
+                return value
+            }.value
+
+            if let metadataTitle {
+                let cleaned = metadataTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleaned.count >= 2 && cleaned.count <= 80 {
+                    title = cleaned
+                }
             }
         }
 
