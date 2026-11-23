@@ -16,6 +16,7 @@ struct ReaderView: View {
     @State private var isChromeVisible = true
     @State private var isSettingsPresented = false
     @State private var isTextPaginating = false
+    @State private var canonicalTextLayout: TextPageLayout?
     @State private var saveTask: Task<Void, Never>?
     @FocusState private var isKeyboardFocused: Bool
 
@@ -84,8 +85,16 @@ struct ReaderView: View {
                 }
                 isKeyboardFocused = true
             }
-            .task(id: textLayoutTaskKey(metrics: metrics)) {
-                await paginateTextIfNeeded(metrics: metrics)
+            .task(id: textLayoutTaskKey) {
+                await paginateTextIfNeeded()
+            }
+            .onChange(of: proxy.size, initial: true) { _, newSize in
+                guard newSize.width > 2, newSize.height > 2 else { return }
+                if canonicalTextLayout == nil {
+                    canonicalTextLayout = makeCanonicalLayout(
+                        metrics: ReaderMetrics(size: newSize)
+                    )
+                }
             }
             .onChange(of: themeRawValue) { _, _ in
                 model.recolorPagination(theme: theme)
@@ -174,18 +183,25 @@ struct ReaderView: View {
 
     @ViewBuilder
     private func textPage(at pageIndex: Int, metrics: ReaderMetrics) -> some View {
-        if let pagination = model.pagination {
+        if let pagination = model.pagination,
+           let canonicalTextLayout {
+            let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+
             ZStack {
-                TextPageCanvas(pagination: pagination, pageIndex: pageIndex)
-                    .frame(
-                        width: pagination.pageSize.width,
-                        height: pagination.pageSize.height
-                    )
-                    .clipped()
-                    .position(
-                        x: metrics.size.width / 2,
-                        y: metrics.contentTop + pagination.pageSize.height / 2
-                    )
+                TextPageCanvas(
+                    pagination: pagination,
+                    pageIndex: pageIndex,
+                    renderLayout: renderLayout
+                )
+                .frame(
+                    width: renderLayout.size.width,
+                    height: renderLayout.size.height
+                )
+                .clipped()
+                .position(
+                    x: metrics.size.width / 2,
+                    y: metrics.contentTop + renderLayout.size.height / 2
+                )
             }
             .frame(width: metrics.size.width, height: metrics.size.height)
         } else {
@@ -466,24 +482,24 @@ struct ReaderView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func textLayoutTaskKey(metrics: ReaderMetrics) -> TextLayoutTaskKey {
+    private var textLayoutTaskKey: TextLayoutTaskKey {
         TextLayoutTaskKey(
             bookID: book.id,
             contentRevision: model.contentRevision,
-            layout: metrics.textLayout,
+            canonicalLayout: canonicalTextLayout,
             fontSize: fontSize,
             lineSpacing: lineSpacingRawValue
         )
     }
 
-    private func paginateTextIfNeeded(metrics: ReaderMetrics) async {
-        let layout = metrics.textLayout
-        guard model.isText,
+    private func paginateTextIfNeeded() async {
+        guard let canonicalTextLayout,
+              model.isText,
               !model.isLoading,
               model.loadError == nil,
               model.text != nil,
-              layout.size.width > 2,
-              layout.size.height > 2
+              canonicalTextLayout.size.width > 2,
+              canonicalTextLayout.size.height > 2
         else {
             return
         }
@@ -502,7 +518,7 @@ struct ReaderView: View {
 
         let spacing = (fontSize * lineSpacing.factor).rounded()
         guard let targetPage = await model.paginateAsync(
-            pageLayout: layout,
+            pageLayout: canonicalTextLayout,
             fontSize: fontSize,
             lineSpacing: spacing,
             color: theme.inkPlatformColor
@@ -523,6 +539,34 @@ struct ReaderView: View {
         }
         if model.hasReadableContent {
             scheduleProgressSave()
+        }
+    }
+
+    /// A fixed logical page. The page count and text ranges never change when
+    /// the device rotates; only the rendering splits the same page into columns.
+    private func makeCanonicalLayout(metrics: ReaderMetrics) -> TextPageLayout {
+        if metrics.usesTwoColumns {
+            let availableWidth = max(1, metrics.size.width - metrics.horizontalInset * 2)
+            let pageWidth = min(availableWidth, 1200)
+            let columnWidth = max(120, (pageWidth - 36) / 2)
+            let height = min(metrics.contentHeight * 2, 1080)
+            return TextPageLayout(
+                size: CGSize(width: columnWidth, height: height),
+                columnCount: 1
+            )
+        } else {
+            let width = min(
+                max(1, metrics.size.width - metrics.horizontalInset * 2),
+                680
+            )
+            let shortSide = min(metrics.size.width, metrics.size.height)
+            let landscapeChrome: CGFloat = shortSide < 520 ? 118 : 200
+            let estimatedLandscapeColumnHeight = max(180, shortSide - landscapeChrome)
+            let height = min(metrics.contentHeight, 2 * estimatedLandscapeColumnHeight)
+            return TextPageLayout(
+                size: CGSize(width: width, height: height),
+                columnCount: 1
+            )
         }
     }
 
@@ -579,7 +623,7 @@ private struct ReaderMetrics {
 
     var horizontalInset: CGFloat {
         if isCompactHeight && usesTwoColumns {
-            return 10
+            return 8
         }
         let proportional = size.width * 0.065
         return min(max(proportional, 24), 76)
@@ -589,17 +633,24 @@ private struct ReaderMetrics {
         size.width > size.height && size.width >= 600
     }
 
-    var textLayout: TextPageLayout {
-        let maxWidth: CGFloat = usesTwoColumns ? 940 : 680
-        let availableWidth = max(1, size.width - horizontalInset * 2)
-        return TextPageLayout(
-            size: CGSize(
-                width: min(availableWidth, maxWidth),
-                height: contentHeight
-            ),
-            columnCount: usesTwoColumns ? 2 : 1,
-            gutter: usesTwoColumns ? 36 : 0
-        )
+    func renderTextLayout(canonical: TextPageLayout) -> TextPageLayout {
+        if usesTwoColumns {
+            let availableWidth = max(1, size.width - horizontalInset * 2)
+            let preferredWidth = canonical.columnWidth * 2 + 36
+            let pageWidth = preferredWidth <= availableWidth
+                ? preferredWidth
+                : availableWidth
+            return TextPageLayout(
+                size: CGSize(width: pageWidth, height: contentHeight),
+                columnCount: 2,
+                gutter: 36
+            )
+        } else {
+            return TextPageLayout(
+                size: canonical.size,
+                columnCount: 1
+            )
+        }
     }
 
     var pdfHorizontalInset: CGFloat {
@@ -618,7 +669,7 @@ private struct ReaderMetrics {
 private struct TextLayoutTaskKey: Hashable {
     let bookID: UUID
     let contentRevision: Int
-    let layout: TextPageLayout
+    let canonicalLayout: TextPageLayout?
     let fontSize: Double
     let lineSpacing: String
 }
