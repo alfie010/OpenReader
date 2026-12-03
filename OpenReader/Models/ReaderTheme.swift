@@ -23,6 +23,14 @@ enum ReaderTheme: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var pageBackside: RGB {
+        switch self {
+        case .paper: RGB(0xEEE6D6)
+        case .sage: RGB(0xE2E8D9)
+        case .night: RGB(0x121410)
+        }
+    }
+
     var background: RGB {
         switch self {
         case .paper: RGB(0xEFE6D6)
@@ -62,15 +70,18 @@ enum ReaderTheme: String, CaseIterable, Identifiable, Hashable {
     var accentColor: Color { accent.color() }
     var inkPlatformColor: ReaderColor { ink.platformColor }
     var accentPlatformColor: ReaderColor { accent.platformColor }
+    var pageBacksidePlatformColor: ReaderColor { pageBackside.platformColor }
 
     var preferredColorScheme: ColorScheme {
         self == .night ? .dark : .light
     }
 }
 
-enum ReaderLineSpacing: String, CaseIterable, Identifiable {
+enum ReaderTypographyPreset: String, CaseIterable, Identifiable {
     case compact
+    case snug
     case normal
+    case comfortable
     case relaxed
 
     var id: String { rawValue }
@@ -78,24 +89,37 @@ enum ReaderLineSpacing: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .compact: "紧凑"
+        case .snug: "偏小"
         case .normal: "标准"
+        case .comfortable: "舒适"
         case .relaxed: "宽松"
         }
     }
 
-    var factor: CGFloat {
+    var fontSize: CGFloat {
         switch self {
-        case .compact: 0.30
-        case .normal: 0.47
-        case .relaxed: 0.66
+        case .compact: 17.5
+        case .snug: 20.5
+        case .normal: 23.5
+        case .comfortable: 26.5
+        case .relaxed: 29.5
+        }
+    }
+
+    var lineSpacing: CGFloat {
+        switch self {
+        case .compact: 7.5
+        case .snug: 10.5
+        case .normal: 14
+        case .comfortable: 17.5
+        case .relaxed: 21.5
         }
     }
 }
 
 enum ReaderSettingsKeys {
-    static let fontSize = "reader.fontSize"
     static let theme = "reader.theme"
-    static let lineSpacing = "reader.lineSpacing"
+    static let typographyPreset = "reader.lineSpacing"
 }
 
 enum ReaderFonts {

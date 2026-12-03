@@ -1,27 +1,74 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 struct ReaderView: View {
     let book: ReaderBook
+    let onSelectBook: ((ReaderBook) -> Void)?
 
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    @AppStorage(ReaderSettingsKeys.fontSize) private var fontSize: Double = 19
     @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
-    @AppStorage(ReaderSettingsKeys.lineSpacing) private var lineSpacingRawValue: String = ReaderLineSpacing.normal.rawValue
+    @AppStorage(ReaderSettingsKeys.typographyPreset) private var typographyPresetRawValue: String = ReaderTypographyPreset.normal.rawValue
+    @AppStorage("reader.annotationColor") private var preferredAnnotationColorRawValue: String = AnnotationColor.amber.rawValue
+    @AppStorage("reader.annotationStyle") private var preferredAnnotationStyleRawValue: String = AnnotationStyle.highlight.rawValue
 
     @State private var model: ReaderModel
     @State private var pager = PagerController()
     @State private var isChromeVisible = true
     @State private var isSettingsPresented = false
+    @State private var isAnnotationsListPresented = false
+    @State private var isChaptersListPresented = false
+    @State private var isBibTeXSheetPresented = false
+    @State private var isPDFAnnotationsListPresented = false
+    @State private var isPageJumpPresented = false
+    @State private var isBookAIQAPresented = false
+    @State private var selectionAIQAContext: AISelectionQAContext?
+    @State private var selectionTranslationState: SelectionTranslationState?
+    @State private var translationTask: Task<Void, Never>?
+    @State private var isPDFSearchPresented = false
+    @State private var isPDFSearchListExpanded = false
+    @State private var pdfSearchQuery = ""
+    @State private var pdfSearchMatches: [PDFSearchMatch] = []
+    @State private var activePDFSearchIndex: Int?
+    @State private var isPDFSearching = false
+    @State private var pdfSearchTask: Task<Void, Never>?
+    @FocusState private var isPDFSearchFocused: Bool
+    @State private var isHandwritingMode = false
+    @State private var handwritingController = HandwritingToolController()
+    @State private var pdfViewport = PDFViewportState()
+    @State private var latestReaderMetrics: ReaderMetrics?
+    @State private var hasRestoredPDFViewport = false
     @State private var isTextPaginating = false
     @State private var canonicalTextLayout: TextPageLayout?
     @State private var saveTask: Task<Void, Never>?
+    @State private var activeSelection: TextRange?
+    @State private var selectionDragAnchor: Int?
+    @State private var focusedAnnotationID: UUID?
+    @State private var activePDFSelection: PDFActiveSelection?
+    @State private var pdfSelectionDragAnchor: CGPoint?
+    @State private var focusedPDFAnnotationID: UUID?
+    @State private var isDraggingTextSelection = false
+    @State private var jumpHighlightAnnotationID: UUID?
+    @State private var jumpHighlightTask: Task<Void, Never>?
+    @State private var jumpBackStack: [JumpOrigin] = []
+    @State private var noteEditorContext: NoteEditorContext?
+    @State private var pdfNoteEditorContext: PDFNoteEditorContext?
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
+    @State private var isLandscapeSidebarMode = false
+    @State private var isLeftLibrarySidebarPresented = false
+    @State private var latestOuterWidth: CGFloat = 0
     @FocusState private var isKeyboardFocused: Bool
 
-    init(book: ReaderBook) {
+    init(book: ReaderBook, onSelectBook: ((ReaderBook) -> Void)? = nil) {
         self.book = book
+        self.onSelectBook = onSelectBook
         _model = State(initialValue: ReaderModel(book: book))
     }
 
@@ -29,50 +76,347 @@ struct ReaderView: View {
         ReaderTheme(rawValue: themeRawValue) ?? .paper
     }
 
-    private var lineSpacing: ReaderLineSpacing {
-        ReaderLineSpacing(rawValue: lineSpacingRawValue) ?? .normal
+    private var typographyPreset: ReaderTypographyPreset {
+        ReaderTypographyPreset(rawValue: typographyPresetRawValue) ?? .normal
+    }
+
+    private var preferredAnnotationColor: AnnotationColor {
+        AnnotationColor(rawValue: preferredAnnotationColorRawValue) ?? .amber
+    }
+
+    private var preferredAnnotationStyle: AnnotationStyle {
+        AnnotationStyle(rawValue: preferredAnnotationStyleRawValue) ?? .highlight
+    }
+
+    private var hasAnnotationOverlay: Bool {
+        activeSelection != nil ||
+            focusedAnnotationID != nil ||
+            activePDFSelection != nil ||
+            focusedPDFAnnotationID != nil ||
+            selectionTranslationState != nil
+    }
+
+    private var currentBook: ReaderBook {
+        library.books.first(where: { $0.id == book.id }) ?? book
+    }
+
+    private var currentBookTitle: String {
+        currentBook.title
+    }
+
+    private var bookAnnotations: [TextAnnotation] {
+        _ = library.annotationStore.revision
+        return library.annotationStore.annotations(for: book.id)
+    }
+
+    private var pdfBookAnnotations: [PDFAnnotationItem] {
+        _ = library.pdfAnnotationStore.revision
+        return library.pdfAnnotationStore.annotations(for: book.id)
+    }
+
+    private var hasBibTeXEntry: Bool {
+        _ = library.bibTeXStore.revision
+        return library.bibTeXStore.entry(for: book.id) != nil
+    }
+
+    private var hasActiveRightSidebarPanel: Bool {
+        isBookAIQAPresented ||
+            selectionAIQAContext != nil ||
+            isAnnotationsListPresented ||
+            isPDFAnnotationsListPresented ||
+            noteEditorContext != nil ||
+            pdfNoteEditorContext != nil
+    }
+
+    private var isShowingRightSidebar: Bool {
+        isLandscapeSidebarMode && hasActiveRightSidebarPanel
+    }
+
+    private func closeAllSidebarPanels() {
+        isBookAIQAPresented = false
+        selectionAIQAContext = nil
+        isAnnotationsListPresented = false
+        isPDFAnnotationsListPresented = false
+        noteEditorContext = nil
+        pdfNoteEditorContext = nil
+    }
+
+    private func portraitSheetBinding(_ source: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { !isLandscapeSidebarMode && source.wrappedValue },
+            set: { newValue in
+                if !newValue && !isLandscapeSidebarMode {
+                    source.wrappedValue = false
+                }
+            }
+        )
+    }
+
+    private func portraitItemBinding<T>(_ source: Binding<T?>) -> Binding<T?> {
+        Binding(
+            get: { isLandscapeSidebarMode ? nil : source.wrappedValue },
+            set: { newValue in
+                if newValue == nil && !isLandscapeSidebarMode {
+                    source.wrappedValue = nil
+                }
+            }
+        )
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            let metrics = ReaderMetrics(size: proxy.size)
+        GeometryReader { outerProxy in
+            let sidebarEligible = outerProxy.size.width > outerProxy.size.height && outerProxy.size.width >= 760
+            let showDockedLeftSidebar = sidebarEligible && isLeftLibrarySidebarPresented
+            let showSidebar = sidebarEligible && hasActiveRightSidebarPanel
+            let leftSidebarWidth = min(max(outerProxy.size.width * 0.27, 276), 320)
+            let sidebarWidth = min(max(outerProxy.size.width * 0.36, 360), 440)
 
             ZStack {
                 readerBackground
 
-                readerContent(metrics: metrics)
+                HStack(spacing: 0) {
+                    if showDockedLeftSidebar {
+                        leftLibrarySidebarView
+                            .frame(width: leftSidebarWidth)
+                            .padding(.top, 10)
+                            .padding(.leading, 10)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
 
-                chrome(compact: metrics.isCompactHeight)
+                    GeometryReader { proxy in
+                        let metrics = ReaderMetrics(size: proxy.size, fullWindowSize: outerProxy.size)
 
-                if !isChromeVisible {
+                        ZStack {
+                            readerContent(metrics: metrics)
+
+                #if !canImport(UIKit)
+                if isHandwritingMode, pager.isReady {
+                    if model.isText {
+                        TXTHandwritingLiveCanvas(
+                            bookID: book.id,
+                            pageIndex: pager.currentPage,
+                            displaySize: metrics.size,
+                            handwritingMap: txtHandwritingMap(for: pager.currentPage, metrics: metrics),
+                            store: library.pdfDrawingStore,
+                            toolController: handwritingController
+                        )
+                    } else {
+                        pdfHandwritingLiveLayer(metrics: metrics)
+                    }
+                }
+                #endif
+
+                if model.isText, hasAnnotationOverlay, !isDraggingTextSelection {
+                    annotationOverlayLayer(metrics: metrics)
+                } else if !model.isText, hasAnnotationOverlay, !isDraggingTextSelection {
+                    pdfAnnotationOverlayLayer(metrics: metrics)
+                }
+
+                chrome(metrics: metrics)
+
+                if !model.isText, isPDFSearchPresented, pager.isReady {
+                    pdfSearchOverlay(metrics: metrics)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
+                if isHandwritingMode, pager.isReady {
+                    VStack {
+                        Spacer()
+                        HandwritingToolbar(
+                            controller: handwritingController,
+                            theme: theme,
+                            onDone: {
+                                withAnimation(.snappy(duration: 0.2)) {
+                                    isHandwritingMode = false
+                                }
+                            }
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, isChromeVisible ? (metrics.isCompactHeight ? 54 : 74) : 18)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+
+                if !isChromeVisible && !hasAnnotationOverlay && !isHandwritingMode {
                     pageWhisper
                         .transition(.opacity)
+                }
+
+                if !model.isText, !isChromeVisible, !isHandwritingMode, !hasAnnotationOverlay, pdfViewport.isZoomed {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Button {
+                                pdfViewport.reset(animated: true)
+                                scheduleProgressSave()
+                            } label: {
+                                Text("\(pdfViewport.percentLabel) · 重置")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(theme.inkColor.opacity(0.88))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 18)
+                            .padding(.bottom, 14)
+
+                            Spacer()
+                        }
+                    }
+                    .transition(.opacity)
+                }
+
+                if let translation = selectionTranslationState {
+                    VStack {
+                        Spacer()
+                        TranslationFloatingCard(
+                            state: translation,
+                            theme: theme,
+                            onRetry: {
+                                retryActiveTranslation()
+                            },
+                            onCopy: { translated in
+                                copyPlainText(translated)
+                            },
+                            onSaveAsAnnotation: { translated in
+                                saveTranslationAsAnnotation(translated)
+                            },
+                            onDismiss: {
+                                dismissTranslationCard()
+                            }
+                        )
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, isChromeVisible ? (metrics.isCompactHeight ? 60 : 82) : 26)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .zIndex(5)
+                }
+
+                if let toastMessage {
+                    toastBanner(toastMessage)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .contentShape(Rectangle())
             .focusable()
+            .focusEffectDisabled()
             .focused($isKeyboardFocused)
             .onKeyPress(.leftArrow) {
-                guard !isTextPaginating else { return .handled }
-                pager.requestPrevious()
+                guard !isTextPaginating, !hasAnnotationOverlay else { return .handled }
+                stepPage(by: -1)
                 return .handled
             }
             .onKeyPress(.rightArrow) {
-                guard !isTextPaginating else { return .handled }
-                pager.requestNext()
+                guard !isTextPaginating, !hasAnnotationOverlay else { return .handled }
+                stepPage(by: 1)
                 return .handled
             }
             .onKeyPress(.space) {
-                guard !isTextPaginating else { return .handled }
-                pager.requestNext()
+                guard !isTextPaginating, !hasAnnotationOverlay, !isHandwritingMode else { return .handled }
+                stepPage(by: 1)
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "+=")) { _ in
+                guard !model.isText, !hasAnnotationOverlay else { return .ignored }
+                let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
+                pdfViewport.stepZoom(
+                    by: 0.25,
+                    baseCenter: base.center,
+                    basePageSize: base.baseSize,
+                    viewportSize: metrics.size,
+                    contentHeight: metrics.contentHeight
+                )
+                scheduleProgressSave()
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "-")) { _ in
+                guard !model.isText, !hasAnnotationOverlay else { return .ignored }
+                let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
+                pdfViewport.stepZoom(
+                    by: -0.25,
+                    baseCenter: base.center,
+                    basePageSize: base.baseSize,
+                    viewportSize: metrics.size,
+                    contentHeight: metrics.contentHeight
+                )
+                scheduleProgressSave()
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "0")) { _ in
+                guard !model.isText, !hasAnnotationOverlay, pdfViewport.isZoomed else { return .ignored }
+                pdfViewport.reset(animated: true)
+                scheduleProgressSave()
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "cC")) { press in
+                guard press.modifiers.contains(.command), copyCurrentSelectionOrAnnotation() else {
+                    return .ignored
+                }
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "gG")) { press in
+                guard press.modifiers.contains(.command), canJumpToPage else {
+                    return .ignored
+                }
+                clearAnnotationInteraction()
+                if !isChromeVisible {
+                    isChromeVisible = true
+                }
+                isPageJumpPresented = true
+                return .handled
+            }
+            .onKeyPress(characters: CharacterSet(charactersIn: "fF")) { press in
+                guard press.modifiers.contains(.command), !model.isText, pager.isReady else {
+                    return .ignored
+                }
+                openPDFSearch()
                 return .handled
             }
             .onKeyPress(.escape) {
-                dismiss()
+                if isPDFSearchPresented {
+                    closePDFSearch()
+                } else if isLeftLibrarySidebarPresented {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isLeftLibrarySidebarPresented = false
+                    }
+                } else if isShowingRightSidebar {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        closeAllSidebarPanels()
+                    }
+                } else if hasAnnotationOverlay {
+                    clearAnnotationInteraction()
+                } else if isHandwritingMode {
+                    isHandwritingMode = false
+                } else if !model.isText && pdfViewport.isZoomed {
+                    pdfViewport.reset(animated: true)
+                    scheduleProgressSave()
+                } else {
+                    dismiss()
+                }
                 return .handled
             }
             .task(id: book.id) {
-                await model.load(from: library.fileURL(for: book))
+                let isTextBook = model.isText
+                let annotationStore = library.annotationStore
+                let pdfAnnotationStore = library.pdfAnnotationStore
+                let bibTeXStore = library.bibTeXStore
+                let aiStore = library.aiStore
+                let bookID = book.id
+                async let auxLoadTask: Void = {
+                    if isTextBook {
+                        await annotationStore.loadIfNeeded(for: bookID)
+                    } else {
+                        await pdfAnnotationStore.loadIfNeeded(for: bookID)
+                        _ = await bibTeXStore.loadIfNeeded(for: bookID)
+                    }
+                    await aiStore.loadConversationIfNeeded(for: bookID)
+                }()
+                await model.load(from: library.fileURL(for: book), cache: library.textCache)
+                await auxLoadTask
+
                 if model.loadError == nil {
                     library.markOpened(book.id)
                     if !model.isText {
@@ -81,6 +425,7 @@ struct ReaderView: View {
                             page: model.restoredPDFPage(),
                             isReady: model.hasReadableContent
                         )
+                        restorePDFViewportIfNeeded(metrics: latestReaderMetrics ?? metrics)
                     }
                 }
                 isKeyboardFocused = true
@@ -88,12 +433,28 @@ struct ReaderView: View {
             .task(id: textLayoutTaskKey) {
                 await paginateTextIfNeeded()
             }
+            .onChange(of: pager.isInteracting) { _, interacting in
+                if !interacting, model.hasPendingCompletedPagination {
+                    applyPendingCompletedPagination()
+                }
+            }
+            .onChange(of: pager.currentPage) { _, _ in
+                if activeSelection != nil {
+                    activeSelection = nil
+                    selectionDragAnchor = nil
+                }
+                if activePDFSelection != nil || focusedPDFAnnotationID != nil {
+                    activePDFSelection = nil
+                    pdfSelectionDragAnchor = nil
+                    focusedPDFAnnotationID = nil
+                }
+            }
             .onChange(of: proxy.size, initial: true) { _, newSize in
                 guard newSize.width > 2, newSize.height > 2 else { return }
-                if canonicalTextLayout == nil {
-                    canonicalTextLayout = makeCanonicalLayout(
-                        metrics: ReaderMetrics(size: newSize)
-                    )
+                let updatedMetrics = ReaderMetrics(size: newSize, fullWindowSize: outerProxy.size)
+                latestReaderMetrics = updatedMetrics
+                if !model.isText, pager.isReady, !hasRestoredPDFViewport {
+                    restorePDFViewportIfNeeded(metrics: updatedMetrics)
                 }
             }
             .onChange(of: themeRawValue) { _, _ in
@@ -106,7 +467,44 @@ struct ReaderView: View {
                 }
             }
             .onChange(of: isSettingsPresented) { _, presented in
+                if presented {
+                    clearAnnotationInteraction()
+                } else {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isAnnotationsListPresented) { _, presented in
                 if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isChaptersListPresented) { _, presented in
+                if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isBibTeXSheetPresented) { _, presented in
+                if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isPDFAnnotationsListPresented) { _, presented in
+                if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isPageJumpPresented) { _, presented in
+                if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: isBookAIQAPresented) { _, presented in
+                if !presented {
+                    isKeyboardFocused = true
+                }
+            }
+            .onChange(of: selectionAIQAContext) { _, context in
+                if context == nil {
                     isKeyboardFocused = true
                 }
             }
@@ -115,7 +513,75 @@ struct ReaderView: View {
             }
             .onDisappear {
                 saveTask?.cancel()
+                toastTask?.cancel()
+                jumpHighlightTask?.cancel()
+                pdfSearchTask?.cancel()
+                translationTask?.cancel()
                 saveProgress()
+            }
+                    }
+
+                    if showSidebar {
+                        rightSidebarPanel
+                            .frame(width: sidebarWidth)
+                            .padding(.top, 10)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.snappy(duration: 0.28, extraBounce: 0.02), value: showSidebar)
+                .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: showDockedLeftSidebar)
+
+                if !sidebarEligible && isLeftLibrarySidebarPresented {
+                    ZStack(alignment: .leading) {
+                        Color.black.opacity(theme == .night ? 0.45 : 0.22)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(.snappy(duration: 0.24)) {
+                                    isLeftLibrarySidebarPresented = false
+                                }
+                            }
+                            .transition(.opacity)
+
+                        leftLibrarySidebarView
+                            .frame(width: min(outerProxy.size.width * 0.78, 320))
+                            .padding(.top, 10)
+                            .padding(.leading, 10)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                    .zIndex(20)
+                }
+            }
+            .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: isLeftLibrarySidebarPresented)
+            .onChange(of: outerProxy.size, initial: true) { _, newSize in
+                guard newSize.width > 2, newSize.height > 2 else { return }
+                latestOuterWidth = newSize.width
+                let eligible = newSize.width > newSize.height && newSize.width >= 760
+                if isLandscapeSidebarMode != eligible {
+                    isLandscapeSidebarMode = eligible
+                }
+                // Keep TXT canonical pagination bound to the full window viewport so
+                // opening or closing left/right sidebars scales the exact same page
+                // content without repaginating or altering line breaks.
+                let fullViewportSize = CGSize(
+                    width: newSize.width + outerProxy.safeAreaInsets.leading + outerProxy.safeAreaInsets.trailing,
+                    height: newSize.height + outerProxy.safeAreaInsets.top + outerProxy.safeAreaInsets.bottom
+                )
+                let verticalSafeInset = outerProxy.safeAreaInsets.top + outerProxy.safeAreaInsets.bottom
+                let desiredLayout = makeCanonicalLayout(
+                    fullViewportSize: fullViewportSize,
+                    verticalSafeInset: verticalSafeInset
+                )
+                if let existing = canonicalTextLayout {
+                    if abs(existing.size.width - desiredLayout.size.width) > 4 ||
+                        abs(existing.size.height - desiredLayout.size.height) > 4 {
+                        canonicalTextLayout = desiredLayout
+                    }
+                } else {
+                    canonicalTextLayout = desiredLayout
+                }
             }
         }
         .background(theme.pageColor.ignoresSafeArea())
@@ -126,9 +592,278 @@ struct ReaderView: View {
             ReaderSettingsView()
                 .readerSettingsSheetPresentation()
         }
+        .sheet(isPresented: $isChaptersListPresented) {
+            ChaptersSheetView(
+                bookTitle: currentBookTitle,
+                chapters: model.chapters,
+                currentChapterID: model.currentChapter(forOffset: model.currentTextOffset)?.id,
+                totalCharacterCount: model.pagination?.characterCount ?? model.cachedText?.characterCount ?? 0,
+                theme: theme,
+                onSelect: { chapter in
+                    jumpToChapter(chapter)
+                }
+            )
+        }
+        .sheet(isPresented: portraitSheetBinding($isAnnotationsListPresented)) {
+            annotationsPanelView(isSidebar: false)
+        }
+        .sheet(isPresented: portraitSheetBinding($isPDFAnnotationsListPresented)) {
+            pdfAnnotationsPanelView(isSidebar: false)
+        }
+        .sheet(isPresented: $isBibTeXSheetPresented) {
+            BibTeXSheetView(
+                book: currentBook,
+                pdfURL: library.fileURL(for: book),
+                bibStore: library.bibTeXStore,
+                theme: theme,
+                onApplyTitleToBook: { newTitle in
+                    library.renameBook(book.id, title: newTitle)
+                    showToast("已同步标题到书库")
+                }
+            )
+        }
+        .sheet(isPresented: portraitSheetBinding($isBookAIQAPresented)) {
+            bookAIQAPanelView(isSidebar: false)
+                #if os(macOS)
+                .frame(minWidth: 520, minHeight: 580)
+                #endif
+        }
+        .sheet(item: portraitItemBinding($selectionAIQAContext)) { context in
+            selectionAIQAPanelView(context: context, isSidebar: false)
+                #if os(macOS)
+                .frame(minWidth: 480, minHeight: 520)
+                #endif
+        }
+        .sheet(item: portraitItemBinding($noteEditorContext)) { context in
+            noteEditorPanelView(context: context, isSidebar: false)
+        }
+        .sheet(item: portraitItemBinding($pdfNoteEditorContext)) { context in
+            pdfNoteEditorPanelView(context: context, isSidebar: false)
+        }
+    }
+
+    private var leftLibrarySidebarView: some View {
+        ReaderLibrarySidebarView(
+            currentBookID: book.id,
+            theme: theme,
+            onSelectBook: { nextBook in
+                withAnimation(.snappy(duration: 0.22)) {
+                    isLeftLibrarySidebarPresented = false
+                }
+                guard nextBook.id != book.id else { return }
+                saveTask?.cancel()
+                saveProgress()
+                onSelectBook?(nextBook)
+            },
+            onClose: {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isLeftLibrarySidebarPresented = false
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var rightSidebarPanel: some View {
+        if let context = noteEditorContext {
+            noteEditorPanelView(context: context, isSidebar: true)
+        } else if let context = pdfNoteEditorContext {
+            pdfNoteEditorPanelView(context: context, isSidebar: true)
+        } else if let context = selectionAIQAContext {
+            selectionAIQAPanelView(context: context, isSidebar: true)
+        } else if isBookAIQAPresented {
+            bookAIQAPanelView(isSidebar: true)
+        } else if isAnnotationsListPresented {
+            annotationsPanelView(isSidebar: true)
+        } else if isPDFAnnotationsListPresented {
+            pdfAnnotationsPanelView(isSidebar: true)
+        }
+    }
+
+    private func annotationsPanelView(isSidebar: Bool) -> some View {
+        AnnotationsSheetView(
+            bookTitle: currentBookTitle,
+            annotations: bookAnnotations,
+            totalCharacterCount: model.pagination?.characterCount ?? model.cachedText?.characterCount ?? 0,
+            theme: theme,
+            onJump: { annotation in
+                jumpToAnnotation(annotation)
+            },
+            onEdit: { annotation in
+                if isSidebar {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isAnnotationsListPresented = false
+                        openNoteEditor(for: annotation)
+                    }
+                } else {
+                    isAnnotationsListPresented = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        openNoteEditor(for: annotation)
+                    }
+                }
+            },
+            onDelete: { annotation in
+                library.annotationStore.delete(id: annotation.id, bookID: book.id)
+                if focusedAnnotationID == annotation.id {
+                    focusedAnnotationID = nil
+                }
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isAnnotationsListPresented = false
+                }
+            } : nil
+        )
+    }
+
+    private func pdfAnnotationsPanelView(isSidebar: Bool) -> some View {
+        PDFAnnotationsSheetView(
+            bookTitle: currentBookTitle,
+            annotations: pdfBookAnnotations,
+            theme: theme,
+            onJump: { item in
+                jumpToPDFAnnotation(item)
+            },
+            onEdit: { item in
+                if isSidebar {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        isPDFAnnotationsListPresented = false
+                        openPDFNoteEditor(for: item)
+                    }
+                } else {
+                    isPDFAnnotationsListPresented = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        openPDFNoteEditor(for: item)
+                    }
+                }
+            },
+            onDelete: { item in
+                library.pdfAnnotationStore.delete(id: item.id, bookID: book.id)
+                if focusedPDFAnnotationID == item.id {
+                    focusedPDFAnnotationID = nil
+                }
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isPDFAnnotationsListPresented = false
+                }
+            } : nil
+        )
+    }
+
+    private func bookAIQAPanelView(isSidebar: Bool) -> some View {
+        BookAIQASheetView(
+            book: currentBook,
+            bookTitle: currentBookTitle,
+            isPDF: !model.isText,
+            pdfFileURL: model.isText ? nil : library.fileURL(for: book),
+            pageCount: max(1, pager.pageCount),
+            currentPage: pager.currentPage,
+            theme: theme,
+            buildContext: { question, scope in
+                await buildWholeDocumentAIContext(for: question, scope: scope)
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isBookAIQAPresented = false
+                }
+            } : nil
+        )
+    }
+
+    private func selectionAIQAPanelView(context: AISelectionQAContext, isSidebar: Bool) -> some View {
+        SelectionAIQASheetView(
+            context: context,
+            bookTitle: currentBookTitle,
+            theme: theme,
+            highlightColor: preferredAnnotationColor,
+            onSaveToAnnotation: { combinedNote, existingID in
+                saveSelectionAIQAToAnnotation(
+                    context: context,
+                    combinedNote: combinedNote,
+                    existingID: existingID
+                )
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    selectionAIQAContext = nil
+                }
+            } : nil
+        )
+    }
+
+    private func noteEditorPanelView(context: NoteEditorContext, isSidebar: Bool) -> some View {
+        AnnotationNoteEditorView(
+            quote: context.quote,
+            initialNote: context.initialNote,
+            initialColor: context.color,
+            initialStyle: context.style,
+            theme: theme,
+            canDelete: context.existingAnnotationID != nil,
+            onSave: { noteText, color, style in
+                saveNoteFromEditor(
+                    context: context,
+                    noteText: noteText,
+                    color: color,
+                    style: style
+                )
+            },
+            onDelete: context.existingAnnotationID.map { existingID in
+                {
+                    library.annotationStore.delete(id: existingID, bookID: book.id)
+                    if focusedAnnotationID == existingID {
+                        focusedAnnotationID = nil
+                    }
+                    activeSelection = nil
+                }
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    noteEditorContext = nil
+                }
+            } : nil
+        )
+    }
+
+    private func pdfNoteEditorPanelView(context: PDFNoteEditorContext, isSidebar: Bool) -> some View {
+        AnnotationNoteEditorView(
+            quote: context.quote,
+            initialNote: context.initialNote,
+            initialColor: context.color,
+            initialStyle: context.style,
+            theme: theme,
+            canDelete: context.existingAnnotationID != nil,
+            onSave: { noteText, color, style in
+                savePDFNoteFromEditor(
+                    context: context,
+                    noteText: noteText,
+                    color: color,
+                    style: style
+                )
+            },
+            onDelete: context.existingAnnotationID.map { existingID in
+                {
+                    library.pdfAnnotationStore.delete(id: existingID, bookID: book.id)
+                    if focusedPDFAnnotationID == existingID {
+                        focusedPDFAnnotationID = nil
+                    }
+                    activePDFSelection = nil
+                }
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    pdfNoteEditorContext = nil
+                }
+            } : nil
+        )
     }
 
     private var readerBackground: some View {
+        pagePaperSurface
+            .ignoresSafeArea()
+    }
+
+    private var pagePaperSurface: some View {
         ZStack {
             theme.pageColor
 
@@ -145,7 +880,6 @@ struct ReaderView: View {
                 endPoint: .bottom
             )
         }
-        .ignoresSafeArea()
     }
 
     @ViewBuilder
@@ -170,9 +904,56 @@ struct ReaderView: View {
         } else {
             InteractivePager(
                 controller: pager,
-                isInteractionEnabled: !isTextPaginating,
+                isInteractionEnabled: {
+                    #if canImport(UIKit)
+                    !isTextPaginating && !hasAnnotationOverlay
+                    #else
+                    !isTextPaginating
+                    #endif
+                }(),
+                usesCenterSpine: metrics.usesTwoColumns,
+                pageBacksideColor: theme.pageBacksidePlatformColor,
                 tapTopInset: metrics.chromeTopClearance,
                 tapBottomInset: metrics.chromeBottomClearance,
+                handwritingBookID: book.id,
+                drawingStore: library.pdfDrawingStore,
+                handwritingController: handwritingController,
+                txtHandwritingMapProvider: { pageIndex in
+                    txtHandwritingMap(for: pageIndex, metrics: metrics)
+                },
+                isHandwritingMode: isHandwritingMode,
+                onPencilDrawingStarted: {
+                    handlePencilDrawingStarted()
+                },
+                onTapIntercept: { tapPoint in
+                    handleTextPageTapIntercept(at: tapPoint, metrics: metrics)
+                },
+                onLongPressSelection: { phase, readerPoint in
+                    handleNativeLongPressSelection(
+                        phase: phase,
+                        at: readerPoint,
+                        metrics: metrics
+                    )
+                },
+                isPointOverSelectableText: { readerPoint in
+                    #if !canImport(UIKit)
+                    isPointOverSelectableTXT(at: readerPoint, metrics: metrics)
+                    #else
+                    false
+                    #endif
+                },
+                onMacClick: { readerPoint, clickCount in
+                    #if !canImport(UIKit)
+                    handleMacTXTClick(at: readerPoint, clickCount: clickCount, metrics: metrics)
+                    #else
+                    false
+                    #endif
+                },
+                onMacDragSelection: { phase, readerPoint in
+                    #if !canImport(UIKit)
+                    handleMacTXTDragSelection(phase: phase, at: readerPoint, metrics: metrics)
+                    #endif
+                },
                 onCenterTap: toggleChrome,
                 onPageCommitted: handlePageCommitted
             ) { pageIndex in
@@ -186,12 +967,27 @@ struct ReaderView: View {
         if let pagination = model.pagination,
            let canonicalTextLayout {
             let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+            let pageRange = pagination.range(at: pageIndex)
+            let _ = library.annotationStore.revision
+            let drawingRevision = library.pdfDrawingStore.revision
+            let pageAnnotations = library.annotationStore.annotations(
+                for: book.id,
+                intersecting: pageRange
+            )
+            let isCurrentPage = (pageIndex == pager.currentPage)
 
             ZStack {
+                pagePaperSurface
+
                 TextPageCanvas(
                     pagination: pagination,
                     pageIndex: pageIndex,
-                    renderLayout: renderLayout
+                    renderLayout: renderLayout,
+                    annotations: pageAnnotations,
+                    activeSelection: isCurrentPage ? activeSelection : nil,
+                    focusedAnnotationID: isCurrentPage ? (focusedAnnotationID ?? jumpHighlightAnnotationID) : nil,
+                    isDarkTheme: theme == .night,
+                    accentColor: theme.accentPlatformColor
                 )
                 .frame(
                     width: renderLayout.size.width,
@@ -200,8 +996,30 @@ struct ReaderView: View {
                 .clipped()
                 .position(
                     x: metrics.size.width / 2,
-                    y: metrics.contentTop + renderLayout.size.height / 2
+                    y: metrics.txtContentTop + renderLayout.size.height / 2
                 )
+
+                // Saved TXT handwriting strokes: curl seamlessly with the book page.
+                let pageHandwritingMap = txtHandwritingMap(for: pageIndex, metrics: metrics)
+                #if canImport(PencilKit) && canImport(UIKit)
+                if !isCurrentPage || pager.isInteracting {
+                    TXTHandwritingStaticOverlay(
+                        drawingData: library.pdfDrawingStore.pkDrawingData(bookID: book.id, pageIndex: pageIndex),
+                        displaySize: metrics.size,
+                        handwritingMap: pageHandwritingMap,
+                        revision: drawingRevision
+                    )
+                }
+                #else
+                let _ = drawingRevision
+                if !(isCurrentPage && isHandwritingMode) {
+                    TXTHandwritingStaticOverlay(
+                        strokes: library.pdfDrawingStore.portableStrokes(bookID: book.id, pageIndex: pageIndex),
+                        displaySize: metrics.size,
+                        handwritingMap: pageHandwritingMap
+                    )
+                }
+                #endif
             }
             .frame(width: metrics.size.width, height: metrics.size.height)
         } else {
@@ -209,14 +1027,901 @@ struct ReaderView: View {
         }
     }
 
+    private func handleNativeLongPressSelection(
+        phase: PageLongPressPhase,
+        at readerPoint: CGPoint,
+        metrics: ReaderMetrics
+    ) {
+        guard let pagination = model.pagination,
+              let canonicalTextLayout,
+              !isTextPaginating
+        else {
+            return
+        }
+
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - canvasOrigin.x,
+            y: readerPoint.y - canvasOrigin.y
+        )
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pager.currentPage,
+            renderLayout: renderLayout
+        )
+
+        switch phase {
+        case .began:
+            guard CGRect(origin: .zero, size: renderLayout.size).insetBy(dx: -12, dy: -12).contains(localPoint) else {
+                return
+            }
+            beginSelection(at: localPoint, geometry: geometry, pagination: pagination)
+        case .changed:
+            extendSelection(to: localPoint, geometry: geometry, pagination: pagination)
+        case .ended:
+            selectionDragAnchor = nil
+        }
+    }
+
+    #if !canImport(UIKit)
+    private func isPointOverSelectableTXT(at readerPoint: CGPoint, metrics: ReaderMetrics) -> Bool {
+        guard !isHandwritingMode,
+              !isTextPaginating,
+              let pagination = model.pagination,
+              let canonicalTextLayout
+        else {
+            return false
+        }
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - canvasOrigin.x,
+            y: readerPoint.y - canvasOrigin.y
+        )
+        guard CGRect(origin: .zero, size: renderLayout.size).contains(localPoint) else {
+            return false
+        }
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pager.currentPage,
+            renderLayout: renderLayout
+        )
+        return geometry.characterOffset(at: localPoint, strict: true) != nil
+    }
+
+    private func handleMacTXTClick(
+        at readerPoint: CGPoint,
+        clickCount: Int,
+        metrics: ReaderMetrics
+    ) -> Bool {
+        guard !isHandwritingMode,
+              !isTextPaginating,
+              let pagination = model.pagination,
+              let canonicalTextLayout
+        else {
+            return false
+        }
+
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - canvasOrigin.x,
+            y: readerPoint.y - canvasOrigin.y
+        )
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pager.currentPage,
+            renderLayout: renderLayout
+        )
+
+        // 1. Clicking a saved annotation opens its edit/note popover.
+        if CGRect(origin: .zero, size: renderLayout.size).insetBy(dx: -8, dy: -8).contains(localPoint) {
+            let pageRange = pagination.range(at: pager.currentPage)
+            let pageAnnotations = library.annotationStore.annotations(for: book.id, intersecting: pageRange)
+            if !pageAnnotations.isEmpty,
+               let tapped = geometry.hitTestAnnotation(at: localPoint, annotations: pageAnnotations),
+               tapped.id != focusedAnnotationID {
+                focusedAnnotationID = tapped.id
+                activeSelection = nil
+                if isChromeVisible {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isChromeVisible = false
+                    }
+                }
+                return true
+            }
+        }
+
+        // 2. If a selection or annotation popover is currently open, single click dismisses it.
+        if hasAnnotationOverlay && clickCount == 1 {
+            clearAnnotationInteraction()
+            return true
+        }
+
+        // 3. Clicking directly on text selects a word (single click) or line (double click).
+        guard let offset = geometry.characterOffset(at: localPoint, strict: true) else {
+            return false
+        }
+        let selectedRange: TextRange? = clickCount >= 2
+            ? (geometry.lineRange(at: localPoint) ?? geometry.wordRange(containing: offset, in: pagination.nsText))
+            : geometry.wordRange(containing: offset, in: pagination.nsText)
+        guard let selectedRange else { return false }
+
+        focusedAnnotationID = nil
+        activeSelection = selectedRange
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+        return true
+    }
+
+    private func handleMacTXTDragSelection(
+        phase: PageLongPressPhase,
+        at readerPoint: CGPoint,
+        metrics: ReaderMetrics
+    ) {
+        guard !isHandwritingMode,
+              !isTextPaginating,
+              let pagination = model.pagination,
+              let canonicalTextLayout
+        else {
+            if phase == .ended {
+                isDraggingTextSelection = false
+                selectionDragAnchor = nil
+            }
+            return
+        }
+
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - canvasOrigin.x,
+            y: readerPoint.y - canvasOrigin.y
+        )
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pager.currentPage,
+            renderLayout: renderLayout
+        )
+
+        switch phase {
+        case .began:
+            guard CGRect(origin: .zero, size: renderLayout.size).insetBy(dx: -18, dy: -18).contains(localPoint),
+                  let anchorOffset = geometry.characterOffset(at: localPoint, strict: false)
+            else {
+                selectionDragAnchor = nil
+                isDraggingTextSelection = false
+                return
+            }
+            focusedAnnotationID = nil
+            activeSelection = nil
+            selectionDragAnchor = anchorOffset
+            isDraggingTextSelection = true
+
+        case .changed:
+            guard isDraggingTextSelection else { return }
+            extendSelection(to: localPoint, geometry: geometry, pagination: pagination)
+
+        case .ended:
+            isDraggingTextSelection = false
+            selectionDragAnchor = nil
+            if activeSelection != nil, isChromeVisible {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isChromeVisible = false
+                }
+            }
+        }
+    }
+    #endif
+
+    private func beginSelection(
+        at localPoint: CGPoint,
+        geometry: CoreTextPageGeometry,
+        pagination: TextPagination
+    ) {
+        guard let offset = geometry.characterOffset(at: localPoint, strict: false),
+              let initialRange = geometry.wordRange(containing: offset, in: pagination.nsText)
+        else {
+            return
+        }
+
+        triggerSelectionHaptic()
+        focusedAnnotationID = nil
+        selectionDragAnchor = initialRange.location
+        activeSelection = initialRange
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+    }
+
+    private func extendSelection(
+        to localPoint: CGPoint,
+        geometry: CoreTextPageGeometry,
+        pagination: TextPagination
+    ) {
+        guard let anchor = selectionDragAnchor,
+              let currentOffset = geometry.characterOffset(at: localPoint, strict: false)
+        else {
+            return
+        }
+
+        let pageStart = geometry.pageRange.location
+        let pageEnd = NSMaxRange(geometry.pageRange)
+        let clampedOffset = min(max(currentOffset, pageStart), pageEnd)
+        let start = min(anchor, clampedOffset)
+        let end = max(anchor, clampedOffset)
+        let minEnd = min(pageEnd, max(end, start + 1))
+        guard minEnd > start else { return }
+        activeSelection = TextRange(location: start, length: minEnd - start)
+    }
+
+    private func handleTextPageTapIntercept(at readerPoint: CGPoint, metrics: ReaderMetrics) -> Bool {
+        if hasAnnotationOverlay {
+            clearAnnotationInteraction()
+            return true
+        }
+
+        guard let pagination = model.pagination,
+              let canonicalTextLayout
+        else {
+            return false
+        }
+
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - canvasOrigin.x,
+            y: readerPoint.y - canvasOrigin.y
+        )
+        guard CGRect(origin: .zero, size: renderLayout.size).insetBy(dx: -8, dy: -8).contains(localPoint) else {
+            return false
+        }
+
+        let pageRange = pagination.range(at: pager.currentPage)
+        let pageAnnotations = library.annotationStore.annotations(for: book.id, intersecting: pageRange)
+        guard !pageAnnotations.isEmpty else { return false }
+
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pager.currentPage,
+            renderLayout: renderLayout
+        )
+        guard let tappedAnnotation = geometry.hitTestAnnotation(at: localPoint, annotations: pageAnnotations) else {
+            return false
+        }
+
+        focusedAnnotationID = tappedAnnotation.id
+        activeSelection = nil
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+        return true
+    }
+
+    @ViewBuilder
+    private func annotationOverlayLayer(metrics: ReaderMetrics) -> some View {
+        if let pagination = model.pagination,
+           let canonicalTextLayout {
+            let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+            let canvasOrigin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+            let geometry = CoreTextPageGeometry.geometry(
+                for: pagination,
+                pageIndex: pager.currentPage,
+                renderLayout: renderLayout
+            )
+            let focusedAnnotation = focusedAnnotationID.flatMap {
+                library.annotationStore.annotation(id: $0, bookID: book.id)
+            }
+            let targetRange = activeSelection ?? focusedAnnotation?.range
+
+            if let targetRange {
+                let localRects = geometry.viewRects(for: targetRange)
+                let viewRects = localRects.map { $0.offsetBy(dx: canvasOrigin.x, dy: canvasOrigin.y) }
+
+                ZStack {
+                    #if canImport(UIKit)
+                    // Background tap catcher to dismiss selection/popover on iOS/iPadOS.
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            clearAnnotationInteraction()
+                        }
+                    #endif
+
+                    // Draggable start & end handles when actively selecting text.
+                    if let selection = activeSelection,
+                       let firstRect = viewRects.first,
+                       let lastRect = viewRects.last {
+                        SelectionHandleView(
+                            edge: .start,
+                            lineHeight: firstRect.height,
+                            color: theme.accentColor
+                        )
+                        .position(x: firstRect.minX, y: firstRect.midY - 5)
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .named("readerRoot"))
+                                .onChanged { value in
+                                    let localPt = CGPoint(
+                                        x: value.location.x - canvasOrigin.x,
+                                        y: value.location.y - canvasOrigin.y
+                                    )
+                                    updateSelectionStart(
+                                        to: localPt,
+                                        currentSelection: selection,
+                                        geometry: geometry
+                                    )
+                                }
+                        )
+
+                        SelectionHandleView(
+                            edge: .end,
+                            lineHeight: lastRect.height,
+                            color: theme.accentColor
+                        )
+                        .position(x: lastRect.maxX, y: lastRect.midY + 5)
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .named("readerRoot"))
+                                .onChanged { value in
+                                    let localPt = CGPoint(
+                                        x: value.location.x - canvasOrigin.x,
+                                        y: value.location.y - canvasOrigin.y
+                                    )
+                                    updateSelectionEnd(
+                                        to: localPt,
+                                        currentSelection: selection,
+                                        geometry: geometry
+                                    )
+                                }
+                        )
+                    }
+
+                    // Floating Annotation Action Bar positioned above or below the passage.
+                    if let bounds = unionRect(viewRects) {
+                        let toolbarPoint = floatingToolbarPosition(
+                            for: bounds,
+                            hasNotePreview: focusedAnnotation?.hasNote == true,
+                            in: metrics.size
+                        )
+                        let currentColor = focusedAnnotation?.color ?? preferredAnnotationColor
+                        let currentStyle = focusedAnnotation?.style ?? preferredAnnotationStyle
+
+                        AnnotationActionBar(
+                            theme: theme,
+                            activeColor: currentColor,
+                            activeStyle: currentStyle,
+                            isExisting: focusedAnnotation != nil,
+                            existingNote: focusedAnnotation?.note,
+                            onSelectColor: { color in
+                                applyAnnotationColor(color, style: currentStyle, range: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            onToggleStyle: { newStyle in
+                                applyAnnotationStyle(newStyle, color: currentColor, range: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            onEditNote: {
+                                openNoteEditor(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            onTranslate: {
+                                openTXTSelectionTranslation(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            onAskAI: {
+                                openTXTSelectionAIQA(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            onCopy: {
+                                copyRangeText(targetRange, pagination: pagination)
+                            },
+                            onDelete: focusedAnnotation.map { existing in
+                                {
+                                    library.annotationStore.delete(id: existing.id, bookID: book.id)
+                                    clearAnnotationInteraction()
+                                }
+                            }
+                        )
+                        .position(toolbarPoint)
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                    }
+                }
+                .coordinateSpace(name: "readerRoot")
+                .animation(.snappy(duration: 0.18), value: focusedAnnotationID)
+            }
+        }
+    }
+
+    private func updateSelectionStart(
+        to localPoint: CGPoint,
+        currentSelection: TextRange,
+        geometry: CoreTextPageGeometry
+    ) {
+        guard let offset = geometry.characterOffset(at: localPoint, strict: false) else { return }
+        let pageStart = geometry.pageRange.location
+        let fixedEnd = currentSelection.end
+        let clampedStart = min(max(offset, pageStart), max(pageStart, fixedEnd - 1))
+        guard fixedEnd > clampedStart else { return }
+        activeSelection = TextRange(location: clampedStart, length: fixedEnd - clampedStart)
+    }
+
+    private func updateSelectionEnd(
+        to localPoint: CGPoint,
+        currentSelection: TextRange,
+        geometry: CoreTextPageGeometry
+    ) {
+        guard let offset = geometry.characterOffset(at: localPoint, strict: false) else { return }
+        let pageEnd = NSMaxRange(geometry.pageRange)
+        let fixedStart = currentSelection.location
+        let clampedEnd = max(min(offset, pageEnd), min(pageEnd, fixedStart + 1))
+        guard clampedEnd > fixedStart else { return }
+        activeSelection = TextRange(location: fixedStart, length: clampedEnd - fixedStart)
+    }
+
+    private func applyAnnotationColor(
+        _ color: AnnotationColor,
+        style: AnnotationStyle,
+        range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        preferredAnnotationColorRawValue = color.rawValue
+        if let existing {
+            _ = library.annotationStore.update(id: existing.id, bookID: book.id, color: color)
+            focusedAnnotationID = existing.id
+            activeSelection = nil
+        } else {
+            let quote = extractQuote(for: range, in: pagination.nsText)
+            let saved = library.annotationStore.upsert(
+                bookID: book.id,
+                range: range,
+                quote: quote,
+                color: color,
+                style: style
+            )
+            focusedAnnotationID = saved.id
+            activeSelection = nil
+        }
+    }
+
+    private func applyAnnotationStyle(
+        _ style: AnnotationStyle,
+        color: AnnotationColor,
+        range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        preferredAnnotationStyleRawValue = style.rawValue
+        if let existing {
+            _ = library.annotationStore.update(id: existing.id, bookID: book.id, style: style)
+            focusedAnnotationID = existing.id
+            activeSelection = nil
+        } else {
+            let quote = extractQuote(for: range, in: pagination.nsText)
+            let saved = library.annotationStore.upsert(
+                bookID: book.id,
+                range: range,
+                quote: quote,
+                color: color,
+                style: style
+            )
+            focusedAnnotationID = saved.id
+            activeSelection = nil
+        }
+    }
+
+    private func openNoteEditor(
+        forRange range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        let quote = existing?.quote ?? extractQuote(for: range, in: pagination.nsText)
+        let context = NoteEditorContext(
+            existingAnnotationID: existing?.id,
+            range: existing?.range ?? range,
+            quote: quote,
+            initialNote: existing?.note,
+            color: existing?.color ?? preferredAnnotationColor,
+            style: existing?.style ?? preferredAnnotationStyle
+        )
+        if isLandscapeSidebarMode {
+            withAnimation(.snappy(duration: 0.24)) {
+                closeAllSidebarPanels()
+                noteEditorContext = context
+            }
+        } else {
+            noteEditorContext = context
+        }
+    }
+
+    private func openNoteEditor(for annotation: TextAnnotation) {
+        let context = NoteEditorContext(
+            existingAnnotationID: annotation.id,
+            range: annotation.range,
+            quote: annotation.quote,
+            initialNote: annotation.note,
+            color: annotation.color,
+            style: annotation.style
+        )
+        if isLandscapeSidebarMode {
+            withAnimation(.snappy(duration: 0.24)) {
+                closeAllSidebarPanels()
+                noteEditorContext = context
+            }
+        } else {
+            noteEditorContext = context
+        }
+    }
+
+    private func saveNoteFromEditor(
+        context: NoteEditorContext,
+        noteText: String,
+        color: AnnotationColor,
+        style: AnnotationStyle
+    ) {
+        preferredAnnotationColorRawValue = color.rawValue
+        preferredAnnotationStyleRawValue = style.rawValue
+
+        if let existingID = context.existingAnnotationID {
+            _ = library.annotationStore.update(
+                id: existingID,
+                bookID: book.id,
+                color: color,
+                style: style,
+                note: .some(noteText)
+            )
+            focusedAnnotationID = existingID
+        } else {
+            let created = library.annotationStore.upsert(
+                bookID: book.id,
+                range: context.range,
+                quote: context.quote,
+                color: color,
+                style: style,
+                note: noteText
+            )
+            focusedAnnotationID = created.id
+        }
+        activeSelection = nil
+    }
+
+    private func copyRangeText(_ range: TextRange, pagination: TextPagination) {
+        let text = extractQuote(for: range, in: pagination.nsText)
+        guard !text.isEmpty else { return }
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+        clearAnnotationInteraction()
+        showToast("已复制")
+    }
+
+    private func jumpToChapter(_ chapter: TextChapter) {
+        clearAnnotationInteraction()
+        jumpHighlightTask?.cancel()
+        jumpHighlightAnnotationID = nil
+
+        guard let pagination = model.pagination else {
+            model.currentTextOffset = chapter.characterOffset
+            return
+        }
+
+        let previousPage = pager.currentPage
+        let previousOffset = model.currentTextOffset
+        let targetPage = pagination.pageIndex(containingCharacter: chapter.characterOffset)
+
+        if targetPage != previousPage {
+            jumpBackStack.append(
+                JumpOrigin(
+                    pageIndex: previousPage,
+                    characterOffset: previousOffset
+                )
+            )
+            if jumpBackStack.count > 10 {
+                jumpBackStack.removeFirst(jumpBackStack.count - 10)
+            }
+        }
+
+        model.currentTextOffset = chapter.characterOffset
+        configurePagerWithoutAnimation(page: targetPage)
+        scheduleProgressSave()
+        isChromeVisible = true
+    }
+
+    private func jumpToAnnotation(_ annotation: TextAnnotation) {
+        clearAnnotationInteraction()
+        guard let pagination = model.pagination else {
+            model.currentTextOffset = annotation.range.location
+            return
+        }
+
+        let previousPage = pager.currentPage
+        let previousOffset = model.currentTextOffset
+        let targetPage = pagination.pageIndex(containingCharacter: annotation.range.location)
+
+        if targetPage != previousPage {
+            jumpBackStack.append(
+                JumpOrigin(
+                    pageIndex: previousPage,
+                    characterOffset: previousOffset
+                )
+            )
+            if jumpBackStack.count > 10 {
+                jumpBackStack.removeFirst(jumpBackStack.count - 10)
+            }
+        }
+
+        model.currentTextOffset = annotation.range.location
+        configurePagerWithoutAnimation(page: targetPage)
+        scheduleProgressSave()
+
+        // Keep top/bottom chrome visible so the user retains full navigation & jump-back controls,
+        // and briefly pulse-outline the target annotation without blocking reading gestures.
+        isChromeVisible = true
+        flashJumpHighlight(for: annotation.id)
+    }
+
+    private func jumpBackToPreviousLocation() {
+        guard let origin = jumpBackStack.popLast() else { return }
+        clearAnnotationInteraction()
+        jumpHighlightTask?.cancel()
+        jumpHighlightAnnotationID = nil
+
+        if model.isText {
+            model.currentTextOffset = origin.characterOffset
+            let targetPage: Int
+            if let pagination = model.pagination {
+                targetPage = pagination.pageIndex(containingCharacter: origin.characterOffset)
+            } else {
+                targetPage = origin.pageIndex
+            }
+            configurePagerWithoutAnimation(page: targetPage)
+        } else {
+            let clamped = min(max(origin.pageIndex, 0), max(pager.pageCount - 1, 0))
+            pdfViewport.reset(animated: false)
+            configurePagerWithoutAnimation(page: clamped)
+        }
+        scheduleProgressSave()
+    }
+
+    private func flashJumpHighlight(for annotationID: UUID) {
+        jumpHighlightTask?.cancel()
+        jumpHighlightAnnotationID = annotationID
+        jumpHighlightTask = Task {
+            try? await Task.sleep(for: .milliseconds(2600))
+            guard !Task.isCancelled else { return }
+            if jumpHighlightAnnotationID == annotationID {
+                jumpHighlightAnnotationID = nil
+            }
+        }
+    }
+
+    private func clearAnnotationInteraction() {
+        isDraggingTextSelection = false
+        activeSelection = nil
+        selectionDragAnchor = nil
+        focusedAnnotationID = nil
+        activePDFSelection = nil
+        pdfSelectionDragAnchor = nil
+        focusedPDFAnnotationID = nil
+        dismissTranslationCard()
+        if !pager.isInteracting, model.hasPendingCompletedPagination {
+            applyPendingCompletedPagination()
+        }
+    }
+
+    private func copyCurrentSelectionOrAnnotation() -> Bool {
+        if model.isText {
+            if let selection = activeSelection, let pagination = model.pagination {
+                copyRangeText(selection, pagination: pagination)
+                return true
+            }
+            if let focusedID = focusedAnnotationID,
+               let item = library.annotationStore.annotation(id: focusedID, bookID: book.id),
+               !item.quote.isEmpty {
+                copyPlainText(item.quote)
+                return true
+            }
+            return false
+        } else {
+            if let selection = activePDFSelection, !selection.quote.isEmpty {
+                copyPlainText(selection.quote)
+                return true
+            }
+            if let focusedID = focusedPDFAnnotationID,
+               let item = library.pdfAnnotationStore.annotation(id: focusedID, bookID: book.id),
+               !item.quote.isEmpty {
+                copyPlainText(item.quote)
+                return true
+            }
+            return false
+        }
+    }
+
+    private func stepPage(by delta: Int) {
+        guard pager.isReady, pager.pageCount > 0 else { return }
+        if !model.isText {
+            if delta < 0 {
+                pager.requestPrevious()
+            } else if delta > 0 {
+                pager.requestNext()
+            }
+            return
+        }
+        #if canImport(UIKit)
+        let bypassCurl = isHandwritingMode && handwritingController.allowFingerDrawing
+        #else
+        let bypassCurl = isHandwritingMode
+        #endif
+        if bypassCurl {
+            let next = min(max(pager.currentPage + delta, 0), pager.pageCount - 1)
+            guard next != pager.currentPage else { return }
+            configurePagerWithoutAnimation(page: next)
+            handlePageCommitted(next)
+        } else if delta < 0 {
+            pager.requestPrevious()
+        } else if delta > 0 {
+            pager.requestNext()
+        }
+    }
+
+    private func extractQuote(for range: TextRange, in nsText: NSString) -> String {
+        let start = min(max(range.location, 0), nsText.length)
+        let length = min(max(range.length, 0), nsText.length - start)
+        guard length > 0 else { return "" }
+        return nsText.substring(with: NSRange(location: start, length: length))
+    }
+
+    private func txtHandwritingMap(for pageIndex: Int, metrics: ReaderMetrics) -> TXTPageHandwritingMap? {
+        guard let pagination = model.pagination, let canonicalTextLayout else { return nil }
+        let renderLayout = metrics.renderTextLayout(canonical: canonicalTextLayout)
+        let origin = textCanvasOrigin(renderLayout: renderLayout, metrics: metrics)
+        let geometry = CoreTextPageGeometry.geometry(
+            for: pagination,
+            pageIndex: pageIndex,
+            renderLayout: renderLayout
+        )
+        return geometry.handwritingMap(canvasOrigin: origin)
+    }
+
+    private func textCanvasOrigin(renderLayout: TextPageLayout, metrics: ReaderMetrics) -> CGPoint {
+        CGPoint(
+            x: (metrics.size.width - renderLayout.size.width) / 2,
+            y: metrics.txtContentTop
+        )
+    }
+
+    private func unionRect(_ rects: [CGRect]) -> CGRect? {
+        guard var result = rects.first else { return nil }
+        for rect in rects.dropFirst() {
+            result = result.union(rect)
+        }
+        return result
+    }
+
+    private func floatingToolbarPosition(
+        for selectionBounds: CGRect,
+        hasNotePreview: Bool,
+        in containerSize: CGSize
+    ) -> CGPoint {
+        let halfToolbarWidth: CGFloat = 165
+        let clampedX = min(
+            max(selectionBounds.midX, halfToolbarWidth + 12),
+            max(halfToolbarWidth + 12, containerSize.width - halfToolbarWidth - 12)
+        )
+        let extraNoteHeight: CGFloat = hasNotePreview ? 52 : 0
+        let preferredAboveY = selectionBounds.minY - 46 - extraNoteHeight / 2
+        if preferredAboveY >= 64 {
+            return CGPoint(x: clampedX, y: preferredAboveY)
+        }
+        let belowY = min(
+            containerSize.height - 56 - extraNoteHeight / 2,
+            selectionBounds.maxY + 46 + extraNoteHeight / 2
+        )
+        return CGPoint(x: clampedX, y: max(64, belowY))
+    }
+
+    private func triggerSelectionHaptic() {
+        #if canImport(UIKit)
+        let generator = UIImpactFeedbackGenerator(style: .medium)
+        generator.impactOccurred()
+        #endif
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            toastMessage = message
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .milliseconds(1300))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                toastMessage = nil
+            }
+        }
+    }
+
+    private func toastBanner(_ message: String) -> some View {
+        VStack {
+            Text(message)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(theme.inkColor)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.28))
+                .padding(.top, 18)
+
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
     @ViewBuilder
     private func pdfContent(metrics: ReaderMetrics) -> some View {
         if let renderer = model.pdfRenderer, model.hasReadableContent {
-            InteractivePager(
+            let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
+            PDFSlidePager(
+                bookID: book.id,
                 controller: pager,
-                isInteractionEnabled: true,
+                viewport: pdfViewport,
+                isInteractionEnabled: {
+                    #if canImport(UIKit)
+                    !hasAnnotationOverlay
+                    #else
+                    true
+                    #endif
+                }(),
+                isHandwritingMode: isHandwritingMode,
+                drawingStore: library.pdfDrawingStore,
+                handwritingController: handwritingController,
+                canonicalPageSize: base.canonicalSize,
+                basePageSize: base.baseSize,
+                basePageCenter: base.center,
+                contentHeight: metrics.contentHeight,
                 tapTopInset: metrics.chromeTopClearance,
                 tapBottomInset: metrics.chromeBottomClearance,
+                onTapIntercept: { tapPoint in
+                    handlePDFPageTapIntercept(at: tapPoint, metrics: metrics)
+                },
+                canBeginLongPressSelection: { readerPoint in
+                    canBeginPDFTextSelection(at: readerPoint, metrics: metrics)
+                },
+                onLongPressSelection: { phase, readerPoint in
+                    handlePDFNativeLongPressSelection(
+                        phase: phase,
+                        at: readerPoint,
+                        metrics: metrics
+                    )
+                },
+                isPointOverSelectableText: { readerPoint in
+                    #if !canImport(UIKit)
+                    isPointOverSelectablePDF(at: readerPoint, metrics: metrics)
+                    #else
+                    false
+                    #endif
+                },
+                onMacClick: { readerPoint, clickCount in
+                    #if !canImport(UIKit)
+                    handleMacPDFClick(at: readerPoint, clickCount: clickCount, metrics: metrics)
+                    #else
+                    false
+                    #endif
+                },
+                onMacDragSelection: { phase, readerPoint in
+                    #if !canImport(UIKit)
+                    handleMacPDFDragSelection(phase: phase, at: readerPoint, metrics: metrics)
+                    #endif
+                },
+                onPencilDrawingStarted: {
+                    handlePencilDrawingStarted()
+                },
+                onViewportChanged: {
+                    scheduleProgressSave()
+                },
                 onCenterTap: toggleChrome,
                 onPageCommitted: handlePageCommitted
             ) { pageIndex in
@@ -233,11 +1938,42 @@ struct ReaderView: View {
         }
     }
 
-    private func pdfPage(
+    private func handlePencilDrawingStarted() {
+        handwritingController.hasDetectedPencil = true
+        if handwritingController.allowFingerDrawing {
+            handwritingController.allowFingerDrawing = false
+        }
+        if hasAnnotationOverlay {
+            clearAnnotationInteraction()
+        }
+        if !isHandwritingMode {
+            withAnimation(.snappy(duration: 0.2)) {
+                isHandwritingMode = true
+            }
+        }
+    }
+
+    private func restorePDFViewportIfNeeded(metrics: ReaderMetrics) {
+        guard !model.isText, pager.isReady, !hasRestoredPDFViewport else { return }
+        hasRestoredPDFViewport = true
+        let loc = currentBook.location
+        guard loc.pdfZoomScale > 1.01 else { return }
+        let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
+        pdfViewport.restore(
+            scale: loc.pdfZoomScale,
+            normalizedPanX: loc.pdfPanX,
+            normalizedPanY: loc.pdfPanY,
+            basePageSize: base.baseSize,
+            viewportSize: metrics.size,
+            contentHeight: metrics.contentHeight
+        )
+    }
+
+    private func pdfPagePlacement(
         at pageIndex: Int,
-        renderer: PDFDocumentRenderer,
-        metrics: ReaderMetrics
-    ) -> some View {
+        metrics: ReaderMetrics,
+        applyViewport: Bool = true
+    ) -> PDFPagePlacement {
         let pageSize: CGSize = {
             guard model.pdfPageSizes.indices.contains(pageIndex) else {
                 return CGSize(width: 612, height: 792)
@@ -249,31 +1985,1072 @@ struct ReaderView: View {
             width: metrics.size.width - metrics.pdfHorizontalInset * 2,
             height: metrics.contentHeight
         )
-        let fitted = PageGeometry.fittedSize(aspectRatio: aspect, in: available)
+        let baseFitted = PageGeometry.fittedSize(aspectRatio: aspect, in: available)
+        let baseCenter = CGPoint(
+            x: metrics.size.width / 2,
+            y: metrics.contentTop + metrics.contentHeight / 2
+        )
+
+        let zoom: CGFloat = (applyViewport && pageIndex == pager.currentPage) ? pdfViewport.scale : 1.0
+        let pan: CGSize = (applyViewport && pageIndex == pager.currentPage) ? pdfViewport.panOffset : .zero
+        let scaledSize = CGSize(
+            width: baseFitted.width * zoom,
+            height: baseFitted.height * zoom
+        )
+        let center = CGPoint(
+            x: baseCenter.x + pan.width,
+            y: baseCenter.y + pan.height
+        )
+        let origin = CGPoint(
+            x: center.x - scaledSize.width / 2,
+            y: center.y - scaledSize.height / 2
+        )
+        return PDFPagePlacement(
+            canonicalSize: pageSize,
+            baseSize: baseFitted,
+            fittedSize: scaledSize,
+            center: center,
+            origin: origin
+        )
+    }
+
+    private func pdfPage(
+        at pageIndex: Int,
+        renderer: PDFDocumentRenderer,
+        metrics: ReaderMetrics
+    ) -> some View {
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        let _ = library.pdfAnnotationStore.revision
+        let drawingRevision = library.pdfDrawingStore.revision
+        let pageAnnotations = library.pdfAnnotationStore.annotations(for: book.id, pageIndex: pageIndex)
+        let isCurrentPage = (pageIndex == pager.currentPage)
+        let pageZoom = isCurrentPage ? pdfViewport.scale : 1.0
+        let renderZoom = isCurrentPage ? pdfViewport.settledScale : 1.0
+        let pageSearchRects: [NormalizedRect] = isPDFSearchPresented
+            ? pdfSearchMatches
+                .filter { $0.pageIndex == pageIndex }
+                .flatMap(\.rects)
+            : []
+        let activeMatchRects: [NormalizedRect] = {
+            guard isPDFSearchPresented,
+                  let idx = activePDFSearchIndex,
+                  pdfSearchMatches.indices.contains(idx),
+                  pdfSearchMatches[idx].pageIndex == pageIndex
+            else {
+                return []
+            }
+            return pdfSearchMatches[idx].rects
+        }()
 
         return ZStack {
+            Color.clear
+
             PDFPageView(
+                bookID: book.id,
                 renderer: renderer,
                 pageIndex: pageIndex,
-                displaySize: fitted
+                canonicalPageSize: placement.canonicalSize,
+                displaySize: placement.baseSize,
+                renderZoomScale: renderZoom,
+                annotations: pageAnnotations,
+                activeSelection: isCurrentPage ? activePDFSelection : nil,
+                focusedAnnotationID: isCurrentPage ? (focusedPDFAnnotationID ?? jumpHighlightAnnotationID) : nil,
+                searchHighlightRects: pageSearchRects,
+                activeSearchRects: activeMatchRects,
+                accentColor: theme.accentColor,
+                drawingStore: library.pdfDrawingStore,
+                showStaticHandwriting: false
             )
-            .position(
-                x: metrics.size.width / 2,
-                y: metrics.contentTop + metrics.contentHeight / 2
-            )
+            .scaleEffect(pageZoom)
+            .position(placement.center)
+
+            // Unclipped margin-expanded static handwriting overlay so strokes drawn on
+            // the background margins around the PDF move & zoom seamlessly with the page.
+            #if canImport(PencilKit) && canImport(UIKit)
+            // On iOS/iPadOS, the current page's live PKCanvasView renders ink directly;
+            // neighbor pages render static ink so horizontal slides show ink immediately.
+            if !isCurrentPage {
+                PDFHandwritingStaticOverlay(
+                    drawingData: library.pdfDrawingStore.pkDrawingData(bookID: book.id, pageIndex: pageIndex),
+                    canonicalPageSize: placement.canonicalSize,
+                    displaySize: placement.baseSize,
+                    renderZoomScale: 1.0,
+                    revision: drawingRevision
+                )
+                .position(placement.center)
+            }
+            #else
+            let _ = drawingRevision
+            if !(isCurrentPage && isHandwritingMode) {
+                PDFHandwritingStaticOverlay(
+                    strokes: library.pdfDrawingStore.portableStrokes(bookID: book.id, pageIndex: pageIndex),
+                    displaySize: placement.baseSize
+                )
+                .scaleEffect(pageZoom)
+                .position(placement.center)
+            }
+            #endif
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
     }
 
-    private func chrome(compact: Bool) -> some View {
-        VStack(spacing: 0) {
+    #if !canImport(UIKit)
+    @ViewBuilder
+    private func pdfHandwritingLiveLayer(metrics: ReaderMetrics) -> some View {
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        if placement.fittedSize.width > 2, placement.fittedSize.height > 2 {
+            PDFHandwritingLiveCanvas(
+                bookID: book.id,
+                pageIndex: pageIndex,
+                canonicalPageSize: placement.canonicalSize,
+                displaySize: placement.fittedSize,
+                store: library.pdfDrawingStore,
+                toolController: handwritingController
+            )
+            .position(placement.center)
+        }
+    }
+    #endif
+
+    private func canBeginPDFTextSelection(
+        at readerPoint: CGPoint,
+        metrics: ReaderMetrics
+    ) -> Bool {
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            return false
+        }
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        guard placement.fittedSize.width > 1, placement.fittedSize.height > 1 else { return false }
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+        guard CGRect(origin: .zero, size: placement.fittedSize).contains(localPoint) else {
+            return false
+        }
+        let normPoint = CGPoint(
+            x: min(max(localPoint.x / placement.fittedSize.width, 0), 1),
+            y: min(max(localPoint.y / placement.fittedSize.height, 0), 1)
+        )
+        return locator.wordSelection(at: normPoint, on: pageIndex) != nil
+    }
+
+    private func handlePDFNativeLongPressSelection(
+        phase: PageLongPressPhase,
+        at readerPoint: CGPoint,
+        metrics: ReaderMetrics
+    ) -> Bool {
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            return false
+        }
+
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        guard placement.fittedSize.width > 1, placement.fittedSize.height > 1 else { return false }
+
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+        let normPoint = CGPoint(
+            x: min(max(localPoint.x / placement.fittedSize.width, 0), 1),
+            y: min(max(localPoint.y / placement.fittedSize.height, 0), 1)
+        )
+
+        switch phase {
+        case .began:
+            guard CGRect(origin: .zero, size: placement.fittedSize).insetBy(dx: -12, dy: -12).contains(localPoint) else {
+                return false
+            }
+            return beginPDFSelection(at: normPoint, pageIndex: pageIndex, locator: locator)
+        case .changed:
+            extendPDFSelection(to: normPoint, pageIndex: pageIndex, locator: locator)
+            return true
+        case .ended:
+            pdfSelectionDragAnchor = nil
+            return true
+        }
+    }
+
+    #if !canImport(UIKit)
+    private func isPointOverSelectablePDF(at readerPoint: CGPoint, metrics: ReaderMetrics) -> Bool {
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            return false
+        }
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        guard placement.fittedSize.width > 1, placement.fittedSize.height > 1 else { return false }
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+        guard CGRect(origin: .zero, size: placement.fittedSize).contains(localPoint) else {
+            return false
+        }
+        let normPoint = CGPoint(
+            x: localPoint.x / placement.fittedSize.width,
+            y: localPoint.y / placement.fittedSize.height
+        )
+        return locator.hasSelectableText(at: normPoint, on: pageIndex)
+    }
+
+    private func handleMacPDFClick(
+        at readerPoint: CGPoint,
+        clickCount: Int,
+        metrics: ReaderMetrics
+    ) -> Bool {
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            return false
+        }
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        guard placement.fittedSize.width > 1, placement.fittedSize.height > 1 else { return false }
+
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+
+        // 1. Clicking an existing saved PDF annotation opens its edit/note bar.
+        if CGRect(origin: .zero, size: placement.fittedSize).insetBy(dx: -8, dy: -8).contains(localPoint) {
+            let pageAnnotations = library.pdfAnnotationStore.annotations(for: book.id, pageIndex: pageIndex)
+            if !pageAnnotations.isEmpty,
+               let tapped = locator.hitTestAnnotation(
+                   at: localPoint,
+                   displaySize: placement.fittedSize,
+                   annotations: pageAnnotations
+               ),
+               tapped.id != focusedPDFAnnotationID {
+                focusedPDFAnnotationID = tapped.id
+                activePDFSelection = nil
+                if isChromeVisible {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isChromeVisible = false
+                    }
+                }
+                return true
+            }
+        }
+
+        // 2. Single-clicking anywhere while a selection/annotation popover is open dismisses it.
+        if hasAnnotationOverlay && clickCount == 1 {
+            clearAnnotationInteraction()
+            return true
+        }
+
+        // 3. Clicking on selectable PDF text selects a word (single click) or line (double click).
+        guard CGRect(origin: .zero, size: placement.fittedSize).contains(localPoint) else {
+            return false
+        }
+        let normPoint = CGPoint(
+            x: min(max(localPoint.x / placement.fittedSize.width, 0), 1),
+            y: min(max(localPoint.y / placement.fittedSize.height, 0), 1)
+        )
+        let selection: PDFActiveSelection? = clickCount >= 2
+            ? (locator.lineSelection(at: normPoint, on: pageIndex) ?? locator.wordSelection(at: normPoint, on: pageIndex))
+            : locator.wordSelection(at: normPoint, on: pageIndex)
+        guard let selection else { return false }
+
+        focusedPDFAnnotationID = nil
+        activePDFSelection = selection
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+        return true
+    }
+
+    private func handleMacPDFDragSelection(
+        phase: PageLongPressPhase,
+        at readerPoint: CGPoint,
+        metrics: ReaderMetrics
+    ) {
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            if phase == .ended {
+                isDraggingTextSelection = false
+                pdfSelectionDragAnchor = nil
+            }
+            return
+        }
+
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        guard placement.fittedSize.width > 1, placement.fittedSize.height > 1 else {
+            if phase == .ended {
+                isDraggingTextSelection = false
+                pdfSelectionDragAnchor = nil
+            }
+            return
+        }
+
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+        let normPoint = CGPoint(
+            x: min(max(localPoint.x / placement.fittedSize.width, 0), 1),
+            y: min(max(localPoint.y / placement.fittedSize.height, 0), 1)
+        )
+
+        switch phase {
+        case .began:
+            guard CGRect(origin: .zero, size: placement.fittedSize).insetBy(dx: -18, dy: -18).contains(localPoint) else {
+                pdfSelectionDragAnchor = nil
+                isDraggingTextSelection = false
+                return
+            }
+            focusedPDFAnnotationID = nil
+            activePDFSelection = nil
+            pdfSelectionDragAnchor = normPoint
+            isDraggingTextSelection = true
+
+        case .changed:
+            guard isDraggingTextSelection else { return }
+            extendPDFSelection(to: normPoint, pageIndex: pageIndex, locator: locator)
+
+        case .ended:
+            isDraggingTextSelection = false
+            pdfSelectionDragAnchor = nil
+            if activePDFSelection != nil, isChromeVisible {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isChromeVisible = false
+                }
+            }
+        }
+    }
+    #endif
+
+    @discardableResult
+    private func beginPDFSelection(
+        at normalizedPoint: CGPoint,
+        pageIndex: Int,
+        locator: PDFTextLocator
+    ) -> Bool {
+        guard let selection = locator.wordSelection(at: normalizedPoint, on: pageIndex) else {
+            return false
+        }
+        triggerSelectionHaptic()
+        focusedPDFAnnotationID = nil
+        pdfSelectionDragAnchor = normalizedPoint
+        activePDFSelection = selection
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+        return true
+    }
+
+    private func extendPDFSelection(
+        to normalizedPoint: CGPoint,
+        pageIndex: Int,
+        locator: PDFTextLocator
+    ) {
+        guard let anchor = pdfSelectionDragAnchor else { return }
+        if let selection = locator.rangeSelection(from: anchor, to: normalizedPoint, on: pageIndex) {
+            activePDFSelection = selection
+        }
+    }
+
+    private func handlePDFPageTapIntercept(at readerPoint: CGPoint, metrics: ReaderMetrics) -> Bool {
+        if hasAnnotationOverlay {
+            clearAnnotationInteraction()
+            return true
+        }
+        guard !isHandwritingMode,
+              let locator = model.pdfTextLocator
+        else {
+            return false
+        }
+
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        let localPoint = CGPoint(
+            x: readerPoint.x - placement.origin.x,
+            y: readerPoint.y - placement.origin.y
+        )
+        guard CGRect(origin: .zero, size: placement.fittedSize).insetBy(dx: -8, dy: -8).contains(localPoint) else {
+            return false
+        }
+
+        let pageAnnotations = library.pdfAnnotationStore.annotations(for: book.id, pageIndex: pageIndex)
+        guard !pageAnnotations.isEmpty,
+              let tapped = locator.hitTestAnnotation(
+                  at: localPoint,
+                  displaySize: placement.fittedSize,
+                  annotations: pageAnnotations
+              )
+        else {
+            return false
+        }
+
+        focusedPDFAnnotationID = tapped.id
+        activePDFSelection = nil
+        if isChromeVisible {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isChromeVisible = false
+            }
+        }
+        return true
+    }
+
+    @ViewBuilder
+    private func pdfAnnotationOverlayLayer(metrics: ReaderMetrics) -> some View {
+        let pageIndex = pager.currentPage
+        let placement = pdfPagePlacement(at: pageIndex, metrics: metrics)
+        let focusedItem = focusedPDFAnnotationID.flatMap {
+            library.pdfAnnotationStore.annotation(id: $0, bookID: book.id)
+        }
+        let targetRects: [NormalizedRect]? = {
+            if let selection = activePDFSelection, selection.pageIndex == pageIndex {
+                return selection.rects
+            }
+            if let focusedItem, focusedItem.pageIndex == pageIndex {
+                return focusedItem.rects
+            }
+            return nil
+        }()
+
+        if let targetRects, !targetRects.isEmpty {
+            let viewRects = targetRects.map { normRect -> CGRect in
+                normRect.rect(in: placement.fittedSize)
+                    .offsetBy(dx: placement.origin.x, dy: placement.origin.y)
+            }
+
+            ZStack {
+                #if canImport(UIKit)
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        clearAnnotationInteraction()
+                    }
+                #endif
+
+                if let selection = activePDFSelection,
+                   selection.pageIndex == pageIndex,
+                   let firstRect = viewRects.first,
+                   let lastRect = viewRects.last {
+                    SelectionHandleView(
+                        edge: .start,
+                        lineHeight: firstRect.height,
+                        color: theme.accentColor
+                    )
+                    .position(x: firstRect.minX, y: firstRect.midY - 5)
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named("pdfReaderRoot"))
+                            .onChanged { value in
+                                updatePDFSelectionStart(
+                                    readerPoint: value.location,
+                                    currentSelection: selection,
+                                    placement: placement
+                                )
+                            }
+                    )
+
+                    SelectionHandleView(
+                        edge: .end,
+                        lineHeight: lastRect.height,
+                        color: theme.accentColor
+                    )
+                    .position(x: lastRect.maxX, y: lastRect.midY + 5)
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .named("pdfReaderRoot"))
+                            .onChanged { value in
+                                updatePDFSelectionEnd(
+                                    readerPoint: value.location,
+                                    currentSelection: selection,
+                                    placement: placement
+                                )
+                            }
+                    )
+                }
+
+                if let bounds = unionRect(viewRects) {
+                    let toolbarPoint = floatingToolbarPosition(
+                        for: bounds,
+                        hasNotePreview: focusedItem?.hasNote == true,
+                        in: metrics.size
+                    )
+                    let currentColor = focusedItem?.color ?? preferredAnnotationColor
+                    let currentStyle = focusedItem?.style ?? preferredAnnotationStyle
+
+                    AnnotationActionBar(
+                        theme: theme,
+                        activeColor: currentColor,
+                        activeStyle: currentStyle,
+                        isExisting: focusedItem != nil,
+                        existingNote: focusedItem?.note,
+                        onSelectColor: { color in
+                            applyPDFAnnotationColor(color, style: currentStyle, existing: focusedItem)
+                        },
+                        onToggleStyle: { newStyle in
+                            applyPDFAnnotationStyle(newStyle, color: currentColor, existing: focusedItem)
+                        },
+                        onEditNote: {
+                            openPDFNoteEditor(existing: focusedItem)
+                        },
+                        onTranslate: {
+                            openPDFSelectionTranslation(existing: focusedItem)
+                        },
+                        onAskAI: {
+                            openPDFSelectionAIQA(existing: focusedItem)
+                        },
+                        onCopy: {
+                            let quote = focusedItem?.quote ?? activePDFSelection?.quote ?? ""
+                            copyPlainText(quote)
+                        },
+                        onDelete: focusedItem.map { existing in
+                            {
+                                library.pdfAnnotationStore.delete(id: existing.id, bookID: book.id)
+                                clearAnnotationInteraction()
+                            }
+                        }
+                    )
+                    .position(toolbarPoint)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                }
+            }
+            .coordinateSpace(name: "pdfReaderRoot")
+            .animation(.snappy(duration: 0.18), value: focusedPDFAnnotationID)
+        }
+    }
+
+    private func updatePDFSelectionStart(
+        readerPoint: CGPoint,
+        currentSelection: PDFActiveSelection,
+        placement: PDFPagePlacement
+    ) {
+        guard let locator = model.pdfTextLocator,
+              placement.fittedSize.width > 1,
+              placement.fittedSize.height > 1
+        else {
+            return
+        }
+        let norm = CGPoint(
+            x: min(max((readerPoint.x - placement.origin.x) / placement.fittedSize.width, 0), 1),
+            y: min(max((readerPoint.y - placement.origin.y) / placement.fittedSize.height, 0), 1)
+        )
+        if let updated = locator.rangeSelection(
+            from: norm,
+            to: currentSelection.endPoint,
+            on: currentSelection.pageIndex
+        ) {
+            activePDFSelection = updated
+        }
+    }
+
+    private func updatePDFSelectionEnd(
+        readerPoint: CGPoint,
+        currentSelection: PDFActiveSelection,
+        placement: PDFPagePlacement
+    ) {
+        guard let locator = model.pdfTextLocator,
+              placement.fittedSize.width > 1,
+              placement.fittedSize.height > 1
+        else {
+            return
+        }
+        let norm = CGPoint(
+            x: min(max((readerPoint.x - placement.origin.x) / placement.fittedSize.width, 0), 1),
+            y: min(max((readerPoint.y - placement.origin.y) / placement.fittedSize.height, 0), 1)
+        )
+        if let updated = locator.rangeSelection(
+            from: currentSelection.startPoint,
+            to: norm,
+            on: currentSelection.pageIndex
+        ) {
+            activePDFSelection = updated
+        }
+    }
+
+    private func applyPDFAnnotationColor(
+        _ color: AnnotationColor,
+        style: AnnotationStyle,
+        existing: PDFAnnotationItem?
+    ) {
+        preferredAnnotationColorRawValue = color.rawValue
+        if let existing {
+            _ = library.pdfAnnotationStore.update(id: existing.id, bookID: book.id, color: color)
+            focusedPDFAnnotationID = existing.id
+            activePDFSelection = nil
+        } else if let selection = activePDFSelection {
+            let saved = library.pdfAnnotationStore.add(
+                bookID: book.id,
+                pageIndex: selection.pageIndex,
+                rects: selection.rects,
+                quote: selection.quote,
+                color: color,
+                style: style
+            )
+            focusedPDFAnnotationID = saved.id
+            activePDFSelection = nil
+        }
+    }
+
+    private func applyPDFAnnotationStyle(
+        _ style: AnnotationStyle,
+        color: AnnotationColor,
+        existing: PDFAnnotationItem?
+    ) {
+        preferredAnnotationStyleRawValue = style.rawValue
+        if let existing {
+            _ = library.pdfAnnotationStore.update(id: existing.id, bookID: book.id, style: style)
+            focusedPDFAnnotationID = existing.id
+            activePDFSelection = nil
+        } else if let selection = activePDFSelection {
+            let saved = library.pdfAnnotationStore.add(
+                bookID: book.id,
+                pageIndex: selection.pageIndex,
+                rects: selection.rects,
+                quote: selection.quote,
+                color: color,
+                style: style
+            )
+            focusedPDFAnnotationID = saved.id
+            activePDFSelection = nil
+        }
+    }
+
+    private func openPDFNoteEditor(existing: PDFAnnotationItem?) {
+        if let existing {
+            openPDFNoteEditor(for: existing)
+        } else if let selection = activePDFSelection {
+            let context = PDFNoteEditorContext(
+                existingAnnotationID: nil,
+                pageIndex: selection.pageIndex,
+                rects: selection.rects,
+                quote: selection.quote,
+                initialNote: nil,
+                color: preferredAnnotationColor,
+                style: preferredAnnotationStyle
+            )
+            if isLandscapeSidebarMode {
+                withAnimation(.snappy(duration: 0.24)) {
+                    closeAllSidebarPanels()
+                    pdfNoteEditorContext = context
+                }
+            } else {
+                pdfNoteEditorContext = context
+            }
+        }
+    }
+
+    private func openPDFNoteEditor(for item: PDFAnnotationItem) {
+        let context = PDFNoteEditorContext(
+            existingAnnotationID: item.id,
+            pageIndex: item.pageIndex,
+            rects: item.rects,
+            quote: item.quote,
+            initialNote: item.note,
+            color: item.color,
+            style: item.style
+        )
+        if isLandscapeSidebarMode {
+            withAnimation(.snappy(duration: 0.24)) {
+                closeAllSidebarPanels()
+                pdfNoteEditorContext = context
+            }
+        } else {
+            pdfNoteEditorContext = context
+        }
+    }
+
+    private func savePDFNoteFromEditor(
+        context: PDFNoteEditorContext,
+        noteText: String,
+        color: AnnotationColor,
+        style: AnnotationStyle
+    ) {
+        preferredAnnotationColorRawValue = color.rawValue
+        preferredAnnotationStyleRawValue = style.rawValue
+
+        if let existingID = context.existingAnnotationID {
+            _ = library.pdfAnnotationStore.update(
+                id: existingID,
+                bookID: book.id,
+                color: color,
+                style: style,
+                note: .some(noteText)
+            )
+            focusedPDFAnnotationID = existingID
+        } else {
+            let created = library.pdfAnnotationStore.add(
+                bookID: book.id,
+                pageIndex: context.pageIndex,
+                rects: context.rects,
+                quote: context.quote,
+                color: color,
+                style: style,
+                note: noteText
+            )
+            focusedPDFAnnotationID = created.id
+        }
+        activePDFSelection = nil
+    }
+
+    private func copyPlainText(_ text: String) {
+        guard !text.isEmpty else { return }
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+        clearAnnotationInteraction()
+        showToast("已复制")
+    }
+
+    // MARK: - PDF Full-Text Search
+
+    private func openPDFSearch() {
+        clearAnnotationInteraction()
+        withAnimation(.snappy(duration: 0.2)) {
+            isPDFSearchPresented = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            isPDFSearchFocused = true
+        }
+    }
+
+    private func closePDFSearch() {
+        pdfSearchTask?.cancel()
+        isPDFSearchFocused = false
+        withAnimation(.snappy(duration: 0.2)) {
+            isPDFSearchPresented = false
+            isPDFSearchListExpanded = false
+            pdfSearchMatches = []
+            activePDFSearchIndex = nil
+            isPDFSearching = false
+        }
+        isKeyboardFocused = true
+    }
+
+    private func schedulePDFSearch(for rawQuery: String, metrics: ReaderMetrics) {
+        pdfSearchTask?.cancel()
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            pdfSearchMatches = []
+            activePDFSearchIndex = nil
+            isPDFSearching = false
+            isPDFSearchListExpanded = false
+            return
+        }
+        guard let locator = model.pdfTextLocator else { return }
+
+        isPDFSearching = true
+        pdfSearchTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
+            let results = await locator.search(query: trimmed, limit: 250)
+            guard !Task.isCancelled else { return }
+            isPDFSearching = false
+            pdfSearchMatches = results
+            guard !results.isEmpty else {
+                activePDFSearchIndex = nil
+                return
+            }
+            let preferredIndex = results.firstIndex(where: { $0.pageIndex >= pager.currentPage }) ?? 0
+            jumpToPDFSearchMatch(at: preferredIndex, metrics: metrics, recordJumpOrigin: false)
+        }
+    }
+
+    private func stepPDFSearchMatch(by delta: Int, metrics: ReaderMetrics) {
+        guard !pdfSearchMatches.isEmpty else { return }
+        let count = pdfSearchMatches.count
+        let current = activePDFSearchIndex ?? (delta >= 0 ? -1 : 0)
+        let next = (current + delta + count) % count
+        jumpToPDFSearchMatch(at: next, metrics: metrics, recordJumpOrigin: true)
+    }
+
+    private func jumpToPDFSearchMatch(
+        at matchIndex: Int,
+        metrics: ReaderMetrics,
+        recordJumpOrigin: Bool
+    ) {
+        guard pdfSearchMatches.indices.contains(matchIndex) else { return }
+        activePDFSearchIndex = matchIndex
+        let match = pdfSearchMatches[matchIndex]
+        let targetPage = min(max(match.pageIndex, 0), max(pager.pageCount - 1, 0))
+
+        if targetPage != pager.currentPage {
+            if recordJumpOrigin {
+                jumpBackStack.append(
+                    JumpOrigin(pageIndex: pager.currentPage, characterOffset: 0)
+                )
+                if jumpBackStack.count > 10 {
+                    jumpBackStack.removeFirst(jumpBackStack.count - 10)
+                }
+            }
+            pdfViewport.reset(animated: false)
+            configurePagerWithoutAnimation(page: targetPage)
+            scheduleProgressSave()
+        } else if pdfViewport.isZoomed, let firstRect = match.rects.first {
+            // Smoothly pan so the active match is centered inside the zoomed viewport.
+            let base = pdfPagePlacement(at: targetPage, metrics: metrics, applyViewport: false)
+            let normCenterX = CGFloat(firstRect.x + firstRect.width * 0.5)
+            let normCenterY = CGFloat(firstRect.y + firstRect.height * 0.5)
+            let offsetFromPageCenterX = (normCenterX - 0.5) * base.baseSize.width * pdfViewport.scale
+            let offsetFromPageCenterY = (normCenterY - 0.5) * base.baseSize.height * pdfViewport.scale
+            let desiredPan = CGSize(
+                width: -offsetFromPageCenterX,
+                height: -offsetFromPageCenterY
+            )
+            let clamped = pdfViewport.clampedPan(
+                desiredPan,
+                scale: pdfViewport.scale,
+                basePageSize: base.baseSize,
+                viewportSize: metrics.size,
+                contentHeight: metrics.contentHeight
+            )
+            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                pdfViewport.panOffset = clamped
+            }
+            scheduleProgressSave()
+        }
+    }
+
+    private func pdfSearchOverlay(metrics: ReaderMetrics) -> some View {
+        let compact = metrics.isCompactHeight
+        let topOffset: CGFloat = isChromeVisible ? (compact ? 54 : 68) : (compact ? 8 : 14)
+        let trimmed = pdfSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+
+                TextField("搜索 PDF 正文…", text: $pdfSearchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(theme.inkColor)
+                    .focused($isPDFSearchFocused)
+                    #if canImport(UIKit)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                    .onChange(of: pdfSearchQuery) { _, newValue in
+                        schedulePDFSearch(for: newValue, metrics: metrics)
+                    }
+                    .onSubmit {
+                        if !pdfSearchMatches.isEmpty {
+                            stepPDFSearchMatch(by: 1, metrics: metrics)
+                        } else {
+                            schedulePDFSearch(for: pdfSearchQuery, metrics: metrics)
+                        }
+                    }
+
+                if isPDFSearching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.accentColor)
+                } else if !trimmed.isEmpty {
+                    let statusText: String = {
+                        guard !pdfSearchMatches.isEmpty else { return "无匹配" }
+                        let current = (activePDFSearchIndex ?? 0) + 1
+                        return "\(current) / \(pdfSearchMatches.count)"
+                    }()
+                    Text(statusText)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            pdfSearchMatches.isEmpty ? theme.secondaryInkColor : theme.accentColor
+                        )
+                        .padding(.horizontal, 6)
+                }
+
+                if !trimmed.isEmpty {
+                    Button {
+                        pdfSearchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空搜索词")
+                }
+
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.11))
+                    .frame(width: 0.7, height: 18)
+
+                Button {
+                    stepPDFSearchMatch(by: -1, metrics: metrics)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 28, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(pdfSearchMatches.isEmpty)
+                .opacity(pdfSearchMatches.isEmpty ? 0.3 : 1)
+                .accessibilityLabel("上一个匹配")
+
+                Button {
+                    stepPDFSearchMatch(by: 1, metrics: metrics)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 28, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(pdfSearchMatches.isEmpty)
+                .opacity(pdfSearchMatches.isEmpty ? 0.3 : 1)
+                .accessibilityLabel("下一个匹配")
+
+                if !pdfSearchMatches.isEmpty {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            isPDFSearchListExpanded.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(isPDFSearchListExpanded ? theme.accentColor : theme.inkColor)
+                            .frame(width: 28, height: 30)
+                            .background {
+                                if isPDFSearchListExpanded {
+                                    Circle().fill(theme.accentColor.opacity(0.14))
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isPDFSearchListExpanded ? "收起搜索结果列表" : "展开搜索结果列表")
+                }
+
+                Button {
+                    closePDFSearch()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 28, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭搜索")
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .frame(maxWidth: 560)
+            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.26))
+
+            if isPDFSearchListExpanded, !pdfSearchMatches.isEmpty {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(pdfSearchMatches.enumerated()), id: \.element.id) { idx, match in
+                            let isActive = (idx == activePDFSearchIndex)
+                            Button {
+                                jumpToPDFSearchMatch(at: idx, metrics: metrics, recordJumpOrigin: true)
+                                withAnimation(.snappy(duration: 0.18)) {
+                                    isPDFSearchListExpanded = false
+                                }
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text("P.\(match.pageIndex + 1)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(isActive ? .white : theme.accentColor)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(
+                                            isActive ? theme.accentColor : theme.accentColor.opacity(0.12),
+                                            in: Capsule()
+                                        )
+
+                                    Text(match.snippet)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(theme.inkColor.opacity(0.88))
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(
+                                    isActive ? theme.accentColor.opacity(0.10) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(8)
+                }
+                .frame(maxWidth: 560, maxHeight: min(280, metrics.size.height * 0.38))
+                .liquidGlassCard(cornerRadius: 18, tint: theme.pageColor.opacity(0.38))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, topOffset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private func jumpToPDFAnnotation(_ item: PDFAnnotationItem) {
+        clearAnnotationInteraction()
+        let previousPage = pager.currentPage
+        let targetPage = min(max(item.pageIndex, 0), max(pager.pageCount - 1, 0))
+
+        if targetPage != previousPage {
+            jumpBackStack.append(
+                JumpOrigin(
+                    pageIndex: previousPage,
+                    characterOffset: 0
+                )
+            )
+            if jumpBackStack.count > 10 {
+                jumpBackStack.removeFirst(jumpBackStack.count - 10)
+            }
+        }
+
+        pdfViewport.reset(animated: false)
+        configurePagerWithoutAnimation(page: targetPage)
+        scheduleProgressSave()
+        isChromeVisible = true
+        flashJumpHighlight(for: item.id)
+    }
+
+    private func chrome(metrics: ReaderMetrics) -> some View {
+        let compact = metrics.isCompactHeight
+        return VStack(spacing: 0) {
             topBar(compact: compact)
                 .padding(.horizontal, compact ? 10 : 14)
                 .padding(.top, compact ? 2 : 6)
 
             Spacer(minLength: compact ? 0 : 12)
 
-            bottomBar(compact: compact)
+            if !isHandwritingMode, let origin = jumpBackStack.last {
+                jumpBackPill(origin: origin)
+                    .padding(.bottom, compact ? 6 : 10)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+
+            bottomBar(metrics: metrics)
                 .padding(.bottom, compact ? 2 : 8)
         }
         .opacity(isChromeVisible ? 1 : 0)
@@ -282,16 +3059,112 @@ struct ReaderView: View {
         .animation(.easeInOut(duration: 0.2), value: isChromeVisible)
     }
 
+    private func jumpBackPill(origin: JumpOrigin) -> some View {
+        let displayPage: Int = {
+            if let pagination = model.pagination, pagination.isComplete {
+                return pagination.pageIndex(containingCharacter: origin.characterOffset) + 1
+            }
+            return origin.pageIndex + 1
+        }()
+
+        return HStack(spacing: 4) {
+            Button {
+                jumpBackToPreviousLocation()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("返回第 \(displayPage) 页")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(theme.inkColor)
+                .padding(.leading, 13)
+                .padding(.trailing, 8)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    jumpBackStack.removeAll()
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .frame(width: 28, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭返回提示")
+        }
+        .padding(.trailing, 4)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.26), interactive: true)
+    }
+
     private func topBar(compact: Bool) -> some View {
         HStack(spacing: 0) {
             chromeButton(systemName: "chevron.left", label: "返回书库") {
+                saveTask?.cancel()
+                saveProgress()
                 dismiss()
             }
             .frame(width: 44, height: 44)
 
+            Button {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.25)) {
+                    let willOpen = !isLeftLibrarySidebarPresented
+                    if willOpen && isLandscapeSidebarMode && latestOuterWidth < 1240 {
+                        closeAllSidebarPanels()
+                    }
+                    isLeftLibrarySidebarPresented = willOpen
+                }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(isLeftLibrarySidebarPresented ? theme.accentColor : theme.inkColor)
+                    .frame(width: 38, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ReaderIconButtonStyle())
+            .accessibilityLabel(isLeftLibrarySidebarPresented ? "关闭书库列表" : "打开书库列表")
+
+            if model.isText {
+                chromeButton(systemName: "list.bullet", label: "章节目录") {
+                    clearAnnotationInteraction()
+                    isChaptersListPresented = true
+                }
+                .frame(width: 40, height: 44)
+            } else {
+                Button {
+                    clearAnnotationInteraction()
+                    isBibTeXSheetPresented = true
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "graduationcap")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .frame(width: 40, height: 44)
+                            .contentShape(Rectangle())
+
+                        if hasBibTeXEntry {
+                            Circle()
+                                .fill(theme.accentColor)
+                                .frame(width: 6, height: 6)
+                                .offset(x: -7, y: 11)
+                        }
+                    }
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel("BibTeX 文献信息")
+            }
+
             Spacer(minLength: 8)
 
-            Text(book.title)
+            Text(currentBookTitle)
                 .font(.system(size: 15, weight: .medium, design: .serif))
                 .foregroundStyle(theme.inkColor)
                 .lineLimit(1)
@@ -302,91 +3175,730 @@ struct ReaderView: View {
             Spacer(minLength: 8)
 
             if model.isText {
+                aiQATopBarButton
+
+                Button {
+                    clearAnnotationInteraction()
+                    withAnimation(.snappy(duration: 0.2)) {
+                        isHandwritingMode.toggle()
+                        if isHandwritingMode {
+                            handwritingController.allowFingerDrawing = !handwritingController.hasDetectedPencil
+                            isChromeVisible = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: isHandwritingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(isHandwritingMode ? theme.accentColor : theme.inkColor)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel(isHandwritingMode ? "退出手写模式" : "手写批注")
+
+                Button {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isAnnotationsListPresented = true
+                    }
+                } label: {
+                    let isAnnotationsSidebarActive = isLandscapeSidebarMode && (isAnnotationsListPresented || noteEditorContext != nil)
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "highlighter")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(isAnnotationsSidebarActive ? theme.accentColor : theme.inkColor)
+                            .frame(width: 36, height: 44)
+                            .contentShape(Rectangle())
+
+                        if !bookAnnotations.isEmpty {
+                            Circle()
+                                .fill(theme.accentColor)
+                                .frame(width: 6, height: 6)
+                                .offset(x: -5, y: 11)
+                        }
+                    }
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel("标注与笔记")
+
                 chromeButton(systemName: "textformat.size", label: "阅读设置") {
                     isSettingsPresented = true
                 }
-                .frame(width: 44, height: 44)
+                .frame(width: 40, height: 44)
             } else {
-                Color.clear
-                    .frame(width: 44, height: 44)
+                aiQATopBarButton
+
+                Button {
+                    if isPDFSearchPresented {
+                        closePDFSearch()
+                    } else {
+                        openPDFSearch()
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(isPDFSearchPresented ? theme.accentColor : theme.inkColor)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel(isPDFSearchPresented ? "关闭 PDF 搜索" : "搜索 PDF")
+
+                Button {
+                    clearAnnotationInteraction()
+                    withAnimation(.snappy(duration: 0.2)) {
+                        isHandwritingMode.toggle()
+                        if isHandwritingMode {
+                            // If Apple Pencil has been detected, keep Pencil-only drawing so fingers
+                            // always zoom & pan; otherwise enable finger drawing for Pencil-less devices.
+                            handwritingController.allowFingerDrawing = !handwritingController.hasDetectedPencil
+                            isChromeVisible = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: isHandwritingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .foregroundStyle(isHandwritingMode ? theme.accentColor : theme.inkColor)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel(isHandwritingMode ? "退出手写模式" : "手写批注")
+
+                Button {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isPDFAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isPDFAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isPDFAnnotationsListPresented = true
+                    }
+                } label: {
+                    let isPDFAnnotationsSidebarActive = isLandscapeSidebarMode && (isPDFAnnotationsListPresented || pdfNoteEditorContext != nil)
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "highlighter")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(isPDFAnnotationsSidebarActive ? theme.accentColor : theme.inkColor)
+                            .frame(width: 40, height: 44)
+                            .contentShape(Rectangle())
+
+                        if !pdfBookAnnotations.isEmpty {
+                            Circle()
+                                .fill(theme.accentColor)
+                                .frame(width: 6, height: 6)
+                                .offset(x: -7, y: 11)
+                        }
+                    }
+                }
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel("PDF 标注与笔记")
             }
         }
         .padding(.horizontal, 4)
         .frame(height: compact ? 44 : 54)
         .frame(maxWidth: 760)
-        .background {
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(theme.pageColor.opacity(0.42))
-            }
-        }
-        .overlay {
-            Capsule()
-                .strokeBorder(theme.inkColor.opacity(0.09), lineWidth: 0.7)
-        }
-        .shadow(color: .black.opacity(theme == .night ? 0.28 : 0.08), radius: 18, x: 0, y: 8)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder
-    private func bottomBar(compact: Bool) -> some View {
-        if pager.isReady {
-            HStack(spacing: 2) {
-                chromeButton(systemName: "chevron.left", label: "上一页") {
-                    pager.requestPrevious()
-                }
-                .disabled(pager.isFirstPage || isTextPaginating)
-                .opacity((pager.isFirstPage || isTextPaginating) ? 0.28 : 1)
-                .frame(width: 44, height: 44)
-
-                VStack(spacing: 6) {
-                    Text("\(pager.currentPage + 1) / \(max(pager.pageCount, 1))")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(theme.inkColor.opacity(0.86))
-
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(theme.inkColor.opacity(0.11))
-
-                            Capsule()
-                                .fill(theme.accentColor)
-                                .frame(width: proxy.size.width * displayedProgress)
-                        }
+    private var aiQATopBarButton: some View {
+        Button {
+            clearAnnotationInteraction()
+            if isLandscapeSidebarMode {
+                let shouldOpen = !isBookAIQAPresented
+                withAnimation(.snappy(duration: 0.24)) {
+                    closeAllSidebarPanels()
+                    if shouldOpen && latestOuterWidth < 1240 {
+                        isLeftLibrarySidebarPresented = false
                     }
-                    .frame(width: 86, height: 2)
+                    isBookAIQAPresented = shouldOpen
                 }
-                .frame(minWidth: 96)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页")
+            } else {
+                isBookAIQAPresented = true
+            }
+        } label: {
+            let isAISidebarActive = isLandscapeSidebarMode && (isBookAIQAPresented || selectionAIQAContext != nil)
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(isAISidebarActive ? theme.accentColor : theme.inkColor)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
 
-                chromeButton(systemName: "chevron.right", label: "下一页") {
-                    pager.requestNext()
-                }
-                .disabled(pager.isLastPage || isTextPaginating)
-                .opacity((pager.isLastPage || isTextPaginating) ? 0.28 : 1)
-                .frame(width: 44, height: 44)
-            }
-            .padding(.horizontal, 6)
-            .frame(height: compact ? 44 : 56)
-            .background {
-                ZStack {
-                    Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(theme.pageColor.opacity(0.42))
+                if library.aiStore.hasConversation(for: book.id) {
+                    Circle()
+                        .fill(theme.accentColor)
+                        .frame(width: 6, height: 6)
+                        .offset(x: -5, y: 11)
                 }
             }
-            .overlay {
-                Capsule()
-                    .strokeBorder(theme.inkColor.opacity(0.09), lineWidth: 0.7)
-            }
-            .shadow(color: .black.opacity(theme == .night ? 0.28 : 0.08), radius: 18, x: 0, y: 8)
+        }
+        .buttonStyle(ReaderIconButtonStyle())
+        .accessibilityLabel("AI 问答")
+    }
+
+    private func buildWholeDocumentAIContext(for question: String, scope: AIPageScope) async -> String {
+        if model.isText {
+            let fullText = (model.pagination?.nsText ?? model.cachedText?.nsText) as String? ?? ""
+            let chapterPairs = model.chapters.map { ($0.title, $0.characterOffset) }
+            return await AIDocumentContextBuilder.buildTXTContext(
+                fullText: fullText,
+                title: currentBookTitle,
+                chapterTitles: chapterPairs,
+                currentOffset: model.currentTextOffset,
+                selectedPages: scope.selectedIndices,
+                pageRanges: model.pagination?.ranges,
+                question: question
+            )
+        } else {
+            return await AIDocumentContextBuilder.buildPDFContext(
+                fileURL: library.fileURL(for: book),
+                title: currentBookTitle,
+                currentPage: pager.currentPage,
+                selectedPages: scope.selectedIndices,
+                question: question
+            )
         }
     }
 
+    private func openTXTSelectionAIQA(
+        forRange range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        let resolvedRange = existing?.range ?? range
+        let quote = existing?.quote ?? extractQuote(for: resolvedRange, in: pagination.nsText)
+        let surrounding = AIDocumentContextBuilder.extractTXTSurroundingText(
+            fullText: pagination.nsText as String,
+            range: resolvedRange
+        )
+        let context = AISelectionQAContext(
+            target: .text(range: resolvedRange, existingAnnotationID: existing?.id),
+            quote: quote,
+            pageNumber: pager.currentPage + 1,
+            surroundingContext: surrounding,
+            existingNote: existing?.note
+        )
+        if isLandscapeSidebarMode {
+            withAnimation(.snappy(duration: 0.24)) {
+                closeAllSidebarPanels()
+                selectionAIQAContext = context
+            }
+        } else {
+            selectionAIQAContext = context
+        }
+    }
+
+    private func openPDFSelectionAIQA(existing: PDFAnnotationItem?) {
+        let targetPage: Int
+        let targetRects: [NormalizedRect]
+        let quote: String
+        let existingID: UUID?
+        let existingNote: String?
+
+        if let existing {
+            targetPage = existing.pageIndex
+            targetRects = existing.rects
+            quote = existing.quote
+            existingID = existing.id
+            existingNote = existing.note
+        } else if let selection = activePDFSelection {
+            targetPage = selection.pageIndex
+            targetRects = selection.rects
+            quote = selection.quote
+            existingID = nil
+            existingNote = nil
+        } else {
+            return
+        }
+
+        let pdfURL = library.fileURL(for: book)
+        Task {
+            let surrounding = await AIDocumentContextBuilder.extractPDFPageText(
+                fileURL: pdfURL,
+                pageIndex: targetPage
+            )
+            let context = AISelectionQAContext(
+                target: .pdf(pageIndex: targetPage, rects: targetRects, existingAnnotationID: existingID),
+                quote: quote,
+                pageNumber: targetPage + 1,
+                surroundingContext: surrounding,
+                existingNote: existingNote
+            )
+            if isLandscapeSidebarMode {
+                withAnimation(.snappy(duration: 0.24)) {
+                    closeAllSidebarPanels()
+                    selectionAIQAContext = context
+                }
+            } else {
+                selectionAIQAContext = context
+            }
+        }
+    }
+
+    private func saveSelectionAIQAToAnnotation(
+        context: AISelectionQAContext,
+        combinedNote: String,
+        existingID: UUID?
+    ) -> UUID? {
+        switch context.target {
+        case .text(let range, let initialExistingID):
+            let resolvedID = existingID ?? initialExistingID
+            if let resolvedID,
+               let existing = bookAnnotations.first(where: { $0.id == resolvedID }) {
+                _ = library.annotationStore.update(
+                    id: existing.id,
+                    bookID: book.id,
+                    color: existing.color,
+                    style: existing.style,
+                    note: combinedNote
+                )
+                activeSelection = nil
+                selectionDragAnchor = nil
+                focusedAnnotationID = existing.id
+                return existing.id
+            }
+            let saved = library.annotationStore.upsert(
+                bookID: book.id,
+                range: range,
+                quote: context.quote,
+                color: preferredAnnotationColor,
+                style: preferredAnnotationStyle,
+                note: combinedNote
+            )
+            activeSelection = nil
+            selectionDragAnchor = nil
+            focusedAnnotationID = saved.id
+            return saved.id
+
+        case .pdf(let pageIndex, let rects, let initialExistingID):
+            let resolvedID = existingID ?? initialExistingID
+            if let resolvedID,
+               let updated = library.pdfAnnotationStore.update(
+                   id: resolvedID,
+                   bookID: book.id,
+                   note: combinedNote
+               ) {
+                activePDFSelection = nil
+                pdfSelectionDragAnchor = nil
+                focusedPDFAnnotationID = updated.id
+                return updated.id
+            }
+            let saved = library.pdfAnnotationStore.add(
+                bookID: book.id,
+                pageIndex: pageIndex,
+                rects: rects,
+                quote: context.quote,
+                color: preferredAnnotationColor,
+                style: preferredAnnotationStyle,
+                note: combinedNote
+            )
+            activePDFSelection = nil
+            pdfSelectionDragAnchor = nil
+            focusedPDFAnnotationID = saved.id
+            return saved.id
+        }
+    }
+
+    // MARK: - Free Chinese Translation Floating Card
+
+    private func openTXTSelectionTranslation(
+        forRange range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        let resolvedRange = existing?.range ?? range
+        let quote = existing?.quote ?? extractQuote(for: resolvedRange, in: pagination.nsText)
+        let state = SelectionTranslationState(
+            target: .text(range: resolvedRange, existingAnnotationID: existing?.id),
+            sourceText: quote,
+            existingNote: existing?.note
+        )
+        startTranslation(state)
+    }
+
+    private func openPDFSelectionTranslation(existing: PDFAnnotationItem?) {
+        let target: SelectionTranslationState.Target
+        let quote: String
+        let existingNote: String?
+
+        if let existing {
+            target = .pdf(pageIndex: existing.pageIndex, rects: existing.rects, existingAnnotationID: existing.id)
+            quote = existing.quote
+            existingNote = existing.note
+        } else if let selection = activePDFSelection {
+            target = .pdf(pageIndex: selection.pageIndex, rects: selection.rects, existingAnnotationID: nil)
+            quote = selection.quote
+            existingNote = nil
+        } else {
+            return
+        }
+
+        let state = SelectionTranslationState(
+            target: target,
+            sourceText: quote,
+            existingNote: existingNote
+        )
+        startTranslation(state)
+    }
+
+    private func startTranslation(_ initial: SelectionTranslationState) {
+        translationTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            selectionTranslationState = initial
+        }
+        let targetID = initial.id
+        let source = initial.sourceText
+
+        translationTask = Task {
+            do {
+                let result = try await FreeTranslationService.shared.translateToChinese(source)
+                guard !Task.isCancelled, selectionTranslationState?.id == targetID else { return }
+                withAnimation(.snappy(duration: 0.18)) {
+                    selectionTranslationState?.translatedText = result.translatedText
+                    selectionTranslationState?.providerName = result.providerName
+                    selectionTranslationState?.isLoading = false
+                    selectionTranslationState?.errorMessage = nil
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, selectionTranslationState?.id == targetID else { return }
+                withAnimation(.snappy(duration: 0.18)) {
+                    selectionTranslationState?.isLoading = false
+                    selectionTranslationState?.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func retryActiveTranslation() {
+        guard var current = selectionTranslationState else { return }
+        current.isLoading = true
+        current.errorMessage = nil
+        current.translatedText = nil
+        startTranslation(current)
+    }
+
+    private func saveTranslationAsAnnotation(_ translatedText: String) {
+        guard let state = selectionTranslationState else { return }
+        var blocks: [String] = []
+        if let existing = state.existingNote?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !existing.isEmpty {
+            blocks.append(existing)
+        }
+        let providerLabel = state.providerName.map { " · \($0)" } ?? ""
+        blocks.append("【中文翻译\(providerLabel)】\n\(translatedText.trimmingCharacters(in: .whitespacesAndNewlines))")
+        let combinedNote = blocks.joined(separator: "\n\n")
+
+        switch state.target {
+        case .text(let range, let existingID):
+            if let existingID,
+               let existing = bookAnnotations.first(where: { $0.id == existingID }) {
+                _ = library.annotationStore.update(
+                    id: existing.id,
+                    bookID: book.id,
+                    color: existing.color,
+                    style: existing.style,
+                    note: combinedNote
+                )
+                focusedAnnotationID = existing.id
+            } else {
+                let saved = library.annotationStore.upsert(
+                    bookID: book.id,
+                    range: range,
+                    quote: state.sourceText,
+                    color: preferredAnnotationColor,
+                    style: preferredAnnotationStyle,
+                    note: combinedNote
+                )
+                activeSelection = nil
+                selectionDragAnchor = nil
+                focusedAnnotationID = saved.id
+            }
+
+        case .pdf(let pageIndex, let rects, let existingID):
+            if let existingID,
+               let updated = library.pdfAnnotationStore.update(
+                   id: existingID,
+                   bookID: book.id,
+                   note: combinedNote
+               ) {
+                focusedPDFAnnotationID = updated.id
+            } else {
+                let saved = library.pdfAnnotationStore.add(
+                    bookID: book.id,
+                    pageIndex: pageIndex,
+                    rects: rects,
+                    quote: state.sourceText,
+                    color: preferredAnnotationColor,
+                    style: preferredAnnotationStyle,
+                    note: combinedNote
+                )
+                activePDFSelection = nil
+                pdfSelectionDragAnchor = nil
+                focusedPDFAnnotationID = saved.id
+            }
+        }
+
+        withAnimation(.snappy(duration: 0.18)) {
+            selectionTranslationState?.didSaveAsAnnotation = true
+        }
+        showToast("译文已保存为标注")
+    }
+
+    private func dismissTranslationCard() {
+        translationTask?.cancel()
+        translationTask = nil
+        if selectionTranslationState != nil {
+            withAnimation(.snappy(duration: 0.18)) {
+                selectionTranslationState = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bottomBar(metrics: ReaderMetrics) -> some View {
+        let compact = metrics.isCompactHeight
+        if pager.isReady {
+            GlassEffectContainer(spacing: 12) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 2) {
+                    chromeButton(systemName: "chevron.left", label: "上一页") {
+                        stepPage(by: -1)
+                    }
+                    .disabled(pager.isFirstPage || isTextPaginating)
+                    .opacity((pager.isFirstPage || isTextPaginating) ? 0.28 : 1)
+                    .frame(width: 44, height: 44)
+
+                    Button {
+                        guard canJumpToPage else { return }
+                        clearAnnotationInteraction()
+                        isPageJumpPresented = true
+                    } label: {
+                        VStack(spacing: 6) {
+                            HStack(spacing: 4) {
+                                Text(pageCountLabel)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(theme.inkColor.opacity(0.88))
+
+                                if canJumpToPage {
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                        .foregroundStyle(theme.secondaryInkColor.opacity(0.72))
+                                }
+                            }
+
+                            GeometryReader { proxy in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(theme.inkColor.opacity(0.11))
+
+                                    Capsule()
+                                        .fill(theme.accentColor)
+                                        .frame(width: proxy.size.width * displayedProgress)
+                                }
+                            }
+                            .frame(width: 86, height: 2)
+                        }
+                        .frame(minWidth: 96)
+                        .frame(height: compact ? 40 : 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReaderIconButtonStyle())
+                    .disabled(!canJumpToPage)
+                    .help("点击输入页码跳转")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(pageCountAccessibilityLabel)
+                    .popover(isPresented: $isPageJumpPresented, arrowEdge: .bottom) {
+                        PageJumpPopoverView(
+                            currentPage: pager.currentPage + 1,
+                            pageCount: max(pager.pageCount, 1),
+                            theme: theme,
+                            onJump: { oneBasedPage in
+                                jumpToPageNumber(oneBasedPage)
+                                isPageJumpPresented = false
+                            }
+                        )
+                    }
+
+                    chromeButton(systemName: "chevron.right", label: "下一页") {
+                        stepPage(by: 1)
+                    }
+                    .disabled(pager.isLastPage || isTextPaginating)
+                    .opacity((pager.isLastPage || isTextPaginating) ? 0.28 : 1)
+                    .frame(width: 44, height: 44)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: compact ? 44 : 56)
+                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
+
+                if !model.isText {
+                    pdfZoomControlPill(metrics: metrics, compact: compact)
+                }
+                }
+            }
+        }
+    }
+
+    private func pdfZoomControlPill(metrics: ReaderMetrics, compact: Bool) -> some View {
+        let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
+        let canZoomOut = pdfViewport.scale > PDFViewportState.minScale + 0.01
+        let canZoomIn = pdfViewport.scale < PDFViewportState.maxScale - 0.01
+
+        return HStack(spacing: 0) {
+            Button {
+                pdfViewport.stepZoom(
+                    by: -0.25,
+                    baseCenter: base.center,
+                    basePageSize: base.baseSize,
+                    viewportSize: metrics.size,
+                    contentHeight: metrics.contentHeight
+                )
+                scheduleProgressSave()
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ReaderIconButtonStyle())
+            .disabled(!canZoomOut)
+            .opacity(canZoomOut ? 1 : 0.28)
+            .accessibilityLabel("缩小")
+
+            Button {
+                if pdfViewport.isZoomed {
+                    pdfViewport.reset(animated: true)
+                } else {
+                    pdfViewport.setZoom(
+                        to: 1.5,
+                        anchor: base.center,
+                        baseCenter: base.center,
+                        basePageSize: base.baseSize,
+                        viewportSize: metrics.size,
+                        contentHeight: metrics.contentHeight,
+                        animated: true
+                    )
+                }
+                scheduleProgressSave()
+            } label: {
+                Text(pdfViewport.percentLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(pdfViewport.isZoomed ? theme.accentColor : theme.inkColor.opacity(0.84))
+                    .frame(minWidth: 44)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ReaderIconButtonStyle())
+            .accessibilityLabel(pdfViewport.isZoomed ? "重置缩放至 100%" : "放大至 150%")
+
+            Button {
+                pdfViewport.stepZoom(
+                    by: 0.25,
+                    baseCenter: base.center,
+                    basePageSize: base.baseSize,
+                    viewportSize: metrics.size,
+                    contentHeight: metrics.contentHeight
+                )
+                scheduleProgressSave()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ReaderIconButtonStyle())
+            .disabled(!canZoomIn)
+            .opacity(canZoomIn ? 1 : 0.28)
+            .accessibilityLabel("放大")
+        }
+        .padding(.horizontal, 4)
+        .frame(height: compact ? 44 : 56)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
+    }
+
     private var displayedProgress: Double {
+        if model.isText {
+            return min(max(model.progress(forPage: pager.currentPage), 0), 1)
+        }
         guard pager.pageCount > 1 else { return 1 }
         return min(max(Double(pager.currentPage) / Double(pager.pageCount - 1), 0), 1)
+    }
+
+    private var pageCountLabel: String {
+        if model.isTextPaginationIncomplete {
+            let percent = Int((displayedProgress * 100).rounded())
+            return "\(percent)%"
+        }
+        return "\(pager.currentPage + 1) / \(max(pager.pageCount, 1))"
+    }
+
+    private var canJumpToPage: Bool {
+        pager.isReady && pager.pageCount > 1 && !model.isTextPaginationIncomplete && !isTextPaginating
+    }
+
+    private func jumpToPageNumber(_ oneBasedPage: Int) {
+        guard canJumpToPage else { return }
+        let clamped = min(max(oneBasedPage, 1), max(pager.pageCount, 1))
+        let targetIndex = clamped - 1
+        guard targetIndex != pager.currentPage else { return }
+
+        clearAnnotationInteraction()
+        jumpHighlightTask?.cancel()
+        jumpHighlightAnnotationID = nil
+
+        let previousPage = pager.currentPage
+        let previousOffset = model.currentTextOffset
+        jumpBackStack.append(
+            JumpOrigin(
+                pageIndex: previousPage,
+                characterOffset: previousOffset
+            )
+        )
+        if jumpBackStack.count > 10 {
+            jumpBackStack.removeFirst(jumpBackStack.count - 10)
+        }
+
+        if model.isText {
+            if let pagination = model.pagination {
+                model.currentTextOffset = pagination.range(at: targetIndex).location
+            }
+            configurePagerWithoutAnimation(page: targetIndex)
+        } else {
+            pdfViewport.reset(animated: false)
+            configurePagerWithoutAnimation(page: targetIndex)
+        }
+        scheduleProgressSave()
+    }
+
+    private var pageCountAccessibilityLabel: String {
+        if model.isTextPaginationIncomplete {
+            let percent = Int((displayedProgress * 100).rounded())
+            return "已读 \(percent)%，正在计算总页数"
+        }
+        return canJumpToPage
+            ? "第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页，点击输入页码跳转"
+            : "第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页"
     }
 
     private func chromeButton(
@@ -410,7 +3922,11 @@ struct ReaderView: View {
             Spacer()
             HStack {
                 Spacer()
-                Text("\(pager.currentPage + 1)")
+                Text(
+                    model.isTextPaginationIncomplete
+                        ? "\(Int((displayedProgress * 100).rounded()))%"
+                        : "\(pager.currentPage + 1)"
+                )
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(theme.secondaryInkColor.opacity(0.60))
@@ -487,8 +4003,7 @@ struct ReaderView: View {
             bookID: book.id,
             contentRevision: model.contentRevision,
             canonicalLayout: canonicalTextLayout,
-            fontSize: fontSize,
-            lineSpacing: lineSpacingRawValue
+            typographyPreset: typographyPresetRawValue
         )
     }
 
@@ -497,7 +4012,7 @@ struct ReaderView: View {
               model.isText,
               !model.isLoading,
               model.loadError == nil,
-              model.text != nil,
+              model.cachedText != nil,
               canonicalTextLayout.size.width > 2,
               canonicalTextLayout.size.height > 2
         else {
@@ -506,6 +4021,9 @@ struct ReaderView: View {
 
         if model.contentRevision == 0 { return }
 
+        // Only debounce when repaginating an already-open book (e.g. tapping font size +/-).
+        // Initial opening should start immediately with zero artificial delay.
+        let isRepaginating = model.pagination != nil
         isTextPaginating = true
         defer {
             if !Task.isCancelled {
@@ -513,61 +4031,90 @@ struct ReaderView: View {
             }
         }
 
-        try? await Task.sleep(for: .milliseconds(120))
-        guard !Task.isCancelled else { return }
+        if isRepaginating {
+            clearAnnotationInteraction()
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+        }
 
-        let spacing = (fontSize * lineSpacing.factor).rounded()
-        guard let targetPage = await model.paginateAsync(
+        await model.paginateAsync(
             pageLayout: canonicalTextLayout,
-            fontSize: fontSize,
-            lineSpacing: spacing,
-            color: theme.inkPlatformColor
-        ) else {
+            fontSize: typographyPreset.fontSize,
+            lineSpacing: typographyPreset.lineSpacing,
+            color: theme.inkPlatformColor,
+            cache: library.textCache,
+            onReady: { targetPage, _ in
+                configurePagerWithoutAnimation(page: targetPage)
+                // Re-enable user interaction as soon as Phase 1 pages are visible.
+                isTextPaginating = false
+                if model.hasReadableContent {
+                    scheduleProgressSave()
+                }
+            },
+            onBackgroundComplete: { fullPagination, key in
+                if pager.isInteracting || hasAnnotationOverlay {
+                    model.stageCompletedPagination(fullPagination, key: key)
+                } else {
+                    model.applyCompletedPagination(fullPagination, key: key)
+                    let targetPage = fullPagination.pageIndex(containingCharacter: model.currentTextOffset)
+                    configurePagerWithoutAnimation(page: targetPage)
+                    if model.hasReadableContent {
+                        scheduleProgressSave()
+                    }
+                }
+            }
+        )
+    }
+
+    private func applyPendingCompletedPagination() {
+        guard !hasAnnotationOverlay,
+              let targetPage = model.flushPendingCompletedPagination()
+        else {
             return
         }
-
-        guard !Task.isCancelled else { return }
-
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            pager.configure(
-                pageCount: model.pageCount,
-                page: targetPage,
-                isReady: model.hasReadableContent
-            )
-        }
+        configurePagerWithoutAnimation(page: targetPage)
         if model.hasReadableContent {
             scheduleProgressSave()
         }
     }
 
-    /// A fixed logical page. The page count and text ranges never change when
-    /// the device rotates; only the rendering splits the same page into columns.
-    private func makeCanonicalLayout(metrics: ReaderMetrics) -> TextPageLayout {
-        if metrics.usesTwoColumns {
-            let availableWidth = max(1, metrics.size.width - metrics.horizontalInset * 2)
-            let pageWidth = min(availableWidth, 1200)
-            let columnWidth = max(120, (pageWidth - 36) / 2)
-            let height = min(metrics.contentHeight * 2, 1080)
-            return TextPageLayout(
-                size: CGSize(width: columnWidth, height: height),
-                columnCount: 1
-            )
-        } else {
-            let width = min(
-                max(1, metrics.size.width - metrics.horizontalInset * 2),
-                680
-            )
-            let shortSide = min(metrics.size.width, metrics.size.height)
-            let landscapeChrome: CGFloat = shortSide < 520 ? 118 : 200
-            let estimatedLandscapeColumnHeight = max(180, shortSide - landscapeChrome)
-            let height = min(metrics.contentHeight, 2 * estimatedLandscapeColumnHeight)
-            return TextPageLayout(
-                size: CGSize(width: width, height: height),
-                columnCount: 1
+    private func configurePagerWithoutAnimation(page: Int) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            pager.configure(
+                pageCount: model.pageCount,
+                page: page,
+                isReady: model.hasReadableContent
             )
         }
+    }
+
+    /// Orientation-invariant full-height portrait canonical page computed from `(shortSide, longSide)`.
+    /// In portrait it fills 100% of the reading area (zero wasted bottom space);
+    /// in landscape the exact same lines are cut in half into left & right columns with automatic
+    /// font-size & line-spacing scaling so every line has identical content and strokes follow the text.
+    private func makeCanonicalLayout(
+        fullViewportSize: CGSize,
+        verticalSafeInset: CGFloat
+    ) -> TextPageLayout {
+        let shortSide = min(fullViewportSize.width, fullViewportSize.height)
+        let longSide = max(fullViewportSize.width, fullViewportSize.height)
+        let safeVertical = max(0, min(verticalSafeInset, 120))
+
+        let portraitVisibleHeight = max(200, longSide - safeVertical)
+        let portraitCompactHeight = portraitVisibleHeight < 520
+        let portraitContentHeight = max(120, portraitVisibleHeight - (portraitCompactHeight ? 92 : 178))
+        let portraitInset = min(max(shortSide * 0.065, 24), 76)
+        let portraitWidth = min(max(1, shortSide - portraitInset * 2), 680)
+
+        return TextPageLayout(
+            size: CGSize(
+                width: portraitWidth.rounded(.down),
+                height: portraitContentHeight.rounded(.down)
+            ),
+            columnCount: 1
+        )
     }
 
     private func handlePageCommitted(_ page: Int) {
@@ -589,20 +4136,71 @@ struct ReaderView: View {
 
     private func saveProgress() {
         guard pager.isReady, pager.pageCount > 0 else { return }
+        var zoom: Double = 1.0
+        var panX: Double = 0.0
+        var panY: Double = 0.0
+        if !model.isText, pdfViewport.isZoomed {
+            zoom = Double(pdfViewport.scale)
+            if let latestReaderMetrics {
+                let base = pdfPagePlacement(at: pager.currentPage, metrics: latestReaderMetrics, applyViewport: false)
+                let norm = pdfViewport.normalizedPan(for: base.baseSize)
+                panX = norm.x
+                panY = norm.y
+            }
+        }
         library.updateProgress(
             bookID: book.id,
             pageIndex: pager.currentPage,
             characterOffset: model.isText ? model.currentTextOffset : 0,
-            fraction: model.progress(forPage: pager.currentPage)
+            fraction: model.progress(forPage: pager.currentPage),
+            pdfZoomScale: zoom,
+            pdfPanX: panX,
+            pdfPanY: panY
         )
     }
 }
 
+private struct JumpOrigin: Equatable {
+    let pageIndex: Int
+    let characterOffset: Int
+}
+
+private struct NoteEditorContext: Identifiable {
+    let id = UUID()
+    let existingAnnotationID: UUID?
+    let range: TextRange
+    let quote: String
+    let initialNote: String?
+    let color: AnnotationColor
+    let style: AnnotationStyle
+}
+
+private struct PDFNoteEditorContext: Identifiable {
+    let id = UUID()
+    let existingAnnotationID: UUID?
+    let pageIndex: Int
+    let rects: [NormalizedRect]
+    let quote: String
+    let initialNote: String?
+    let color: AnnotationColor
+    let style: AnnotationStyle
+}
+
+private struct PDFPagePlacement {
+    let canonicalSize: CGSize
+    let baseSize: CGSize
+    let fittedSize: CGSize
+    let center: CGPoint
+    let origin: CGPoint
+}
+
 private struct ReaderMetrics {
     let size: CGSize
+    let fullWindowSize: CGSize
 
-    init(size: CGSize) {
+    init(size: CGSize, fullWindowSize: CGSize? = nil) {
         self.size = size
+        self.fullWindowSize = fullWindowSize ?? size
     }
 
     var isCompactHeight: Bool {
@@ -630,24 +4228,53 @@ private struct ReaderMetrics {
     }
 
     var usesTwoColumns: Bool {
-        size.width > size.height && size.width >= 600
+        fullWindowSize.width > fullWindowSize.height && fullWindowSize.width >= 600
+    }
+
+    var txtContentTop: CGFloat {
+        if usesTwoColumns {
+            return isCompactHeight ? 52 : 70
+        }
+        return contentTop
+    }
+
+    var txtContentBottom: CGFloat {
+        if usesTwoColumns {
+            return isCompactHeight ? 24 : 30
+        }
+        return contentBottom
+    }
+
+    var txtContentHeight: CGFloat {
+        max(80, size.height - txtContentTop - txtContentBottom)
+    }
+
+    var txtHorizontalInset: CGFloat {
+        if usesTwoColumns {
+            if isCompactHeight {
+                return 8
+            }
+            return min(max(size.width * 0.024, 14), 28)
+        }
+        return horizontalInset
     }
 
     func renderTextLayout(canonical: TextPageLayout) -> TextPageLayout {
+        let availableWidth = max(1, size.width - txtHorizontalInset * 2)
         if usesTwoColumns {
-            let availableWidth = max(1, size.width - horizontalInset * 2)
-            let preferredWidth = canonical.columnWidth * 2 + 36
-            let pageWidth = preferredWidth <= availableWidth
-                ? preferredWidth
-                : availableWidth
+            let pageWidth = min(availableWidth, 1360)
+            let gutter = min(30, max(16, availableWidth * 0.03))
             return TextPageLayout(
-                size: CGSize(width: pageWidth, height: contentHeight),
+                size: CGSize(width: pageWidth, height: txtContentHeight),
                 columnCount: 2,
-                gutter: 36
+                gutter: gutter
             )
         } else {
             return TextPageLayout(
-                size: canonical.size,
+                size: CGSize(
+                    width: min(canonical.size.width, availableWidth),
+                    height: txtContentHeight
+                ),
                 columnCount: 1
             )
         }
@@ -670,8 +4297,175 @@ private struct TextLayoutTaskKey: Hashable {
     let bookID: UUID
     let contentRevision: Int
     let canonicalLayout: TextPageLayout?
-    let fontSize: Double
-    let lineSpacing: String
+    let typographyPreset: String
+}
+
+private struct PageJumpPopoverView: View {
+    let currentPage: Int
+    let pageCount: Int
+    let theme: ReaderTheme
+    let onJump: (Int) -> Void
+
+    @State private var inputText: String = ""
+    @State private var sliderValue: Double
+    @State private var showOutOfRangeHint = false
+    @FocusState private var isInputFocused: Bool
+
+    init(currentPage: Int, pageCount: Int, theme: ReaderTheme, onJump: @escaping (Int) -> Void) {
+        self.currentPage = currentPage
+        self.pageCount = max(1, pageCount)
+        self.theme = theme
+        self.onJump = onJump
+        _sliderValue = State(initialValue: Double(min(max(currentPage, 1), max(1, pageCount))))
+    }
+
+    private var parsedPage: Int? {
+        let digits = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !digits.isEmpty, let value = Int(digits) else { return nil }
+        return value
+    }
+
+    private var isInputValid: Bool {
+        guard let value = parsedPage else { return false }
+        return value >= 1 && value <= pageCount
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("跳转到指定页")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                Spacer()
+                Text("1 – \(pageCount)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+
+            HStack(spacing: 8) {
+                TextField("页码（当前 \(currentPage)）", text: $inputText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.inkColor)
+                    .focused($isInputFocused)
+                    #if canImport(UIKit)
+                    .keyboardType(.numberPad)
+                    #endif
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(theme.inkColor.opacity(0.06))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(
+                                showOutOfRangeHint
+                                    ? Color.red.opacity(0.65)
+                                    : theme.inkColor.opacity(0.12),
+                                lineWidth: 0.8
+                            )
+                    )
+                    .onChange(of: inputText) { _, newValue in
+                        let filtered = newValue.filter(\.isNumber)
+                        if filtered != newValue {
+                            inputText = filtered
+                        }
+                        if let n = Int(filtered), n >= 1, n <= pageCount {
+                            sliderValue = Double(n)
+                            showOutOfRangeHint = false
+                        } else if filtered.isEmpty {
+                            showOutOfRangeHint = false
+                        }
+                    }
+                    .onSubmit {
+                        submit()
+                    }
+
+                Button {
+                    submit()
+                } label: {
+                    Text("跳转")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 34)
+                        .background(theme.accentColor, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(inputText.isEmpty && Int(sliderValue.rounded()) == currentPage)
+                .opacity((inputText.isEmpty && Int(sliderValue.rounded()) == currentPage) ? 0.45 : 1)
+            }
+
+            if showOutOfRangeHint {
+                Text("请输入 1 到 \(pageCount) 之间的页码")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.red.opacity(0.85))
+            }
+
+            if pageCount > 1 {
+                VStack(spacing: 4) {
+                    Slider(
+                        value: $sliderValue,
+                        in: 1...Double(pageCount),
+                        step: 1
+                    )
+                    .tint(theme.accentColor)
+                    .onChange(of: sliderValue) { _, newVal in
+                        let page = Int(newVal.rounded())
+                        if parsedPage != page {
+                            inputText = "\(page)"
+                        }
+                        showOutOfRangeHint = false
+                    }
+
+                    HStack {
+                        Button("首页") {
+                            onJump(1)
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Button("末页") {
+                            onJump(pageCount)
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 248)
+        .background(theme.pageColor)
+        .presentationCompactAdaptation(.popover)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                isInputFocused = true
+            }
+        }
+    }
+
+    private func submit() {
+        if let value = parsedPage {
+            guard value >= 1 && value <= pageCount else {
+                showOutOfRangeHint = true
+                return
+            }
+            onJump(value)
+        } else {
+            let sliderPage = Int(sliderValue.rounded())
+            if sliderPage >= 1 && sliderPage <= pageCount {
+                onJump(sliderPage)
+            }
+        }
+    }
 }
 
 private struct ReaderIconButtonStyle: ButtonStyle {

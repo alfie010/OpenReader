@@ -1,15 +1,90 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+private enum LibraryViewMode: String, CaseIterable, Identifiable {
+    case compact
+    case detailed
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .compact: "简洁版"
+        case .detailed: "详细版"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .compact: "简洁"
+        case .detailed: "详细"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .compact: "square.grid.2x2"
+        case .detailed: "list.bullet.rectangle"
+        }
+    }
+}
 
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var path = NavigationPath()
+    @AppStorage("library.viewMode") private var viewModeRawValue: String = LibraryViewMode.compact.rawValue
+    @AppStorage("library.selectedCategory") private var selectedCategoryKey: String = "all"
+    @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
+
+    @State private var path: [ReaderBook] = []
     @State private var isImporterPresented = false
     @State private var isImporting = false
+    @State private var isSettingsPresented = false
+    @State private var isICloudSyncPresented = false
     @State private var activeAlert: LibraryAlert?
+    @State private var renameBookTarget: ReaderBook?
+    @State private var renameDraftTitle: String = ""
+    @State private var bibSheetBook: ReaderBook?
+    @State private var categorySheetBook: ReaderBook?
+    @State private var isManageCategoriesPresented = false
+    @State private var searchQuery: String = ""
+    @FocusState private var isSearchFieldFocused: Bool
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
+
+    private var activeTheme: ReaderTheme {
+        ReaderTheme(rawValue: themeRawValue) ?? .paper
+    }
+
+    private enum CategoryFilter: Equatable {
+        case all
+        case uncategorized
+        case category(UUID)
+    }
+
+    private var activeCategoryFilter: CategoryFilter {
+        if selectedCategoryKey == "all" {
+            return .all
+        }
+        if selectedCategoryKey == "uncategorized" {
+            return library.categories.isEmpty ? .all : .uncategorized
+        }
+        if let id = UUID(uuidString: selectedCategoryKey),
+           library.categories.contains(where: { $0.id == id }) {
+            return .category(id)
+        }
+        return .all
+    }
+
+    private var viewMode: LibraryViewMode {
+        LibraryViewMode(rawValue: viewModeRawValue) ?? .compact
+    }
 
     private var columns: [GridItem] {
         let compact = horizontalSizeClass == .compact
@@ -26,7 +101,7 @@ struct LibraryView: View {
     }
 
     private var palette: LibraryPalette {
-        LibraryPalette(colorScheme: colorScheme)
+        LibraryPalette(theme: activeTheme)
     }
 
     private var horizontalPadding: CGFloat {
@@ -47,7 +122,11 @@ struct LibraryView: View {
                 }
                 .readerHiddenNavigationBar()
                 .navigationDestination(for: ReaderBook.self) { book in
-                    ReaderView(book: book)
+                    ReaderView(book: book) { nextBook in
+                        guard nextBook.id != book.id else { return }
+                        path = [nextBook]
+                    }
+                    .id(book.id)
                 }
                 .fileImporter(
                     isPresented: $isImporterPresented,
@@ -58,10 +137,90 @@ struct LibraryView: View {
                 .alert(item: $activeAlert) { alert in
                     makeAlert(alert)
                 }
+                .alert(
+                    "重命名",
+                    isPresented: Binding(
+                        get: { renameBookTarget != nil },
+                        set: { presented in
+                            if !presented {
+                                renameBookTarget = nil
+                            }
+                        }
+                    )
+                ) {
+                    TextField("输入新名称", text: $renameDraftTitle)
+                    Button("取消", role: .cancel) {
+                        renameBookTarget = nil
+                    }
+                    Button("保存") {
+                        commitRename()
+                    }
+                } message: {
+                    if let target = renameBookTarget {
+                        Text("修改「\(target.title)」在书库中的显示名称。")
+                    }
+                }
                 .overlay {
                     if isImporting {
                         importingOverlay
                             .transition(.opacity)
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if let toastMessage {
+                        Text(toastMessage)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.28))
+                            .padding(.top, 16)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .sheet(item: $bibSheetBook) { targetBook in
+                    let liveBook = library.books.first(where: { $0.id == targetBook.id }) ?? targetBook
+                    BibTeXSheetView(
+                        book: liveBook,
+                        pdfURL: library.fileURL(for: liveBook),
+                        bibStore: library.bibTeXStore,
+                        theme: activeTheme,
+                        onApplyTitleToBook: { newTitle in
+                            library.renameBook(liveBook.id, title: newTitle)
+                            showToast("已同步标题到书库")
+                        }
+                    )
+                }
+                .sheet(item: $categorySheetBook) { targetBook in
+                    BookCategoriesSheetView(
+                        bookID: targetBook.id,
+                        theme: activeTheme
+                    )
+                }
+                .sheet(isPresented: $isManageCategoriesPresented) {
+                    ManageCategoriesSheetView(
+                        theme: activeTheme,
+                        onDeletedCategory: { deletedID in
+                            if selectedCategoryKey == deletedID.uuidString {
+                                selectedCategoryKey = "all"
+                            }
+                        }
+                    )
+                }
+                .sheet(isPresented: $isSettingsPresented) {
+                    ReaderSettingsView(title: "设置")
+                        .readerSettingsSheetPresentation()
+                }
+                .sheet(isPresented: $isICloudSyncPresented) {
+                    ICloudSyncSheetView(theme: activeTheme)
+                        #if os(macOS)
+                        .frame(minWidth: 500, minHeight: 560)
+                        #endif
+                }
+                .task(id: library.books.map(\.id)) {
+                    for item in library.books where item.format == .pdf {
+                        _ = await library.bibTeXStore.loadIfNeeded(for: item.id)
                     }
                 }
                 .onChange(of: library.storageError) { _, newValue in
@@ -72,6 +231,7 @@ struct LibraryView: View {
             }
             .frame(width: screen.size.width, height: screen.size.height)
         }
+        .preferredColorScheme(activeTheme.preferredColorScheme)
         .tint(palette.accent)
     }
 
@@ -119,23 +279,66 @@ struct LibraryView: View {
 
                 Spacer(minLength: 16)
 
-                Button {
-                    isImporterPresented = true
-                } label: {
-                    HStack(spacing: 7) {
-                        PlusGlyph(size: 10)
-                        Text("打开文件")
-                            .font(.system(size: 14, weight: .semibold))
+                GlassEffectContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            isICloudSyncPresented = true
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(
+                                        library.syncEngine.status.isSyncing
+                                            ? palette.accent
+                                            : palette.ink.opacity(0.86)
+                                    )
+                                    .frame(width: 38, height: 38)
+                                    .liquidGlassCircle(interactive: true)
+                                    .contentShape(Circle())
+
+                                if library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges {
+                                    Circle()
+                                        .fill(palette.accent)
+                                        .frame(width: 7, height: 7)
+                                        .offset(x: -5, y: 6)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("iCloud 同步")
+
+                        Button {
+                            isSettingsPresented = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(palette.ink.opacity(0.86))
+                                .frame(width: 38, height: 38)
+                                .liquidGlassCircle(interactive: true)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("设置")
+                        .accessibilityHint("调整背景主题、排版档位与 AI 模型")
+
+                        Button {
+                            isImporterPresented = true
+                        } label: {
+                            HStack(spacing: 7) {
+                                PlusGlyph(size: 10)
+                                Text("打开文件")
+                                    .font(.system(size: 14, weight: .semibold))
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(height: 38)
+                            .foregroundStyle(.white)
+                            .liquidGlassCapsule(tint: palette.accent, interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("打开文件")
+                        .accessibilityHint("选择 TXT 或 PDF 文件")
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 38)
-                    .foregroundStyle(.white)
-                    .background(palette.accent, in: Capsule())
-                    .shadow(color: palette.accent.opacity(0.22), radius: 10, x: 0, y: 5)
                 }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityLabel("打开文件")
-                .accessibilityHint("选择 TXT 或 PDF 文件")
             }
 
             VStack(alignment: .leading, spacing: 9) {
@@ -158,30 +361,809 @@ struct LibraryView: View {
         return "共 \(library.books.count) 本 · 在字里行间，慢慢读。"
     }
 
+    private var trimmedSearchQuery: String {
+        searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var categoryFilteredBooks: [ReaderBook] {
+        switch activeCategoryFilter {
+        case .all:
+            return library.books
+        case .uncategorized:
+            let validIDs = Set(library.categories.map(\.id))
+            return library.books.filter { book in
+                !book.categoryIDs.contains(where: { validIDs.contains($0) })
+            }
+        case .category(let id):
+            return library.books.filter { $0.categoryIDs.contains(id) }
+        }
+    }
+
+    private var filteredBooks: [ReaderBook] {
+        let base = categoryFilteredBooks
+        let query = trimmedSearchQuery
+        guard !query.isEmpty else { return base }
+        _ = library.bibTeXStore.revision
+        let tokens = query
+            .lowercased()
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        guard !tokens.isEmpty else { return base }
+        return base.filter { matchesSearch($0, tokens: tokens) }
+    }
+
+    private func matchesSearch(_ book: ReaderBook, tokens: [String]) -> Bool {
+        var haystackParts: [String] = [book.title, book.format.title]
+        let cats = library.categories(for: book)
+        for cat in cats {
+            haystackParts.append(cat.name)
+        }
+        if book.format == .pdf, let bib = library.bibTeXStore.entry(for: book.id) {
+            haystackParts.append(bib.title)
+            haystackParts.append(contentsOf: bib.authors)
+            haystackParts.append(bib.venue)
+            haystackParts.append(bib.year)
+            haystackParts.append(bib.resolvedCitationKey)
+            haystackParts.append(bib.arxivID)
+            haystackParts.append(bib.doi)
+        }
+        let haystack = haystackParts.joined(separator: " ").lowercased()
+        return tokens.allSatisfy { haystack.contains($0) }
+    }
+
+    private var hasPDFBooks: Bool {
+        filteredBooks.contains { $0.format == .pdf }
+    }
+
+    private var pdfBooks: [ReaderBook] {
+        filteredBooks.filter { $0.format == .pdf }
+    }
+
+    private var txtBooks: [ReaderBook] {
+        filteredBooks.filter { $0.format == .text }
+    }
+
     private var libraryContent: some View {
-        VStack(alignment: .leading, spacing: 23) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 10) {
                 Text("最近阅读")
                     .font(.system(size: 22, weight: .medium, design: .serif))
                     .foregroundStyle(palette.ink)
 
-                Spacer()
+                Spacer(minLength: 8)
 
-                Text("按最近打开排序")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(palette.secondaryInk.opacity(0.8))
+                HStack(spacing: 10) {
+                    if hasPDFBooks {
+                        Button {
+                            exportAllBibTeX()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "graduationcap")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("导出 BibTeX")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 11)
+                            .frame(height: 32)
+                            .liquidGlassCapsule(tint: palette.accent.opacity(0.14), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("导出当前视图 PDF 的 BibTeX")
+                    }
+
+                    viewModeSwitcher
+                }
             }
 
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
-                ForEach(library.books) { book in
-                    bookButton(book)
+            librarySearchBar
+
+            categoryFilterStrip
+
+            if filteredBooks.isEmpty {
+                if !trimmedSearchQuery.isEmpty {
+                    emptySearchState
+                } else {
+                    emptyCategoryState
+                }
+            } else if viewMode == .compact {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
+                    ForEach(filteredBooks) { book in
+                        bookButton(book)
+                    }
+                }
+            } else {
+                detailedListContent
+            }
+        }
+    }
+
+    private var librarySearchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isSearchFieldFocused ? palette.accent : palette.secondaryInk)
+
+            TextField("搜索书名、作者、分类、年份、BibTeX…", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(palette.ink)
+                .focused($isSearchFieldFocused)
+                #if canImport(UIKit)
+                .submitLabel(.search)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled()
+
+            if !trimmedSearchQuery.isEmpty {
+                Text("\(filteredBooks.count) 本")
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(palette.chip, in: Capsule())
+
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(palette.secondaryInk.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .liquidGlassCapsule(
+            tint: isSearchFieldFocused ? palette.accent.opacity(0.14) : activeTheme.pageColor.opacity(0.16)
+        )
+    }
+
+    private var emptySearchState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(palette.secondaryInk.opacity(0.6))
+            Text("没有找到匹配的书籍")
+                .font(.system(size: 17, weight: .medium, design: .serif))
+                .foregroundStyle(palette.ink)
+            Text("试试其他关键词，或切换回「全部」分类查看。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.secondaryInk)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 320)
+
+            HStack(spacing: 10) {
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Text("清除搜索")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .background(palette.accent.opacity(0.11), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+
+                if activeCategoryFilter != .all {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedCategoryKey = "all"
+                        }
+                    } label: {
+                        Text("在「全部」中搜索")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(palette.ink)
+                            .padding(.horizontal, 14)
+                            .frame(height: 32)
+                            .background(palette.chip, in: Capsule())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+            }
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+        .padding(.horizontal, 20)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+    }
+
+    private var categoryFilterStrip: some View {
+        ScrollView(.horizontal) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                categoryFilterPill(
+                    title: "全部",
+                    count: library.books.count,
+                    dotHex: nil,
+                    isSelected: activeCategoryFilter == .all
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        selectedCategoryKey = "all"
+                    }
+                }
+
+                ForEach(library.categories) { category in
+                    categoryFilterPill(
+                        title: category.name,
+                        count: library.bookCount(in: category.id),
+                        dotHex: category.colorHex,
+                        isSelected: activeCategoryFilter == .category(category.id)
+                    ) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedCategoryKey = category.id.uuidString
+                        }
+                    }
+                    .contextMenu {
+                        Button {
+                            isManageCategoriesPresented = true
+                        } label: {
+                            Label("管理分类", systemImage: "folder.badge.gearshape")
+                        }
+
+                        Button(role: .destructive) {
+                            if selectedCategoryKey == category.id.uuidString {
+                                selectedCategoryKey = "all"
+                            }
+                            library.deleteCategory(category.id)
+                        } label: {
+                            Label("删除分类", systemImage: "trash")
+                        }
+                    }
+                }
+
+                if !library.categories.isEmpty && library.uncategorizedBookCount() > 0 {
+                    categoryFilterPill(
+                        title: "未分类",
+                        count: library.uncategorizedBookCount(),
+                        dotHex: nil,
+                        isSelected: activeCategoryFilter == .uncategorized
+                    ) {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedCategoryKey = "uncategorized"
+                        }
+                    }
+                }
+
+                Button {
+                    isManageCategoriesPresented = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: library.categories.isEmpty ? "folder.badge.plus" : "slider.horizontal.3")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(library.categories.isEmpty ? "新建分类" : "管理分类")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .liquidGlassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("管理分类")
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func categoryFilterPill(
+        title: String,
+        count: Int,
+        dotHex: UInt32?,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let dotHex {
+                    Circle()
+                        .fill(Color(hex: dotHex))
+                        .frame(width: 7, height: 7)
+                }
+
+                Text(title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+
+                Text("\(count)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .opacity(isSelected ? 0.78 : 0.65)
+            }
+            .foregroundStyle(
+                isSelected
+                    ? (activeTheme == .night ? palette.backgroundTop : Color.white)
+                    : palette.ink.opacity(0.86)
+            )
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .liquidGlassCapsule(
+                tint: isSelected ? palette.ink : nil,
+                interactive: true
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var emptyCategoryState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "folder")
+                .font(.system(size: 28, weight: .light))
+                .foregroundStyle(palette.secondaryInk.opacity(0.6))
+            Text("当前分类还没有书籍")
+                .font(.system(size: 17, weight: .medium, design: .serif))
+                .foregroundStyle(palette.ink)
+            Text("在「全部」中长按书籍或点击「分类」按钮，即可把 PDF 或 TXT 添加到此分类。")
+                .font(.system(size: 12.5))
+                .foregroundStyle(palette.secondaryInk)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+
+            Button {
+                withAnimation(.snappy(duration: 0.2)) {
+                    selectedCategoryKey = "all"
+                }
+            } label: {
+                Text("查看全部书籍")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 14)
+                    .frame(height: 32)
+                    .background(palette.accent.opacity(0.11), in: Capsule())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
+        .padding(.horizontal, 20)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+    }
+
+    private var viewModeBinding: Binding<LibraryViewMode> {
+        Binding(
+            get: { viewMode },
+            set: { newValue in
+                withAnimation(.snappy(duration: 0.2)) {
+                    viewModeRawValue = newValue.rawValue
+                }
+            }
+        )
+    }
+
+    private var viewModeSwitcher: some View {
+        Picker("视图模式", selection: viewModeBinding) {
+            ForEach(LibraryViewMode.allCases) { mode in
+                Text(mode.shortTitle)
+                    .tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 124)
+        .accessibilityLabel("切换书库视图模式")
+    }
+
+    private var detailedListContent: some View {
+        let _ = library.bibTeXStore.revision
+        return VStack(alignment: .leading, spacing: 28) {
+            if !pdfBooks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeader(
+                        title: "PDF 文献",
+                        countText: "\(pdfBooks.count) 篇",
+                        systemImage: "doc.richtext"
+                    )
+
+                    LazyVStack(spacing: 10) {
+                        ForEach(pdfBooks) { book in
+                            detailedPDFRow(book)
+                        }
+                    }
+                }
+            }
+
+            if !txtBooks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeader(
+                        title: "TXT 书籍",
+                        countText: "\(txtBooks.count) 本",
+                        systemImage: "book.closed"
+                    )
+
+                    LazyVStack(spacing: 10) {
+                        ForEach(txtBooks) { book in
+                            detailedTXTRow(book)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private func bookButton(_ book: ReaderBook) -> some View {
+    private func sectionHeader(title: String, countText: String, systemImage: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(palette.accent)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold, design: .serif))
+                .foregroundStyle(palette.ink)
+            Text(countText)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(palette.secondaryInk)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(palette.chip, in: Capsule())
+            Spacer()
+        }
+    }
+
+    private func detailedPDFRow(_ book: ReaderBook) -> some View {
+        let bib = library.bibTeXStore.entry(for: book.id)
+        let bookCats = library.categories(for: book)
+        let displayTitle = (bib?.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? bib!.title
+            : book.title
+
+        return HStack(alignment: .top, spacing: 14) {
+            Button {
+                path.append(book)
+            } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    MiniBookThumbnail(book: book, coverURL: library.coverURL(for: book))
+                        .frame(width: 48, height: 66)
+                        .allowsHitTesting(false)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(displayTitle)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        if let bib, !bib.authors.isEmpty {
+                            Text(formattedAuthors(bib.authors))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
+                        }
+
+                        if let bib {
+                            detailedBibTagsRow(bib)
+                        } else {
+                            HStack(spacing: 5) {
+                                Image(systemName: "sparkle.magnifyingglass")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("尚未补全 BibTeX 文献信息")
+                                    .font(.system(size: 11, weight: .medium))
+                            }
+                            .foregroundStyle(palette.secondaryInk.opacity(0.75))
+                        }
+
+                        if !bookCats.isEmpty {
+                            bookCategoryChipsRow(bookCats)
+                        }
+
+                        detailedProgressMetaRow(for: book)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Three trailing action pills stacked top-to-bottom from longest to shortest.
+            VStack(alignment: .trailing, spacing: 5) {
+                Button {
+                    bibSheetBook = book
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "graduationcap")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(bib == nil ? "补足 Bib" : "BibTeX")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 9)
+                    .frame(height: 25)
+                    .background(palette.accent.opacity(0.11), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("查看或补足 \(book.title) 的 BibTeX")
+
+                Button {
+                    categorySheetBook = book
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("分类")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("设置 \(book.title) 的分类")
+
+                Button {
+                    copyBibTeX(for: book)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.secondaryInk)
+                        .frame(width: 26, height: 24)
+                        .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("复制 \(book.title) 的 BibTeX")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+        .contextMenu {
+            bookContextMenu(book)
+        }
+    }
+
+    private func detailedBibTagsRow(_ bib: BibEntry) -> some View {
+        HStack(spacing: 6) {
+            if !bib.year.isEmpty {
+                Text(bib.year)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(palette.accent.opacity(0.11), in: Capsule())
+            }
+
+            if !bib.venue.isEmpty {
+                Text(bib.venue)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(palette.ink.opacity(0.80))
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(palette.chip, in: Capsule())
+            } else if !bib.arxivID.isEmpty {
+                Text("arXiv:\(bib.arxivID)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(palette.ink.opacity(0.80))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(palette.chip, in: Capsule())
+            }
+
+            Text(bib.resolvedCitationKey)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(palette.secondaryInk)
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(palette.chip.opacity(0.75), in: Capsule())
+
+            if !bib.doi.isEmpty {
+                Text("DOI:\(bib.doi)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(palette.secondaryInk)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func detailedProgressMetaRow(for book: ReaderBook) -> some View {
+        HStack(spacing: 10) {
+            Text(book.wasOpened ? progressLabel(for: book) : "未读")
+                .font(.system(size: 11, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(book.wasOpened ? palette.accent : palette.secondaryInk)
+
+            Capsule()
+                .fill(palette.secondaryInk.opacity(0.14))
+                .frame(width: 58, height: 2.5)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(palette.accent)
+                        .frame(width: 58 * book.progress)
+                }
+                .opacity(book.wasOpened ? 1 : 0.45)
+
+            Text(formattedFileSize(book.fileSize))
+                .font(.system(size: 10.5))
+                .foregroundStyle(palette.secondaryInk.opacity(0.75))
+
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 1)
+    }
+
+    private func detailedTXTRow(_ book: ReaderBook) -> some View {
+        let bookCats = library.categories(for: book)
+        return HStack(alignment: .top, spacing: 14) {
+            Button {
+                path.append(book)
+            } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    MiniBookThumbnail(book: book, coverURL: library.coverURL(for: book))
+                        .frame(width: 48, height: 66)
+                        .allowsHitTesting(false)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(book.title)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        if !bookCats.isEmpty {
+                            bookCategoryChipsRow(bookCats)
+                        }
+
+                        detailedProgressMetaRow(for: book)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .trailing, spacing: 5) {
+                Button {
+                    beginRename(for: book)
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("重命名")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("重命名 \(book.title)")
+
+                Button {
+                    categorySheetBook = book
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "folder")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("分类")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("设置 \(book.title) 的分类")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+        .contextMenu {
+            bookContextMenu(book)
+        }
+    }
+
+    private func bookCategoryChipsRow(_ categories: [ReaderCategory]) -> some View {
+        HStack(spacing: 5) {
+            ForEach(categories.prefix(4)) { category in
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(Color(hex: category.colorHex))
+                        .frame(width: 5.5, height: 5.5)
+                    Text(category.name)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.ink.opacity(0.78))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 2)
+                .background(Color(hex: category.colorHex).opacity(0.11), in: Capsule())
+            }
+            if categories.count > 4 {
+                Text("+\(categories.count - 4)")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(palette.secondaryInk)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bookContextMenu(_ book: ReaderBook) -> some View {
         Button {
+            path.append(book)
+        } label: {
+            Label(book.wasOpened ? "继续阅读" : "开始阅读", systemImage: "book")
+        }
+
+        Button {
+            categorySheetBook = book
+        } label: {
+            Label("添加到分类…", systemImage: "folder.badge.plus")
+        }
+
+        Button {
+            beginRename(for: book)
+        } label: {
+            Label("重命名", systemImage: "pencil")
+        }
+
+        if book.format == .pdf {
+            Button {
+                bibSheetBook = book
+            } label: {
+                Label("查看 / 补足 BibTeX", systemImage: "graduationcap")
+            }
+
+            Button {
+                copyBibTeX(for: book)
+            } label: {
+                Label("复制 BibTeX", systemImage: "doc.on.doc")
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            activeAlert = .delete(book)
+        } label: {
+            Label("删除", systemImage: "trash")
+        }
+    }
+
+    private func formattedAuthors(_ authors: [String]) -> String {
+        if authors.count <= 3 {
+            return authors.joined(separator: ", ")
+        }
+        return "\(authors.prefix(3).joined(separator: ", ")) 等 \(authors.count) 人"
+    }
+
+    private func formattedFileSize(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(bytes, 0), countStyle: .file)
+    }
+
+    private func bookButton(_ book: ReaderBook) -> some View {
+        let _ = library.bibTeXStore.revision
+        let bibCitation = book.format == .pdf
+            ? library.bibTeXStore.entry(for: book.id)?.shortCitationLabel
+            : nil
+        let bookCats = library.categories(for: book)
+
+        return Button {
             path.append(book)
         } label: {
             VStack(alignment: .leading, spacing: 10) {
@@ -192,6 +1174,37 @@ struct LibraryView: View {
                         .font(.system(size: 14, weight: .semibold, design: .serif))
                         .foregroundStyle(palette.ink)
                         .lineLimit(1)
+
+                    if let bibCitation, !bibCitation.isEmpty {
+                        Text(bibCitation)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(palette.secondaryInk.opacity(0.86))
+                            .lineLimit(1)
+                    }
+
+                    if !bookCats.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(bookCats.prefix(2)) { cat in
+                                HStack(spacing: 3) {
+                                    Circle()
+                                        .fill(Color(hex: cat.colorHex))
+                                        .frame(width: 5, height: 5)
+                                    Text(cat.name)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(palette.secondaryInk)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Color(hex: cat.colorHex).opacity(0.11), in: Capsule())
+                            }
+                            if bookCats.count > 2 {
+                                Text("+\(bookCats.count - 2)")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(palette.secondaryInk)
+                            }
+                        }
+                    }
 
                     HStack(spacing: 6) {
                         if book.wasOpened {
@@ -227,30 +1240,43 @@ struct LibraryView: View {
         }
         .buttonStyle(PressableButtonStyle())
         .contextMenu {
-            Button {
-                path.append(book)
-            } label: {
-                Label(book.wasOpened ? "继续阅读" : "开始阅读", systemImage: "book")
-            }
-
-            Divider()
-
-            Button(role: .destructive) {
-                activeAlert = .delete(book)
-            } label: {
-                Label("删除", systemImage: "trash")
-            }
+            bookContextMenu(book)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(book.title)，\(book.format.title)，\(book.wasOpened ? progressLabel(for: book) : "未读")")
         .accessibilityHint("打开阅读")
     }
 
+    private func beginRename(for book: ReaderBook) {
+        let currentTitle: String = {
+            if book.format == .pdf,
+               let bibTitle = library.bibTeXStore.entry(for: book.id)?.title.trimmingCharacters(in: .whitespacesAndNewlines),
+               !bibTitle.isEmpty {
+                return bibTitle
+            }
+            return book.title
+        }()
+        renameDraftTitle = currentTitle
+        renameBookTarget = book
+    }
+
+    private func commitRename() {
+        guard let target = renameBookTarget else { return }
+        let trimmed = renameDraftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        renameBookTarget = nil
+        guard !trimmed.isEmpty else { return }
+        library.renameBook(target.id, title: trimmed)
+        if target.format == .pdf, var bib = library.bibTeXStore.entry(for: target.id) {
+            bib.title = trimmed
+            library.bibTeXStore.save(bib, for: target.id)
+        }
+        showToast("已重命名")
+    }
+
     private func progressLabel(for book: ReaderBook) -> String {
         let percent = Int((book.progress * 100).rounded())
         if percent >= 100 { return "已读完" }
-        if percent <= 0 { return "继续阅读" }
-        return "已读 \(percent)%"
+        return "已读 \(max(0, percent))%"
     }
 
     private var emptyState: some View {
@@ -280,10 +1306,9 @@ struct LibraryView: View {
                 .padding(.horizontal, 22)
                 .frame(height: 44)
                 .foregroundStyle(.white)
-                .background(palette.accent, in: Capsule())
-                .shadow(color: palette.accent.opacity(0.24), radius: 12, x: 0, y: 6)
+                .liquidGlassCapsule(tint: palette.accent, interactive: true)
             }
-            .buttonStyle(PressableButtonStyle())
+            .buttonStyle(.plain)
             .accessibilityLabel("选择文件")
 
             HStack(spacing: 10) {
@@ -335,12 +1360,7 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 30)
             .padding(.vertical, 22)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(palette.hairline, lineWidth: 0.8)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 24, x: 0, y: 12)
+            .liquidGlassCard(cornerRadius: 20, tint: activeTheme.pageColor.opacity(0.32))
             .accessibilityElement(children: .combine)
         }
         .transition(.opacity)
@@ -368,9 +1388,71 @@ struct LibraryView: View {
             defer { isImporting = false }
             do {
                 let book = try await library.importFile(from: url)
+                if case .category(let activeCatID) = activeCategoryFilter {
+                    library.addCategory(activeCatID, to: book.id)
+                }
                 path.append(book)
             } catch {
                 activeAlert = .importFailure(error.localizedDescription)
+            }
+        }
+    }
+
+    private func copyBibTeX(for book: ReaderBook) {
+        Task {
+            if let existing = await library.bibTeXStore.loadIfNeeded(for: book.id) {
+                copyToClipboard(existing.renderedBibTeX)
+                showToast("已复制 BibTeX（\(existing.resolvedCitationKey)）")
+            } else {
+                showToast("正在检索 BibTeX…")
+                let (entry, _) = await BibTeXLookupService.lookup(
+                    pdfURL: library.fileURL(for: book),
+                    fallbackTitle: book.title
+                )
+                library.bibTeXStore.save(entry, for: book.id)
+                copyToClipboard(entry.renderedBibTeX)
+                showToast("已检索并复制 BibTeX")
+            }
+        }
+    }
+
+    private func exportAllBibTeX() {
+        let pdfIDs = pdfBooks.map(\.id)
+        guard !pdfIDs.isEmpty else { return }
+        let isFiltered: Bool = {
+            if case .category = activeCategoryFilter { return true }
+            return false
+        }()
+        Task {
+            let combined = await library.bibTeXStore.exportCombinedBibTeX(for: pdfIDs)
+            if combined.isEmpty {
+                showToast("尚未生成 BibTeX，请先打开文献检索")
+            } else {
+                copyToClipboard(combined)
+                showToast(isFiltered ? "已复制当前分类 BibTeX 到剪贴板" : "已复制全部 BibTeX 到剪贴板")
+            }
+        }
+    }
+
+    private func copyToClipboard(_ text: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            toastMessage = message
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                toastMessage = nil
             }
         }
     }
@@ -461,6 +1543,69 @@ private struct FormatBadge: View {
     }
 }
 
+struct MiniBookThumbnail: View {
+    let book: ReaderBook
+    let coverURL: URL?
+
+    var body: some View {
+        ZStack {
+            if let coverURL, let coverImage = loadPlatformImage(from: coverURL) {
+                coverImage
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                LinearGradient(
+                    colors: book.format == .pdf
+                        ? [Color(hex: 0x3D546B), Color(hex: 0x253545)]
+                        : [Color(hex: 0x47524A), Color(hex: 0x2A322C)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+
+                HStack(spacing: 0) {
+                    Rectangle()
+                        .fill(Color.black.opacity(0.18))
+                        .frame(width: 4)
+                    Spacer(minLength: 0)
+                }
+
+                VStack(spacing: 5) {
+                    Image(systemName: book.format == .pdf ? "doc.richtext" : "book.closed")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.82))
+
+                    Text(book.format.title)
+                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.white.opacity(0.9))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.black.opacity(0.24), in: Capsule())
+                }
+                .padding(.leading, 3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.10), lineWidth: 0.6)
+        }
+        .shadow(color: .black.opacity(0.10), radius: 5, x: 0, y: 3)
+    }
+
+    private func loadPlatformImage(from url: URL) -> Image? {
+        #if canImport(UIKit)
+        guard let uiImage = UIImage(contentsOfFile: url.path) else { return nil }
+        return Image(uiImage: uiImage)
+        #elseif canImport(AppKit)
+        guard let nsImage = NSImage(contentsOfFile: url.path) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        return nil
+        #endif
+    }
+}
+
 private struct EmptyLibraryArtwork: View {
     let palette: LibraryPalette
 
@@ -535,19 +1680,9 @@ private struct LibraryPalette {
     let backgroundBottom: Color
     let glow: Color
 
-    init(colorScheme: ColorScheme) {
-        if colorScheme == .dark {
-            ink = Color(hex: 0xEEE8DD)
-            secondaryInk = Color(hex: 0xA39E93)
-            accent = Color(hex: 0xC68E5C)
-            panel = Color.white.opacity(0.035)
-            chip = Color.white.opacity(0.07)
-            hairline = Color.white.opacity(0.10)
-            paperCard = Color(hex: 0xF5EDDD)
-            backgroundTop = Color(hex: 0x161814)
-            backgroundBottom = Color(hex: 0x0D0F0C)
-            glow = Color(hex: 0x9A6338)
-        } else {
+    init(theme: ReaderTheme) {
+        switch theme {
+        case .paper:
             ink = Color(hex: 0x2D2922)
             secondaryInk = Color(hex: 0x82796B)
             accent = Color(hex: 0xA45E3C)
@@ -558,6 +1693,28 @@ private struct LibraryPalette {
             backgroundTop = Color(hex: 0xF7F2E8)
             backgroundBottom = Color(hex: 0xEBE1D0)
             glow = Color(hex: 0xC78652)
+        case .sage:
+            ink = Color(hex: 0x293027)
+            secondaryInk = Color(hex: 0x6F7A6B)
+            accent = Color(hex: 0x55715B)
+            panel = Color.white.opacity(0.36)
+            chip = Color(hex: 0x293027).opacity(0.06)
+            hairline = Color(hex: 0x3D4A3A).opacity(0.13)
+            paperCard = Color(hex: 0xF5F8EF)
+            backgroundTop = Color(hex: 0xEFF3E7)
+            backgroundBottom = Color(hex: 0xDDE5D4)
+            glow = Color(hex: 0x7A9C80)
+        case .night:
+            ink = Color(hex: 0xEEE8DD)
+            secondaryInk = Color(hex: 0xA39E93)
+            accent = Color(hex: 0xC68E5C)
+            panel = Color.white.opacity(0.035)
+            chip = Color.white.opacity(0.07)
+            hairline = Color.white.opacity(0.10)
+            paperCard = Color(hex: 0xF5EDDD)
+            backgroundTop = Color(hex: 0x161814)
+            backgroundBottom = Color(hex: 0x0D0F0C)
+            glow = Color(hex: 0x9A6338)
         }
     }
 }

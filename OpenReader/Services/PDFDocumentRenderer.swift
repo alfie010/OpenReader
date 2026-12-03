@@ -29,7 +29,9 @@ actor PDFDocumentRenderer {
     nonisolated let pageSizes: [CGSize]
 
     private let document: CGPDFDocument
-    private let cache = NSCache<NSString, ImageBox>()
+    // NSCache is documented thread-safe; marking nonisolated(unsafe) lets PDFPageView
+    // synchronously read already-rendered pages on Frame 0 to prevent any page-turn flash.
+    private nonisolated(unsafe) let cache = NSCache<NSString, ImageBox>()
 
     init(url: URL) throws {
         guard let document = CGPDFDocument(url as CFURL) else {
@@ -68,6 +70,19 @@ actor PDFDocumentRenderer {
         pageSizes = sizes
         cache.countLimit = 10
         cache.totalCostLimit = 160 * 1024 * 1024
+    }
+
+    nonisolated func cachedImage(at index: Int, maxPixelWidth: Int, maxPixelHeight: Int) -> CGImage? {
+        guard pageSizes.indices.contains(index) else { return nil }
+        let pageSize = pageSizes[index]
+        let pixelScale = min(
+            CGFloat(max(1, maxPixelWidth)) / pageSize.width,
+            CGFloat(max(1, maxPixelHeight)) / pageSize.height
+        )
+        let pixelWidth = max(1, Int((pageSize.width * pixelScale).rounded(.down)))
+        let pixelHeight = max(1, Int((pageSize.height * pixelScale).rounded(.down)))
+        let cacheKey = "\(index)-\(pixelWidth)x\(pixelHeight)" as NSString
+        return cache.object(forKey: cacheKey)?.image
     }
 
     func image(at index: Int, maxPixelWidth: Int, maxPixelHeight: Int) -> CGImage? {
