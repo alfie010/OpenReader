@@ -12,6 +12,8 @@ struct NotebookEditorView: View {
 
     @State private var pageIndex = 0
     @State private var toolController = HandwritingToolController()
+    @State private var viewport = NotebookViewportState()
+    @State private var latestPageSize: CGSize = CGSize(width: 700, height: 933)
     @State private var isShowingPaperPicker = false
     @State private var isShowingLibrarySidebar = false
     @State private var isRenaming = false
@@ -91,9 +93,13 @@ struct NotebookEditorView: View {
                                     paperTone: notebook.paperTone,
                                     store: library.notebookStore,
                                     toolController: toolController,
+                                    viewport: viewport,
                                     interactive: true
                                 )
                                 .frame(width: fitted.width, height: fitted.height)
+                                .onChange(of: fitted, initial: true) { _, newSize in
+                                    latestPageSize = newSize
+                                }
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -184,12 +190,16 @@ struct NotebookEditorView: View {
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
         .onAppear {
-            toolController.allowFingerDrawing = true
+            toolController.applyDefaultFingerDrawingPolicy()
             library.notebookStore.markOpened(notebookID)
         }
         .onChange(of: notebookID) { _, newID in
             pageIndex = 0
+            viewport.reset()
             library.notebookStore.markOpened(newID)
+        }
+        .onChange(of: pageIndex) { _, _ in
+            viewport.reset()
         }
         .alert("重命名笔记", isPresented: $isRenaming) {
             TextField("笔记名称", text: $renameDraft)
@@ -287,6 +297,57 @@ struct NotebookEditorView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            // Zoom controls (- 100% +)
+            HStack(spacing: 1) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewport.stepZoom(by: -0.25, viewportSize: latestPageSize)
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(viewport.scale > 1.01 ? 1 : 0.28))
+                        .frame(width: 26, height: 34)
+                }
+                .buttonStyle(.plain)
+                .disabled(viewport.scale <= 1.01)
+                .accessibilityLabel("缩小笔记")
+
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) {
+                        if viewport.isZoomed {
+                            viewport.reset()
+                        } else {
+                            viewport.stepZoom(by: 0.5, viewportSize: latestPageSize)
+                        }
+                    }
+                } label: {
+                    Text(viewport.percentLabel)
+                        .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(viewport.isZoomed ? theme.accentColor : theme.inkColor)
+                        .frame(minWidth: 38, minHeight: 34)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(viewport.isZoomed ? "重置缩放到 100%" : "放大至 150%")
+
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewport.stepZoom(by: 0.25, viewportSize: latestPageSize)
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(viewport.scale < NotebookViewportState.maxScale - 0.01 ? 1 : 0.28))
+                        .frame(width: 26, height: 34)
+                }
+                .buttonStyle(.plain)
+                .disabled(viewport.scale >= NotebookViewportState.maxScale - 0.01)
+                .accessibilityLabel("放大笔记")
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 36)
+            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
 
             // Paper template & tone picker
             Button {

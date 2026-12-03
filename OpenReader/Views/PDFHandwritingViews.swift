@@ -43,18 +43,60 @@ enum TXTCanvasMetrics {
 @Observable
 @MainActor
 final class HandwritingToolController {
+    private static let pencilDetectedDefaultsKey = "openreader.handwriting.hasDetectedPencil"
+
     var tool: HandwritingToolKind = .pen
     var inkColor: HandwritingInkColor = .crimson
     var weight: HandwritingStrokeWeight = .medium
     /// When `false` on iPadOS, PencilKit uses `.pencilOnly` so fingers always zoom/pan/turn pages.
     var allowFingerDrawing = false
-    /// Set to `true` automatically once Apple Pencil touches the canvas.
+    /// Set to `true` automatically once Apple Pencil touches or hovers over a canvas.
     var hasDetectedPencil = false
+    /// Tracks whether the user explicitly tapped the finger-drawing toggle in this session.
+    var userManuallyEnabledFingerDrawing = false
     var undoToken = 0
     var redoToken = 0
     var clearToken = 0
     var canUndo = false
     var canRedo = false
+
+    static var hasDetectedPencilGlobally: Bool {
+        get { UserDefaults.standard.bool(forKey: pencilDetectedDefaultsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: pencilDetectedDefaultsKey) }
+    }
+
+    static var prefersPencilOnly: Bool {
+        #if canImport(UIKit)
+        return UIPencilInteraction.prefersPencilOnlyDrawing || hasDetectedPencilGlobally
+        #else
+        return false
+        #endif
+    }
+
+    func applyDefaultFingerDrawingPolicy() {
+        #if canImport(UIKit)
+        if Self.prefersPencilOnly || hasDetectedPencil {
+            allowFingerDrawing = false
+        } else {
+            allowFingerDrawing = true
+        }
+        #else
+        allowFingerDrawing = true
+        #endif
+    }
+
+    func registerPencilDetected() {
+        hasDetectedPencil = true
+        Self.hasDetectedPencilGlobally = true
+        if allowFingerDrawing && !userManuallyEnabledFingerDrawing {
+            allowFingerDrawing = false
+        }
+    }
+
+    func toggleFingerDrawingManually() {
+        allowFingerDrawing.toggle()
+        userManuallyEnabledFingerDrawing = allowFingerDrawing
+    }
 
     func triggerUndo() { undoToken &+= 1 }
     func triggerRedo() { redoToken &+= 1 }
@@ -146,7 +188,7 @@ struct HandwritingToolbar: View {
 
             // Finger-drawing toggle (off = Pencil-only so fingers always zoom & pan)
             Button {
-                controller.allowFingerDrawing.toggle()
+                controller.toggleFingerDrawingManually()
             } label: {
                 Image(systemName: controller.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
                     .font(.system(size: 13, weight: .semibold))

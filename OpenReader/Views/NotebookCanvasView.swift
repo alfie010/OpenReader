@@ -1,8 +1,74 @@
 import SwiftUI
+import Observation
 #if canImport(PencilKit) && canImport(UIKit)
 import PencilKit
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
+
+// MARK: - Shared Notebook Viewport State (Zoom & Pan)
+
+@Observable
+@MainActor
+final class NotebookViewportState {
+    static let minScale: CGFloat = 1.0
+    static let maxScale: CGFloat = 4.0
+
+    var scale: CGFloat = 1.0
+    var offset: CGSize = .zero
+
+    var isZoomed: Bool {
+        scale > 1.01 || abs(offset.width) > 0.5 || abs(offset.height) > 0.5
+    }
+
+    var percentLabel: String {
+        "\(Int((scale * 100).rounded()))%"
+    }
+
+    func clampOffset(_ proposed: CGSize, scale: CGFloat, viewportSize: CGSize) -> CGSize {
+        guard scale > 1.005 else { return .zero }
+        let maxX = max(0, (viewportSize.width * scale - viewportSize.width) * 0.5 + 32)
+        let maxY = max(0, (viewportSize.height * scale - viewportSize.height) * 0.5 + 32)
+        return CGSize(
+            width: min(max(proposed.width, -maxX), maxX),
+            height: min(max(proposed.height, -maxY), maxY)
+        )
+    }
+
+    func setScale(_ newScale: CGFloat, anchor: CGPoint, viewportSize: CGSize) {
+        let clamped = min(max(newScale, Self.minScale), Self.maxScale)
+        let ratio = clamped / max(scale, 0.01)
+        let cx = viewportSize.width * 0.5
+        let cy = viewportSize.height * 0.5
+        let proposed = CGSize(
+            width: (anchor.x - cx) - (anchor.x - cx - offset.width) * ratio,
+            height: (anchor.y - cy) - (anchor.y - cy - offset.height) * ratio
+        )
+        scale = clamped
+        offset = clampOffset(proposed, scale: clamped, viewportSize: viewportSize)
+    }
+
+    func pan(by delta: CGSize, viewportSize: CGSize) {
+        guard scale > 1.005 else {
+            offset = .zero
+            return
+        }
+        let proposed = CGSize(width: offset.width + delta.width, height: offset.height + delta.height)
+        offset = clampOffset(proposed, scale: scale, viewportSize: viewportSize)
+    }
+
+    func stepZoom(by delta: CGFloat, viewportSize: CGSize) {
+        let target = min(max(((scale + delta) * 4).rounded() / 4, Self.minScale), Self.maxScale)
+        let center = CGPoint(x: viewportSize.width * 0.5, y: viewportSize.height * 0.5)
+        setScale(target, anchor: center, viewportSize: viewportSize)
+    }
+
+    func reset() {
+        scale = 1.0
+        offset = .zero
+    }
+}
 
 // MARK: - Crisp Vector Paper Texture Renderer
 
@@ -174,13 +240,24 @@ struct NotebookPageCanvasView: View {
     let paperTone: NotePaperTone
     let store: NotebookStore
     var toolController: HandwritingToolController
+    var viewport: NotebookViewportState? = nil
     var interactive: Bool = true
+
+    @State private var fallbackViewport = NotebookViewportState()
+
+    private var activeViewport: NotebookViewportState {
+        viewport ?? fallbackViewport
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
+            let vp = activeViewport
             ZStack {
                 NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(vp.scale)
+                    .offset(vp.offset)
 
                 #if canImport(PencilKit) && canImport(UIKit)
                 if interactive {
@@ -190,7 +267,8 @@ struct NotebookPageCanvasView: View {
                         displaySize: size,
                         isDarkPaper: paperTone.isDark,
                         store: store,
-                        toolController: toolController
+                        toolController: toolController,
+                        viewport: vp
                     )
                 } else {
                     NotebookPKStaticOverlay(
@@ -198,6 +276,8 @@ struct NotebookPageCanvasView: View {
                         displaySize: size,
                         revision: store.drawingRevision
                     )
+                    .scaleEffect(vp.scale)
+                    .offset(vp.offset)
                 }
                 #else
                 if interactive {
@@ -206,23 +286,66 @@ struct NotebookPageCanvasView: View {
                         pageIndex: pageIndex,
                         displaySize: size,
                         store: store,
-                        toolController: toolController
+                        toolController: toolController,
+                        viewport: vp
                     )
                 } else {
                     NotebookMacStaticOverlay(
                         strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
                         displaySize: size
                     )
+                    .scaleEffect(vp.scale)
+                    .offset(vp.offset)
                 }
                 #endif
+
+                if interactive && vp.isZoomed {
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Button {
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    vp.reset()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.counterclockwise")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text("\(vp.percentLabel) · 重置")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .monospacedDigit()
+                                }
+                                .foregroundStyle(paperTone.inkColor.opacity(0.86))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    paperTone.backgroundColor.opacity(0.92),
+                                    in: Capsule()
+                                )
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(paperTone.inkColor.opacity(0.16), lineWidth: 0.7)
+                                }
+                                .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 10)
+                            .padding(.bottom, 10)
+
+                            Spacer()
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
             .frame(width: size.width, height: size.height)
+            .background(paperTone.backgroundColor)
             .clipped()
         }
     }
 }
 
-// MARK: - iOS / iPadOS PencilKit Notebook Canvas
+// MARK: - iOS / iPadOS PencilKit Notebook Canvas (Native Zoom & Pan)
 
 #if canImport(PencilKit) && canImport(UIKit)
 private struct NotebookPKStaticOverlay: View {
@@ -251,7 +374,7 @@ private struct NotebookPKStaticOverlay: View {
     }
 }
 
-private final class NotebookPKCanvasView: PKCanvasView {
+private final class NotebookPKContainerView: UIView {
     var onLayoutReady: ((CGSize) -> Void)?
     private var lastReportedSize: CGSize = .zero
 
@@ -289,51 +412,140 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
     let isDarkPaper: Bool
     let store: NotebookStore
     var toolController: HandwritingToolController
+    var viewport: NotebookViewportState
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(store: store, toolController: toolController)
+        Coordinator(store: store, toolController: toolController, viewport: viewport)
     }
 
-    func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = NotebookPKCanvasView()
+    func makeUIView(context: Context) -> UIView {
+        let container = NotebookPKContainerView(frame: .zero)
+        container.backgroundColor = .clear
+        container.clipsToBounds = true
+        container.isMultipleTouchEnabled = true
+
+        let canvas = PKCanvasView(frame: .zero)
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.isScrollEnabled = false
+        canvas.bounces = false
+        canvas.bouncesZoom = false
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
-        canvas.bouncesZoom = false
-        canvas.delegate = context.coordinator
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.contentInset = UIEdgeInsets(top: 2000, left: 2000, bottom: 2000, right: 2000)
+        canvas.minimumZoomScale = NotebookViewportState.minScale
+        canvas.maximumZoomScale = NotebookViewportState.maxScale
         canvas.overrideUserInterfaceStyle = isDarkPaper ? .dark : .light
-        context.coordinator.canvasView = canvas
-        canvas.onLayoutReady = { [weak coordinator = context.coordinator] size in
+        canvas.delegate = context.coordinator
+        context.coordinator.disableInternalScrollAndPinch(on: canvas)
+        container.addSubview(canvas)
+
+        let zoomContent = UIView(frame: .zero)
+        zoomContent.backgroundColor = .clear
+        zoomContent.isUserInteractionEnabled = false
+        canvas.addSubview(zoomContent)
+
+        let coordinator = context.coordinator
+        coordinator.containerView = container
+        coordinator.canvasView = canvas
+        coordinator.zoomContentView = zoomContent
+
+        let fingerOnly = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+
+        let pinch = UIPinchGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handlePinch(_:))
+        )
+        pinch.allowedTouchTypes = fingerOnly
+        pinch.delegate = coordinator
+        container.addGestureRecognizer(pinch)
+        coordinator.pinchRecognizer = pinch
+
+        let pan = UIPanGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
+        pan.minimumNumberOfTouches = toolController.allowFingerDrawing ? 2 : 1
+        pan.maximumNumberOfTouches = 2
+        pan.allowedTouchTypes = fingerOnly
+        pan.delegate = coordinator
+        container.addGestureRecognizer(pan)
+        coordinator.panRecognizer = pan
+
+        let twoFingerDoubleTap = UITapGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handleResetDoubleTap(_:))
+        )
+        twoFingerDoubleTap.numberOfTapsRequired = 2
+        twoFingerDoubleTap.numberOfTouchesRequired = 2
+        twoFingerDoubleTap.allowedTouchTypes = fingerOnly
+        twoFingerDoubleTap.delegate = coordinator
+        container.addGestureRecognizer(twoFingerDoubleTap)
+
+        // Passive Apple Pencil detector (touch & hover) so connecting/using Apple Pencil
+        // immediately disables finger drawing without blocking PKCanvasView strokes.
+        let pencilOnly = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        let pencilTouchDetector = UILongPressGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handlePencilContact(_:))
+        )
+        pencilTouchDetector.minimumPressDuration = 0
+        pencilTouchDetector.allowableMovement = .greatestFiniteMagnitude
+        pencilTouchDetector.allowedTouchTypes = pencilOnly
+        pencilTouchDetector.cancelsTouchesInView = false
+        pencilTouchDetector.delaysTouchesBegan = false
+        pencilTouchDetector.delaysTouchesEnded = false
+        pencilTouchDetector.delegate = coordinator
+        container.addGestureRecognizer(pencilTouchDetector)
+        coordinator.pencilContactRecognizer = pencilTouchDetector
+
+        let pencilHoverDetector = UIHoverGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.handlePencilHover(_:))
+        )
+        pencilHoverDetector.allowedTouchTypes = pencilOnly
+        container.addGestureRecognizer(pencilHoverDetector)
+
+        container.onLayoutReady = { [weak coordinator] size in
             coordinator?.handleCanvasLayoutReady(size: size)
         }
-        context.coordinator.configure(
+        coordinator.configure(
             notebookID: notebookID,
             pageIndex: pageIndex,
             displaySize: displaySize,
-            isDarkPaper: isDarkPaper
+            isDarkPaper: isDarkPaper,
+            viewport: viewport
         )
-        return canvas
+        return container
     }
 
-    func updateUIView(_ uiView: PKCanvasView, context: Context) {
-        uiView.overrideUserInterfaceStyle = isDarkPaper ? .dark : .light
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.canvasView?.overrideUserInterfaceStyle = isDarkPaper ? .dark : .light
         context.coordinator.configure(
             notebookID: notebookID,
             pageIndex: pageIndex,
             displaySize: displaySize,
-            isDarkPaper: isDarkPaper
+            isDarkPaper: isDarkPaper,
+            viewport: viewport
         )
         context.coordinator.applyToolState()
+        context.coordinator.syncViewportTransform()
         context.coordinator.handleActionTokens()
     }
 
     @MainActor
-    final class Coordinator: NSObject, PKCanvasViewDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
+        weak var containerView: UIView?
         weak var canvasView: PKCanvasView?
+        weak var zoomContentView: UIView?
+        weak var pinchRecognizer: UIPinchGestureRecognizer?
+        weak var panRecognizer: UIPanGestureRecognizer?
+        weak var pencilContactRecognizer: UILongPressGestureRecognizer?
+
         private let store: NotebookStore
         private let toolController: HandwritingToolController
+        private var viewport: NotebookViewportState
 
         private var notebookID: UUID?
         private var pageIndex: Int = -1
@@ -341,32 +553,59 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
         private var isApplyingProgrammaticChange = false
         private var hasLoadedIntoLiveWindow = false
 
+        private var isPinching = false
+        private var pinchStartScale: CGFloat = 1.0
+        private var lastSettledZoomScale: CGFloat = 1.0
+
         private var lastUndoToken = 0
         private var lastRedoToken = 0
         private var lastClearToken = 0
         private var lastLoadedRevision = -1
 
-        init(store: NotebookStore, toolController: HandwritingToolController) {
+        init(store: NotebookStore, toolController: HandwritingToolController, viewport: NotebookViewportState) {
             self.store = store
             self.toolController = toolController
+            self.viewport = viewport
             self.lastUndoToken = toolController.undoToken
             self.lastRedoToken = toolController.redoToken
             self.lastClearToken = toolController.clearToken
         }
 
-        func handleCanvasLayoutReady(size: CGSize) {
-            displaySize = size
-            loadCurrentDrawing(resetUndoHistory: !hasLoadedIntoLiveWindow)
+        func disableInternalScrollAndPinch(on canvas: PKCanvasView) {
+            canvas.panGestureRecognizer.isEnabled = false
+            canvas.pinchGestureRecognizer?.isEnabled = false
         }
 
-        func configure(notebookID: UUID, pageIndex: Int, displaySize: CGSize, isDarkPaper: Bool) {
+        func handleCanvasLayoutReady(size: CGSize) {
+            if let container = containerView, let canvas = canvasView, container.bounds.width > 1 {
+                canvas.frame = container.bounds
+            }
+            displaySize = size
+            loadCurrentDrawing(resetUndoHistory: !hasLoadedIntoLiveWindow)
+            syncViewportTransform()
+        }
+
+        func configure(
+            notebookID: UUID,
+            pageIndex: Int,
+            displaySize: CGSize,
+            isDarkPaper: Bool,
+            viewport: NotebookViewportState
+        ) {
+            self.viewport = viewport
             let pageChanged = self.notebookID != notebookID || self.pageIndex != pageIndex
-            let effectiveSize = (canvasView?.bounds.width ?? 0) > 1 && (canvasView?.bounds.height ?? 0) > 1
-                ? canvasView!.bounds.size
+            let effectiveSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
+                ? containerView!.bounds.size
                 : displaySize
             let sizeChanged = abs(self.displaySize.width - effectiveSize.width) > 0.5
                 || abs(self.displaySize.height - effectiveSize.height) > 0.5
             let externalRevisionChanged = store.drawingRevision != lastLoadedRevision
+
+            if let container = containerView, let canvas = canvasView, container.bounds.width > 1 {
+                if canvas.frame != container.bounds {
+                    canvas.frame = container.bounds
+                }
+            }
 
             self.notebookID = notebookID
             self.pageIndex = pageIndex
@@ -384,7 +623,11 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         func applyToolState() {
             guard let canvas = canvasView else { return }
+            disableInternalScrollAndPinch(on: canvas)
             canvas.drawingPolicy = toolController.allowFingerDrawing ? .anyInput : .pencilOnly
+            // 1 finger draws + 2 fingers pan/zoom when finger drawing is on;
+            // Apple Pencil draws + 1 finger pans + 2 fingers zoom when finger drawing is off.
+            panRecognizer?.minimumNumberOfTouches = toolController.allowFingerDrawing ? 2 : 1
 
             let scaleX = max(displaySize.width, 1) / NotebookCanvasMetrics.canonicalSize.width
             let uiColor = uiColorForInk(toolController.inkColor)
@@ -399,6 +642,118 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             case .eraser:
                 canvas.tool = PKEraserTool(.vector)
             }
+        }
+
+        func syncViewportTransform() {
+            guard let canvas = canvasView,
+                  displaySize.width > 1,
+                  displaySize.height > 1
+            else { return }
+            disableInternalScrollAndPinch(on: canvas)
+
+            let targetScale = min(max(viewport.scale, canvas.minimumZoomScale), canvas.maximumZoomScale)
+            if abs(canvas.zoomScale - targetScale) > 0.0005 {
+                canvas.zoomScale = targetScale
+            }
+
+            if !isPinching && abs(lastSettledZoomScale - targetScale) > 0.01 {
+                lastSettledZoomScale = targetScale
+                canvas.setNeedsLayout()
+                canvas.layoutIfNeeded()
+            }
+
+            let desiredOffset = CGPoint(
+                x: displaySize.width * 0.5 * (targetScale - 1) - viewport.offset.width,
+                y: displaySize.height * 0.5 * (targetScale - 1) - viewport.offset.height
+            )
+            if abs(canvas.contentOffset.x - desiredOffset.x) > 0.1 ||
+                abs(canvas.contentOffset.y - desiredOffset.y) > 0.1 {
+                canvas.contentOffset = desiredOffset
+            }
+        }
+
+        // MARK: - Pinch / Pan / Reset Gestures
+
+        @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+            guard let container = containerView, container.bounds.width > 1 else { return }
+            let size = container.bounds.size
+            let location = recognizer.location(in: container)
+
+            switch recognizer.state {
+            case .began:
+                isPinching = true
+                pinchStartScale = viewport.scale
+            case .changed:
+                let newScale = pinchStartScale * recognizer.scale
+                viewport.setScale(newScale, anchor: location, viewportSize: size)
+                syncViewportTransform()
+            case .ended, .cancelled, .failed:
+                isPinching = false
+                if viewport.scale < 1.03 {
+                    viewport.reset()
+                }
+                syncViewportTransform()
+            default:
+                break
+            }
+        }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let container = containerView, container.bounds.width > 1 else { return }
+            let size = container.bounds.size
+            if recognizer.state == .changed {
+                let translation = recognizer.translation(in: container)
+                recognizer.setTranslation(.zero, in: container)
+                viewport.pan(by: CGSize(width: translation.x, height: translation.y), viewportSize: size)
+                syncViewportTransform()
+            }
+        }
+
+        @objc func handleResetDoubleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended else { return }
+            viewport.reset()
+            syncViewportTransform()
+        }
+
+        @objc func handlePencilContact(_ recognizer: UILongPressGestureRecognizer) {
+            if recognizer.state == .began {
+                toolController.registerPencilDetected()
+                applyToolState()
+            }
+        }
+
+        @objc func handlePencilHover(_ recognizer: UIHoverGestureRecognizer) {
+            if recognizer.state == .began || recognizer.state == .changed {
+                toolController.registerPencilDetected()
+                applyToolState()
+            }
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            if gestureRecognizer === pencilContactRecognizer || otherGestureRecognizer === pencilContactRecognizer {
+                return true
+            }
+            if (gestureRecognizer === pinchRecognizer && otherGestureRecognizer === panRecognizer)
+                || (gestureRecognizer === panRecognizer && otherGestureRecognizer === pinchRecognizer) {
+                return true
+            }
+            return false
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === panRecognizer {
+                return viewport.isZoomed || isPinching
+            }
+            return true
+        }
+
+        // MARK: - UIScrollViewDelegate
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            zoomContentView
         }
 
         func handleActionTokens() {
@@ -435,10 +790,13 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         private func loadCurrentDrawing(resetUndoHistory: Bool) {
             guard let canvas = canvasView,
+                  let zoomContent = zoomContentView,
                   canvas.window != nil,
                   let notebookID
             else { return }
-            let targetSize = (canvas.bounds.width > 1 && canvas.bounds.height > 1) ? canvas.bounds.size : displaySize
+            let targetSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
+                ? containerView!.bounds.size
+                : displaySize
             guard targetSize.width > 1, targetSize.height > 1 else { return }
             displaySize = targetSize
 
@@ -455,7 +813,11 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             let screenDrawing = canonicalDrawing.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
 
             isApplyingProgrammaticChange = true
+            canvas.zoomScale = 1.0
+            zoomContent.transform = .identity
+            zoomContent.frame = CGRect(origin: .zero, size: targetSize)
             canvas.contentSize = targetSize
+            lastSettledZoomScale = 1.0
             canvas.drawing = PKDrawing()
             canvas.drawing = screenDrawing
             canvas.setNeedsDisplay()
@@ -465,6 +827,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             isApplyingProgrammaticChange = false
             hasLoadedIntoLiveWindow = true
             lastLoadedRevision = store.drawingRevision
+            syncViewportTransform()
             syncUndoState()
         }
 
@@ -473,7 +836,9 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                   hasLoadedIntoLiveWindow,
                   let notebookID
             else { return }
-            let targetSize = (canvas.bounds.width > 1 && canvas.bounds.height > 1) ? canvas.bounds.size : displaySize
+            let targetSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
+                ? containerView!.bounds.size
+                : displaySize
             guard targetSize.width > 1, targetSize.height > 1 else { return }
 
             let sx = NotebookCanvasMetrics.canonicalSize.width / targetSize.width
@@ -617,32 +982,46 @@ private struct NotebookMacInkCanvas: View {
     let displaySize: CGSize
     let store: NotebookStore
     var toolController: HandwritingToolController
+    var viewport: NotebookViewportState
 
     @State private var strokes: [PortableInkStroke] = []
     @State private var undoStack: [[PortableInkStroke]] = []
     @State private var redoStack: [[PortableInkStroke]] = []
     @State private var activeStroke: PortableInkStroke?
+    @State private var pinchStartScale: CGFloat?
+    @State private var isHovering = false
+    @State private var scrollMonitor: Any?
 
     var body: some View {
-        Canvas { context, _ in
-            for stroke in strokes {
-                drawNotebookStroke(stroke, in: &context, size: displaySize)
+        ZStack {
+            Canvas { context, _ in
+                for stroke in strokes {
+                    drawNotebookStroke(stroke, in: &context, size: displaySize)
+                }
+                if let activeStroke {
+                    drawNotebookStroke(activeStroke, in: &context, size: displaySize)
+                }
             }
-            if let activeStroke {
-                drawNotebookStroke(activeStroke, in: &context, size: displaySize)
-            }
+            .frame(width: displaySize.width, height: displaySize.height)
+            .scaleEffect(viewport.scale)
+            .offset(viewport.offset)
+            .allowsHitTesting(false)
         }
         .frame(width: displaySize.width, height: displaySize.height)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovering = hovering
+        }
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
-                    let nx = Double(min(max(value.location.x / max(displaySize.width, 1), 0), 1))
-                    let ny = Double(min(max(value.location.y / max(displaySize.height, 1), 0), 1))
+                    let paperPt = screenToPaper(value.location)
+                    let nx = Double(min(max(paperPt.x / max(displaySize.width, 1), 0), 1))
+                    let ny = Double(min(max(paperPt.y / max(displaySize.height, 1), 0), 1))
                     let pt = NormalizedPoint(x: nx, y: ny)
 
                     if toolController.tool == .eraser {
-                        eraseNear(point: value.location)
+                        eraseNear(paperPoint: paperPt)
                     } else if activeStroke == nil {
                         let baseWidth = toolController.tool == .marker
                             ? toolController.weight.markerWidth
@@ -668,7 +1047,33 @@ private struct NotebookMacInkCanvas: View {
                     }
                 }
         )
-        .onAppear { loadStrokes() }
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { value in
+                    if pinchStartScale == nil {
+                        pinchStartScale = viewport.scale
+                    }
+                    let base = pinchStartScale ?? viewport.scale
+                    let anchor = CGPoint(
+                        x: value.startAnchor.x * displaySize.width,
+                        y: value.startAnchor.y * displaySize.height
+                    )
+                    viewport.setScale(base * value.magnification, anchor: anchor, viewportSize: displaySize)
+                }
+                .onEnded { _ in
+                    pinchStartScale = nil
+                    if viewport.scale < 1.03 {
+                        viewport.reset()
+                    }
+                }
+        )
+        .onAppear {
+            loadStrokes()
+            installScrollMonitor()
+        }
+        .onDisappear {
+            removeScrollMonitor()
+        }
         .onChange(of: notebookID) { _, _ in loadStrokes() }
         .onChange(of: pageIndex) { _, _ in loadStrokes() }
         .onChange(of: store.drawingRevision) { _, _ in
@@ -698,6 +1103,47 @@ private struct NotebookMacInkCanvas: View {
         }
     }
 
+    private func screenToPaper(_ point: CGPoint) -> CGPoint {
+        let cx = displaySize.width * 0.5
+        let cy = displaySize.height * 0.5
+        let s = max(viewport.scale, 0.01)
+        return CGPoint(
+            x: (point.x - cx - viewport.offset.width) / s + cx,
+            y: (point.y - cy - viewport.offset.height) / s + cy
+        )
+    }
+
+    private func installScrollMonitor() {
+        guard scrollMonitor == nil else { return }
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard isHovering else { return event }
+            if event.modifierFlags.contains(.command) {
+                let factor: CGFloat = event.scrollingDeltaY >= 0 ? 1.06 : 0.94
+                let center = CGPoint(x: displaySize.width * 0.5, y: displaySize.height * 0.5)
+                viewport.setScale(viewport.scale * factor, anchor: center, viewportSize: displaySize)
+                return nil
+            } else if viewport.isZoomed {
+                let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1.0 : 8.0
+                viewport.pan(
+                    by: CGSize(
+                        width: event.scrollingDeltaX * multiplier,
+                        height: event.scrollingDeltaY * multiplier
+                    ),
+                    viewportSize: displaySize
+                )
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeScrollMonitor() {
+        if let monitor = scrollMonitor {
+            NSEvent.removeMonitor(monitor)
+            scrollMonitor = nil
+        }
+    }
+
     private func loadStrokes() {
         strokes = store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex)
         undoStack.removeAll()
@@ -711,14 +1157,14 @@ private struct NotebookMacInkCanvas: View {
         syncUndoState()
     }
 
-    private func eraseNear(point: CGPoint) {
-        let hitRadius: CGFloat = 14
+    private func eraseNear(paperPoint: CGPoint) {
+        let hitRadius: CGFloat = 14 / max(viewport.scale, 1.0)
         let before = strokes.count
         let remaining = strokes.filter { stroke in
             !stroke.points.contains { np in
                 let px = CGFloat(np.x) * displaySize.width
                 let py = CGFloat(np.y) * displaySize.height
-                return hypot(px - point.x, py - point.y) <= hitRadius
+                return hypot(px - paperPoint.x, py - paperPoint.y) <= hitRadius
             }
         }
         if remaining.count != before {

@@ -38,6 +38,7 @@ struct FloatingNotebookOverlay: View {
     @Environment(LibraryStore.self) private var library
     @State private var pageIndex = 0
     @State private var toolController = HandwritingToolController()
+    @State private var viewport = NotebookViewportState()
 
     @State private var cardSize: CGSize = CGSize(width: 360, height: 460)
     @State private var cardCenter: CGPoint = .zero
@@ -86,16 +87,20 @@ struct FloatingNotebookOverlay: View {
         }
         .frame(width: containerSize.width, height: containerSize.height)
         .onAppear {
-            toolController.allowFingerDrawing = true
+            toolController.applyDefaultFingerDrawingPolicy()
             initializeGeometryIfNeeded()
         }
         .onChange(of: notebookID) { _, _ in
             pageIndex = 0
+            viewport.reset()
             if dockedEdge != nil {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     dockedEdge = nil
                 }
             }
+        }
+        .onChange(of: pageIndex) { _, _ in
+            viewport.reset()
         }
         .onChange(of: containerSize) { _, _ in
             if hasInitializedGeometry {
@@ -129,7 +134,7 @@ struct FloatingNotebookOverlay: View {
                 .fill(theme.inkColor.opacity(0.08))
                 .frame(height: 0.6)
 
-            // Handwritable paper canvas
+            // Handwritable paper canvas (supports pinch zoom & pan)
             NotebookPageCanvasView(
                 notebookID: notebook.id,
                 pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
@@ -137,6 +142,7 @@ struct FloatingNotebookOverlay: View {
                 paperTone: notebook.paperTone,
                 store: library.notebookStore,
                 toolController: toolController,
+                viewport: viewport,
                 interactive: true
             )
             .overlay(alignment: .bottomTrailing) {
@@ -328,6 +334,26 @@ struct FloatingNotebookOverlay: View {
             }
 
             Spacer(minLength: 4)
+
+            #if canImport(UIKit)
+            Button {
+                toolController.toggleFingerDrawingManually()
+            } label: {
+                Image(systemName: toolController.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(
+                        toolController.allowFingerDrawing ? theme.accentColor : theme.inkColor.opacity(0.45)
+                    )
+                    .frame(width: 22, height: 22)
+                    .background {
+                        if toolController.allowFingerDrawing {
+                            Circle().fill(theme.accentColor.opacity(0.14))
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(toolController.allowFingerDrawing ? "关闭手指绘制（仅 Pencil 绘制）" : "开启手指绘制")
+            #endif
 
             // Undo & Clear
             Button {

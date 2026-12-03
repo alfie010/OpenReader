@@ -520,13 +520,6 @@ struct ReaderView: View {
             }
             .onAppear {
                 isKeyboardFocused = true
-                if activeFloatingNotebookID == nil,
-                   let linkedID = currentBook.linkedNotebookID,
-                   library.notebookStore.notebook(id: linkedID) != nil {
-                    activeFloatingNotebookID = linkedID
-                    floatingNoteContext = .wholeBook
-                    activeFloatingAnnotationID = nil
-                }
             }
             .onDisappear {
                 saveTask?.cancel()
@@ -2012,10 +2005,7 @@ struct ReaderView: View {
     }
 
     private func handlePencilDrawingStarted() {
-        handwritingController.hasDetectedPencil = true
-        if handwritingController.allowFingerDrawing {
-            handwritingController.allowFingerDrawing = false
-        }
+        handwritingController.registerPencilDetected()
         if hasAnnotationOverlay {
             clearAnnotationInteraction()
         }
@@ -3261,7 +3251,7 @@ struct ReaderView: View {
                     withAnimation(.snappy(duration: 0.2)) {
                         isHandwritingMode.toggle()
                         if isHandwritingMode {
-                            handwritingController.allowFingerDrawing = !handwritingController.hasDetectedPencil
+                            handwritingController.applyDefaultFingerDrawingPolicy()
                             isChromeVisible = true
                         }
                     }
@@ -3339,9 +3329,9 @@ struct ReaderView: View {
                     withAnimation(.snappy(duration: 0.2)) {
                         isHandwritingMode.toggle()
                         if isHandwritingMode {
-                            // If Apple Pencil has been detected, keep Pencil-only drawing so fingers
+                            // If Apple Pencil is paired or detected, keep Pencil-only drawing so fingers
                             // always zoom & pan; otherwise enable finger drawing for Pencil-less devices.
-                            handwritingController.allowFingerDrawing = !handwritingController.hasDetectedPencil
+                            handwritingController.applyDefaultFingerDrawingPolicy()
                             isChromeVisible = true
                         }
                     }
@@ -3405,10 +3395,11 @@ struct ReaderView: View {
         return Button {
             clearAnnotationInteraction()
             if let linkedID, library.notebookStore.notebook(id: linkedID) != nil {
-                if isShowingBookNote {
-                    bindNoteTarget = .wholeBook
-                } else {
-                    withAnimation(.snappy(duration: 0.24)) {
+                withAnimation(.snappy(duration: 0.24)) {
+                    if isShowingBookNote {
+                        activeFloatingNotebookID = nil
+                        activeFloatingAnnotationID = nil
+                    } else {
                         activeFloatingNotebookID = linkedID
                         floatingNoteContext = .wholeBook
                         activeFloatingAnnotationID = nil
@@ -3434,6 +3425,15 @@ struct ReaderView: View {
             }
         }
         .buttonStyle(ReaderIconButtonStyle())
+        .contextMenu {
+            if hasValidLinkedBookNote {
+                Button {
+                    bindNoteTarget = .wholeBook
+                } label: {
+                    Label("更换或解除绑定笔记", systemImage: "link")
+                }
+            }
+        }
         .accessibilityLabel(hasValidLinkedBookNote ? "整书手写笔记" : "绑定整书手写笔记")
     }
 
