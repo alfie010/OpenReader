@@ -9,6 +9,8 @@ struct AnnotationActionBar: View {
     let onSelectColor: (AnnotationColor) -> Void
     let onToggleStyle: (AnnotationStyle) -> Void
     let onEditNote: () -> Void
+    var hasLinkedNote: Bool = false
+    var onBindNote: (() -> Void)? = nil
     var onTranslate: (() -> Void)? = nil
     var onAskAI: (() -> Void)? = nil
     let onCopy: () -> Void
@@ -64,6 +66,15 @@ struct AnnotationActionBar: View {
                             isActive: hasNote
                         ) {
                             onEditNote()
+                        }
+
+                        if let onBindNote {
+                            toolbarButton(
+                                systemName: hasLinkedNote ? "pencil.and.outline" : "square.and.pencil",
+                                label: hasLinkedNote ? "打开绑定手写笔记" : "绑定手写笔记",
+                                isActive: hasLinkedNote,
+                                action: onBindNote
+                            )
                         }
 
                         if let onTranslate {

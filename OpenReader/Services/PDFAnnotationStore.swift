@@ -72,7 +72,8 @@ final class PDFAnnotationStore {
         quote: String,
         color: AnnotationColor,
         style: AnnotationStyle,
-        note: String? = nil
+        note: String? = nil,
+        linkedNotebookID: UUID? = nil
     ) -> PDFAnnotationItem {
         loadedBooks.insert(bookID)
         var list = itemsByBook[bookID] ?? []
@@ -83,7 +84,8 @@ final class PDFAnnotationStore {
             quote: quote,
             color: color,
             style: style,
-            note: note
+            note: note,
+            linkedNotebookID: linkedNotebookID
         )
         list.append(item)
         let sorted = Self.sorted(list)
@@ -98,7 +100,8 @@ final class PDFAnnotationStore {
         bookID: UUID,
         color: AnnotationColor? = nil,
         style: AnnotationStyle? = nil,
-        note: String?? = nil
+        note: String?? = nil,
+        linkedNotebookID: UUID?? = nil
     ) -> PDFAnnotationItem? {
         guard var list = itemsByBook[bookID],
               let idx = list.firstIndex(where: { $0.id == id })
@@ -111,12 +114,35 @@ final class PDFAnnotationStore {
             let trimmed = noteUpdate?.trimmingCharacters(in: .whitespacesAndNewlines)
             list[idx].note = (trimmed?.isEmpty == false) ? trimmed : nil
         }
+        if let linkedUpdate = linkedNotebookID {
+            list[idx].linkedNotebookID = linkedUpdate
+        }
         list[idx].updatedAt = .now
         let updated = list[idx]
         itemsByBook[bookID] = list
         revision += 1
         persist(list: list, bookID: bookID)
         return updated
+    }
+
+    func clearLinkedNotebook(_ notebookID: UUID) {
+        var anyChanged = false
+        for (bookID, var list) in itemsByBook {
+            var bookChanged = false
+            for idx in list.indices where list[idx].linkedNotebookID == notebookID {
+                list[idx].linkedNotebookID = nil
+                list[idx].updatedAt = .now
+                bookChanged = true
+            }
+            if bookChanged {
+                itemsByBook[bookID] = list
+                persist(list: list, bookID: bookID)
+                anyChanged = true
+            }
+        }
+        if anyChanged {
+            revision += 1
+        }
     }
 
     func delete(id: UUID, bookID: UUID) {

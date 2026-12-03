@@ -96,7 +96,8 @@ final class AnnotationStore {
         quote: String,
         color: AnnotationColor,
         style: AnnotationStyle,
-        note: String? = nil
+        note: String? = nil,
+        linkedNotebookID: UUID? = nil
     ) -> TextAnnotation {
         loadedBooks.insert(bookID)
         var list = annotationsByBook[bookID] ?? []
@@ -108,6 +109,9 @@ final class AnnotationStore {
             if let note {
                 let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
                 existing.note = trimmed.isEmpty ? nil : trimmed
+            }
+            if let linkedNotebookID {
+                existing.linkedNotebookID = linkedNotebookID
             }
             existing.updatedAt = .now
             list[existingIndex] = existing
@@ -123,7 +127,8 @@ final class AnnotationStore {
             quote: quote,
             color: color,
             style: style,
-            note: note
+            note: note,
+            linkedNotebookID: linkedNotebookID
         )
         list.append(annotation)
         let sortedList = Self.sorted(list)
@@ -138,7 +143,8 @@ final class AnnotationStore {
         bookID: UUID,
         color: AnnotationColor? = nil,
         style: AnnotationStyle? = nil,
-        note: String?? = nil
+        note: String?? = nil,
+        linkedNotebookID: UUID?? = nil
     ) -> TextAnnotation? {
         guard var list = annotationsByBook[bookID],
               let index = list.firstIndex(where: { $0.id == id })
@@ -156,12 +162,35 @@ final class AnnotationStore {
             let trimmed = noteUpdate?.trimmingCharacters(in: .whitespacesAndNewlines)
             list[index].note = (trimmed?.isEmpty == false) ? trimmed : nil
         }
+        if let linkedUpdate = linkedNotebookID {
+            list[index].linkedNotebookID = linkedUpdate
+        }
         list[index].updatedAt = .now
         let updated = list[index]
         annotationsByBook[bookID] = list
         revision += 1
         persist(list: list, bookID: bookID)
         return updated
+    }
+
+    func clearLinkedNotebook(_ notebookID: UUID) {
+        var anyChanged = false
+        for (bookID, var list) in annotationsByBook {
+            var bookChanged = false
+            for idx in list.indices where list[idx].linkedNotebookID == notebookID {
+                list[idx].linkedNotebookID = nil
+                list[idx].updatedAt = .now
+                bookChanged = true
+            }
+            if bookChanged {
+                annotationsByBook[bookID] = list
+                persist(list: list, bookID: bookID)
+                anyChanged = true
+            }
+        }
+        if anyChanged {
+            revision += 1
+        }
     }
 
     func delete(id: UUID, bookID: UUID) {

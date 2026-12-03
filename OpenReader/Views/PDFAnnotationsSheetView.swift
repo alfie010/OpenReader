@@ -7,6 +7,7 @@ struct PDFAnnotationsSheetView: View {
     let onJump: (PDFAnnotationItem) -> Void
     let onEdit: (PDFAnnotationItem) -> Void
     let onDelete: (PDFAnnotationItem) -> Void
+    var onOpenLinkedNote: ((PDFAnnotationItem) -> Void)? = nil
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -178,6 +179,32 @@ struct PDFAnnotationsSheetView: View {
                     .foregroundStyle(theme.secondaryInkColor.opacity(0.85))
 
                 Spacer()
+
+                if let onOpenLinkedNote {
+                    Button {
+                        onOpenLinkedNote(item)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: item.hasLinkedNotebook ? "pencil.and.outline" : "square.and.pencil")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            if item.hasLinkedNotebook {
+                                Text("手写笔记")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(item.hasLinkedNotebook ? theme.accentColor : theme.secondaryInkColor)
+                        .padding(.horizontal, item.hasLinkedNotebook ? 7 : 6)
+                        .frame(height: 24)
+                        .background {
+                            if item.hasLinkedNotebook {
+                                Capsule().fill(theme.accentColor.opacity(0.12))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.hasLinkedNotebook ? "打开绑定手写笔记" : "绑定手写笔记")
+                }
 
                 Button {
                     onEdit(item)

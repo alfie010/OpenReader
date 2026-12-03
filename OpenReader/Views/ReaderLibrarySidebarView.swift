@@ -3,9 +3,11 @@ import SwiftUI
 /// Compact left-hand library sidebar shown inside `ReaderView`,
 /// mirroring the home library's concise view for one-tap book switching.
 struct ReaderLibrarySidebarView: View {
-    let currentBookID: UUID
+    let currentBookID: UUID?
+    var currentNotebookID: UUID? = nil
     let theme: ReaderTheme
     let onSelectBook: (ReaderBook) -> Void
+    var onSelectNotebook: ((UUID) -> Void)? = nil
     let onClose: () -> Void
 
     @Environment(LibraryStore.self) private var library
@@ -64,6 +66,22 @@ struct ReaderLibrarySidebarView: View {
         filteredBooks.filter { $0.format == .text }
     }
 
+    private var filteredNotebooks: [ReaderNotebook] {
+        let _ = library.notebookStore.revision
+        let categoryFiltered: [ReaderNotebook] = switch activeCategoryFilter {
+        case .all:
+            library.notebookStore.notebooks
+        case .uncategorized:
+            library.notebookStore.notebooks.filter { $0.categoryIDs.isEmpty }
+        case .category(let id):
+            library.notebookStore.notebooks.filter { $0.categoryIDs.contains(id) }
+        }
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return categoryFiltered }
+        let query = trimmed.lowercased()
+        return categoryFiltered.filter { $0.title.lowercased().contains(query) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerBar
@@ -83,7 +101,7 @@ struct ReaderLibrarySidebarView: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
 
-            if filteredBooks.isEmpty {
+            if filteredBooks.isEmpty && filteredNotebooks.isEmpty {
                 emptyState
             } else {
                 ScrollView {
@@ -104,6 +122,10 @@ struct ReaderLibrarySidebarView: View {
                                 icon: "book.closed",
                                 books: txtBooks
                             )
+                        }
+
+                        if !filteredNotebooks.isEmpty, onSelectNotebook != nil {
+                            notebookSection(notebooks: filteredNotebooks)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -126,7 +148,7 @@ struct ReaderLibrarySidebarView: View {
                 Text("书库")
                     .font(.system(size: 18, weight: .medium, design: .serif))
                     .foregroundStyle(theme.inkColor)
-                Text("共 \(library.books.count) 本 · 点击快速切换")
+                Text("共 \(library.books.count + library.notebookStore.notebooks.count) 项 · 点击快速切换")
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryInkColor)
             }
@@ -309,6 +331,103 @@ struct ReaderLibrarySidebarView: View {
 
                         if isCurrent {
                             Text("正在阅读")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(theme.accentColor)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isCurrent
+                    ? theme.accentColor.opacity(theme == .night ? 0.16 : 0.10)
+                    : theme.inkColor.opacity(theme == .night ? 0.05 : 0.03),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isCurrent ? theme.accentColor.opacity(0.38) : theme.inkColor.opacity(0.06),
+                        lineWidth: isCurrent ? 1.0 : 0.6
+                    )
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func notebookSection(notebooks: [ReaderNotebook]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                Text("手写笔记")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.secondaryInkColor)
+                Text("\(notebooks.count)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.secondaryInkColor.opacity(0.8))
+                Spacer()
+            }
+            .padding(.horizontal, 6)
+
+            LazyVStack(spacing: 6) {
+                ForEach(notebooks) { notebook in
+                    compactNotebookRow(notebook)
+                }
+            }
+        }
+    }
+
+    private func compactNotebookRow(_ notebook: ReaderNotebook) -> some View {
+        let isCurrent = notebook.id == currentNotebookID
+        return Button {
+            onSelectNotebook?(notebook.id)
+        } label: {
+            HStack(spacing: 10) {
+                NotePaperBackgroundView(
+                    template: notebook.paperTemplate,
+                    tone: notebook.paperTone,
+                    isThumbnail: true
+                )
+                .frame(width: 34, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(theme.inkColor.opacity(0.14), lineWidth: 0.7)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(notebook.title)
+                        .font(.system(size: 13, weight: isCurrent ? .semibold : .medium, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    HStack(spacing: 6) {
+                        Text(notebook.paperTemplate.title)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(isCurrent ? theme.accentColor : theme.secondaryInkColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                isCurrent ? theme.accentColor.opacity(0.14) : theme.inkColor.opacity(0.06),
+                                in: Capsule()
+                            )
+
+                        Text("\(notebook.pageCount) 页")
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.secondaryInkColor)
+
+                        Spacer(minLength: 2)
+
+                        if isCurrent {
+                            Text("正在编辑")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(theme.accentColor)
                         }

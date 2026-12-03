@@ -22,6 +22,7 @@ final class LibraryStore {
     let pdfDrawingStore: PDFDrawingStore
     let bibTeXStore: BibTeXStore
     let aiStore: AIStore
+    let notebookStore: NotebookStore
     let syncEngine: ICloudGitSyncEngine
 
     init(rootURL: URL? = nil) {
@@ -38,6 +39,7 @@ final class LibraryStore {
         pdfDrawingStore = PDFDrawingStore(directoryURL: base.appendingPathComponent("Drawings", isDirectory: true))
         bibTeXStore = BibTeXStore(directoryURL: base.appendingPathComponent("BibTeX", isDirectory: true))
         aiStore = AIStore(directoryURL: base.appendingPathComponent("AI", isDirectory: true))
+        notebookStore = NotebookStore(directoryURL: base.appendingPathComponent("Notes", isDirectory: true))
         syncEngine = ICloudGitSyncEngine(localRootURL: base)
 
         do {
@@ -47,6 +49,10 @@ final class LibraryStore {
             try loadIndex()
         } catch {
             storageError = error.localizedDescription
+        }
+
+        notebookStore.attachMutationHandler { [weak self] in
+            self?.syncEngine.scheduleAutoIncrementalSync()
         }
 
         syncEngine.attachReloadHandler { [weak self] in
@@ -68,6 +74,7 @@ final class LibraryStore {
         pdfDrawingStore.reloadAllFromDisk()
         bibTeXStore.reloadAllFromDisk()
         aiStore.reloadAllFromDisk()
+        notebookStore.reloadAllFromDisk()
     }
 
     func fileURL(for book: ReaderBook) -> URL {
@@ -252,6 +259,32 @@ final class LibraryStore {
         persist()
     }
 
+    func updateLinkedNotebook(bookID: UUID, notebookID: UUID?) {
+        guard let index = books.firstIndex(where: { $0.id == bookID }),
+              books[index].linkedNotebookID != notebookID
+        else { return }
+        books[index].linkedNotebookID = notebookID
+        persist()
+    }
+
+    func deleteNotebook(_ notebookID: UUID) {
+        var booksChanged = false
+        for idx in books.indices where books[idx].linkedNotebookID == notebookID {
+            books[idx].linkedNotebookID = nil
+            booksChanged = true
+        }
+        if booksChanged {
+            persist()
+        }
+        annotationStore.clearLinkedNotebook(notebookID)
+        pdfAnnotationStore.clearLinkedNotebook(notebookID)
+        notebookStore.deleteNotebook(notebookID)
+    }
+
+    func booksLinked(to notebookID: UUID) -> [ReaderBook] {
+        books.filter { $0.linkedNotebookID == notebookID }
+    }
+
     func clearError() {
         storageError = nil
     }
@@ -308,6 +341,7 @@ final class LibraryStore {
         if booksChanged {
             persist()
         }
+        notebookStore.removeCategoryFromAll(id)
     }
 
     func toggleCategory(_ categoryID: UUID, for bookID: UUID) {
@@ -341,15 +375,26 @@ final class LibraryStore {
         return categories.filter { idSet.contains($0.id) }
     }
 
+    func categories(for notebook: ReaderNotebook) -> [ReaderCategory] {
+        guard !notebook.categoryIDs.isEmpty else { return [] }
+        let idSet = Set(notebook.categoryIDs)
+        return categories.filter { idSet.contains($0.id) }
+    }
+
     func bookCount(in categoryID: UUID) -> Int {
         books.filter { $0.categoryIDs.contains(categoryID) }.count
+            + notebookStore.notebooks.filter { $0.categoryIDs.contains(categoryID) }.count
     }
 
     func uncategorizedBookCount() -> Int {
         let validIDs = Set(categories.map(\.id))
-        return books.filter { book in
+        let uncatBooks = books.filter { book in
             !book.categoryIDs.contains(where: { validIDs.contains($0) })
         }.count
+        let uncatNotes = notebookStore.notebooks.filter { note in
+            !note.categoryIDs.contains(where: { validIDs.contains($0) })
+        }.count
+        return uncatBooks + uncatNotes
     }
 
     private func loadCategories() throws {

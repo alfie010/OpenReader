@@ -34,6 +34,7 @@ nonisolated struct PDFAnnotationItem: Codable, Identifiable, Hashable, Sendable 
     var color: AnnotationColor
     var style: AnnotationStyle
     var note: String?
+    var linkedNotebookID: UUID?
     var createdAt: Date
     var updatedAt: Date
 
@@ -46,6 +47,7 @@ nonisolated struct PDFAnnotationItem: Codable, Identifiable, Hashable, Sendable 
         color: AnnotationColor = .amber,
         style: AnnotationStyle = .highlight,
         note: String? = nil,
+        linkedNotebookID: UUID? = nil,
         createdAt: Date = .now,
         updatedAt: Date = .now
     ) {
@@ -58,6 +60,7 @@ nonisolated struct PDFAnnotationItem: Codable, Identifiable, Hashable, Sendable 
         self.style = style
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.note = (trimmed?.isEmpty == false) ? trimmed : nil
+        self.linkedNotebookID = linkedNotebookID
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -65,6 +68,10 @@ nonisolated struct PDFAnnotationItem: Codable, Identifiable, Hashable, Sendable 
     var hasNote: Bool {
         guard let note else { return false }
         return !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var hasLinkedNotebook: Bool {
+        linkedNotebookID != nil
     }
 }
 

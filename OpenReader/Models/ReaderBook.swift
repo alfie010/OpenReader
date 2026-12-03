@@ -91,6 +91,7 @@ struct ReaderBook: Codable, Hashable, Identifiable, Sendable {
     var lastOpenedAt: Date?
     var location: ReadingLocation
     var categoryIDs: [UUID]
+    var linkedNotebookID: UUID?
 
     init(
         id: UUID,
@@ -101,7 +102,8 @@ struct ReaderBook: Codable, Hashable, Identifiable, Sendable {
         importedAt: Date,
         lastOpenedAt: Date?,
         location: ReadingLocation,
-        categoryIDs: [UUID] = []
+        categoryIDs: [UUID] = [],
+        linkedNotebookID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -112,10 +114,11 @@ struct ReaderBook: Codable, Hashable, Identifiable, Sendable {
         self.lastOpenedAt = lastOpenedAt
         self.location = location
         self.categoryIDs = categoryIDs
+        self.linkedNotebookID = linkedNotebookID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, fileName, format, fileSize, importedAt, lastOpenedAt, location, categoryIDs
+        case id, title, fileName, format, fileSize, importedAt, lastOpenedAt, location, categoryIDs, linkedNotebookID
     }
 
     init(from decoder: Decoder) throws {
@@ -129,6 +132,7 @@ struct ReaderBook: Codable, Hashable, Identifiable, Sendable {
         lastOpenedAt = try container.decodeIfPresent(Date.self, forKey: .lastOpenedAt)
         location = try container.decodeIfPresent(ReadingLocation.self, forKey: .location) ?? .start
         categoryIDs = try container.decodeIfPresent([UUID].self, forKey: .categoryIDs) ?? []
+        linkedNotebookID = try container.decodeIfPresent(UUID.self, forKey: .linkedNotebookID)
     }
 
     var progress: Double {

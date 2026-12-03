@@ -8,6 +8,7 @@ struct AnnotationsSheetView: View {
     let onJump: (TextAnnotation) -> Void
     let onEdit: (TextAnnotation) -> Void
     let onDelete: (TextAnnotation) -> Void
+    var onOpenLinkedNote: ((TextAnnotation) -> Void)? = nil
     var onClose: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -181,6 +182,32 @@ struct AnnotationsSheetView: View {
                     .foregroundStyle(theme.secondaryInkColor.opacity(0.85))
 
                 Spacer()
+
+                if let onOpenLinkedNote {
+                    Button {
+                        onOpenLinkedNote(annotation)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: annotation.hasLinkedNotebook ? "pencil.and.outline" : "square.and.pencil")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            if annotation.hasLinkedNotebook {
+                                Text("手写笔记")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(annotation.hasLinkedNotebook ? theme.accentColor : theme.secondaryInkColor)
+                        .padding(.horizontal, annotation.hasLinkedNotebook ? 7 : 6)
+                        .frame(height: 24)
+                        .background {
+                            if annotation.hasLinkedNotebook {
+                                Capsule().fill(theme.accentColor.opacity(0.12))
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(annotation.hasLinkedNotebook ? "打开绑定手写笔记" : "绑定手写笔记")
+                }
 
                 Button {
                     onEdit(annotation)

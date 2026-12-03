@@ -1,0 +1,602 @@
+import SwiftUI
+
+enum FloatingNoteDockEdge: Equatable {
+    case leading
+    case trailing
+}
+
+enum FloatingNoteContextBadge: Equatable {
+    case wholeBook
+    case annotation(quote: String)
+
+    var label: String {
+        switch self {
+        case .wholeBook: "整书笔记"
+        case .annotation: "标注笔记"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .wholeBook: "book.pages"
+        case .annotation: "highlighter"
+        }
+    }
+}
+
+/// Draggable, resizable, edge-docking floating handwritable notebook card displayed over PDF / TXT pages.
+struct FloatingNotebookOverlay: View {
+    let notebookID: UUID
+    let contextBadge: FloatingNoteContextBadge
+    let containerSize: CGSize
+    let safeAreaInsets: EdgeInsets
+    let theme: ReaderTheme
+    let onOpenStandalone: () -> Void
+    let onChangeBinding: () -> Void
+    let onClose: () -> Void
+
+    @Environment(LibraryStore.self) private var library
+    @State private var pageIndex = 0
+    @State private var toolController = HandwritingToolController()
+
+    @State private var cardSize: CGSize = CGSize(width: 360, height: 460)
+    @State private var cardCenter: CGPoint = .zero
+    @State private var hasInitializedGeometry = false
+
+    @State private var dragStartCenter: CGPoint?
+    @State private var resizeStartSize: CGSize?
+    @State private var edgeSnapPreview: FloatingNoteDockEdge?
+    @State private var dockedEdge: FloatingNoteDockEdge?
+    @State private var dockedYFraction: CGFloat = 0.45
+
+    @State private var isShowingPaperPicker = false
+    @State private var isRenaming = false
+    @State private var renameDraft = ""
+
+    private var notebook: ReaderNotebook? {
+        let _ = library.notebookStore.revision
+        return library.notebookStore.notebook(id: notebookID)
+    }
+
+    private var minCardSize: CGSize { CGSize(width: 328, height: 320) }
+
+    private var maxCardSize: CGSize {
+        let maxW = max(minCardSize.width, min(540, containerSize.width - 36))
+        let maxH = max(minCardSize.height, min(680, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 90))
+        return CGSize(width: maxW, height: maxH)
+    }
+
+    var body: some View {
+        ZStack {
+            if let notebook {
+                if let edge = dockedEdge {
+                    dockedEdgeTab(edge: edge, notebook: notebook)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                } else {
+                    if let snap = edgeSnapPreview {
+                        edgeSnapIndicator(edge: snap)
+                    }
+
+                    floatingCard(for: notebook)
+                        .frame(width: clampedSize.width, height: clampedSize.height)
+                        .position(clampedCenter(for: cardCenter, size: clampedSize))
+                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                }
+            }
+        }
+        .frame(width: containerSize.width, height: containerSize.height)
+        .onAppear {
+            toolController.allowFingerDrawing = true
+            initializeGeometryIfNeeded()
+        }
+        .onChange(of: notebookID) { _, _ in
+            pageIndex = 0
+            if dockedEdge != nil {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    dockedEdge = nil
+                }
+            }
+        }
+        .onChange(of: containerSize) { _, _ in
+            if hasInitializedGeometry {
+                cardCenter = clampedCenter(for: cardCenter, size: clampedSize)
+            } else {
+                initializeGeometryIfNeeded()
+            }
+        }
+        .alert("重命名笔记", isPresented: $isRenaming) {
+            TextField("笔记名称", text: $renameDraft)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                library.notebookStore.renameNotebook(notebookID, title: renameDraft)
+            }
+        }
+    }
+
+    // MARK: - Floating Card
+
+    private func floatingCard(for notebook: ReaderNotebook) -> some View {
+        VStack(spacing: 0) {
+            cardHeader(for: notebook)
+
+            if case .annotation(let quote) = contextBadge, !quote.isEmpty {
+                annotationQuoteStrip(quote)
+            }
+
+            compactToolStrip(for: notebook)
+
+            Rectangle()
+                .fill(theme.inkColor.opacity(0.08))
+                .frame(height: 0.6)
+
+            // Handwritable paper canvas
+            NotebookPageCanvasView(
+                notebookID: notebook.id,
+                pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
+                paperTemplate: notebook.paperTemplate,
+                paperTone: notebook.paperTone,
+                store: library.notebookStore,
+                toolController: toolController,
+                interactive: true
+            )
+            .overlay(alignment: .bottomTrailing) {
+                resizeGrabber
+            }
+        }
+        .background(notebook.paperTone.backgroundColor)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    edgeSnapPreview != nil ? theme.accentColor.opacity(0.75) : theme.inkColor.opacity(0.14),
+                    lineWidth: edgeSnapPreview != nil ? 1.8 : 0.9
+                )
+        }
+        .shadow(color: Color.black.opacity(theme == .night ? 0.45 : 0.18), radius: 22, y: 10)
+    }
+
+    private func cardHeader(for notebook: ReaderNotebook) -> some View {
+        HStack(spacing: 6) {
+            // Drag indicator & title
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(theme.secondaryInkColor.opacity(0.65))
+
+                Text(contextBadge.label)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(theme.accentColor.opacity(0.13)))
+
+                Text(notebook.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                    .lineLimit(1)
+                    .onTapGesture(count: 2) {
+                        renameDraft = notebook.title
+                        isRenaming = true
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(headerDragGesture)
+
+            // Quick actions
+            HStack(spacing: 2) {
+                Button {
+                    isShowingPaperPicker.toggle()
+                } label: {
+                    Image(systemName: notebook.paperTemplate.systemImage)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.8))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("纸张材质")
+                .popover(isPresented: $isShowingPaperPicker, arrowEdge: .top) {
+                    NotePaperPickerView(
+                        template: Binding(
+                            get: { notebook.paperTemplate },
+                            set: { library.notebookStore.updatePaper(notebook.id, template: $0) }
+                        ),
+                        tone: Binding(
+                            get: { notebook.paperTone },
+                            set: { library.notebookStore.updatePaper(notebook.id, tone: $0) }
+                        ),
+                        theme: theme
+                    )
+                }
+
+                Button(action: onChangeBinding) {
+                    Image(systemName: "link")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.8))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("更换或解除绑定笔记")
+
+                Button(action: onOpenStandalone) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.8))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("单独全屏打开笔记")
+
+                Button {
+                    let targetEdge: FloatingNoteDockEdge = cardCenter.x < containerSize.width * 0.5 ? .leading : .trailing
+                    dockToEdge(targetEdge)
+                } label: {
+                    Image(systemName: cardCenter.x < containerSize.width * 0.5 ? "arrow.left.to.line" : "arrow.right.to.line")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(0.75))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("收起到屏幕边缘")
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 24, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("关闭悬浮笔记")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(theme.pageColor.opacity(0.94))
+    }
+
+    private func annotationQuoteStrip(_ quote: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(theme.accentColor)
+                .frame(width: 2.5, height: 14)
+
+            Text(quote)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.secondaryInkColor)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(theme.inkColor.opacity(0.035))
+    }
+
+    private func compactToolStrip(for notebook: ReaderNotebook) -> some View {
+        HStack(spacing: 5) {
+            // Pen / Marker / Eraser
+            HStack(spacing: 2) {
+                ForEach(HandwritingToolKind.allCases) { kind in
+                    let active = toolController.tool == kind
+                    Button {
+                        toolController.tool = kind
+                    } label: {
+                        Image(systemName: kind.systemImage)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.78))
+                            .frame(width: 24, height: 22)
+                            .background {
+                                if active {
+                                    Capsule().fill(theme.accentColor)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if toolController.tool != .eraser {
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.12))
+                    .frame(width: 0.7, height: 14)
+
+                HStack(spacing: 4) {
+                    ForEach(HandwritingInkColor.allCases) { color in
+                        Button {
+                            toolController.inkColor = color
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(hex: color.hex))
+                                    .frame(width: 13, height: 13)
+                                if toolController.inkColor == color {
+                                    Circle()
+                                        .strokeBorder(theme.inkColor, lineWidth: 1.4)
+                                        .frame(width: 17, height: 17)
+                                }
+                            }
+                            .frame(width: 18, height: 18)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            // Undo & Clear
+            Button {
+                toolController.triggerUndo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.inkColor.opacity(toolController.canUndo ? 0.85 : 0.28))
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .disabled(!toolController.canUndo)
+
+            // Page switcher
+            HStack(spacing: 2) {
+                Button {
+                    if pageIndex > 0 { pageIndex -= 1 }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(pageIndex <= 0)
+
+                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Button {
+                    if pageIndex + 1 < notebook.pageCount {
+                        pageIndex += 1
+                    } else if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                        pageIndex = newIdx
+                    }
+                } label: {
+                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(theme.pageColor.opacity(0.86))
+    }
+
+    // MARK: - Docked Edge Tab (Drag to Edge to Hide)
+
+    private func dockedEdgeTab(edge: FloatingNoteDockEdge, notebook: ReaderNotebook) -> some View {
+        let minY = safeAreaInsets.top + 88
+        let maxY = max(minY + 40, containerSize.height - safeAreaInsets.bottom - 96)
+        let yPos = minY + (maxY - minY) * min(max(dockedYFraction, 0), 1)
+        let xPos: CGFloat = edge == .leading ? 20 : containerSize.width - 20
+
+        return Button {
+            expandFromEdge()
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "pencil.and.outline")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+
+                Text("笔记")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+
+                Image(systemName: edge == .leading ? "chevron.right" : "chevron.left")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+            .frame(width: 38, height: 84)
+            .background {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: edge == .leading ? 4 : 16,
+                    bottomLeadingRadius: edge == .leading ? 4 : 16,
+                    bottomTrailingRadius: edge == .leading ? 16 : 4,
+                    topTrailingRadius: edge == .leading ? 16 : 4,
+                    style: .continuous
+                )
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: edge == .leading ? 4 : 16,
+                        bottomLeadingRadius: edge == .leading ? 4 : 16,
+                        bottomTrailingRadius: edge == .leading ? 16 : 4,
+                        topTrailingRadius: edge == .leading ? 16 : 4,
+                        style: .continuous
+                    )
+                    .fill(theme.pageColor.opacity(0.55))
+                }
+                .overlay {
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: edge == .leading ? 4 : 16,
+                        bottomLeadingRadius: edge == .leading ? 4 : 16,
+                        bottomTrailingRadius: edge == .leading ? 16 : 4,
+                        topTrailingRadius: edge == .leading ? 16 : 4,
+                        style: .continuous
+                    )
+                    .strokeBorder(theme.accentColor.opacity(0.35), lineWidth: 1)
+                }
+            }
+            .shadow(color: Color.black.opacity(theme == .night ? 0.35 : 0.14), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+        .position(x: xPos, y: yPos)
+        .accessibilityLabel("展开悬浮笔记 \(notebook.title)")
+        .gesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .named("floatingNoteSpace"))
+                .onChanged { value in
+                    let pulledInward = edge == .leading ? value.translation.width > 28 : value.translation.width < -28
+                    if pulledInward {
+                        expandFromEdge()
+                    } else {
+                        let newFraction = (value.location.y - minY) / max(1, maxY - minY)
+                        dockedYFraction = min(max(newFraction, 0), 1)
+                    }
+                }
+        )
+    }
+
+    private func edgeSnapIndicator(edge: FloatingNoteDockEdge) -> some View {
+        let xPos: CGFloat = edge == .leading ? 10 : containerSize.width - 10
+        return Capsule()
+            .fill(theme.accentColor.opacity(0.55))
+            .frame(width: 6, height: 110)
+            .position(x: xPos, y: cardCenter.y)
+            .allowsHitTesting(false)
+    }
+
+    // MARK: - Gestures & Geometry
+
+    private var headerDragGesture: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named("floatingNoteSpace"))
+            .onChanged { value in
+                if dragStartCenter == nil {
+                    dragStartCenter = cardCenter
+                }
+                guard let start = dragStartCenter else { return }
+                let rawCenter = CGPoint(
+                    x: start.x + value.translation.width,
+                    y: start.y + value.translation.height
+                )
+                let size = clampedSize
+                let leftEdge = rawCenter.x - size.width * 0.5
+                let rightEdge = rawCenter.x + size.width * 0.5
+                let snapThreshold: CGFloat = 26
+
+                if leftEdge < -snapThreshold || value.location.x < 44 {
+                    edgeSnapPreview = .leading
+                } else if rightEdge > containerSize.width + snapThreshold || value.location.x > containerSize.width - 44 {
+                    edgeSnapPreview = .trailing
+                } else {
+                    edgeSnapPreview = nil
+                }
+
+                // Allow slight horizontal overshoot while dragging toward screen edge for tactile feedback
+                let minY = safeAreaInsets.top + size.height * 0.5 + 16
+                let maxY = max(minY, containerSize.height - safeAreaInsets.bottom - size.height * 0.5 - 16)
+                cardCenter = CGPoint(
+                    x: min(max(rawCenter.x, size.width * 0.18), containerSize.width - size.width * 0.18),
+                    y: min(max(rawCenter.y, minY), maxY)
+                )
+            }
+            .onEnded { _ in
+                dragStartCenter = nil
+                if let snap = edgeSnapPreview {
+                    edgeSnapPreview = nil
+                    dockToEdge(snap)
+                } else {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        cardCenter = clampedCenter(for: cardCenter, size: clampedSize)
+                    }
+                }
+            }
+    }
+
+    private var resizeGrabber: some View {
+        ZStack {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(theme.secondaryInkColor.opacity(0.65))
+                .rotationEffect(.degrees(90))
+        }
+        .frame(width: 28, height: 28)
+        .background(
+            Circle()
+                .fill(theme.pageColor.opacity(0.82))
+                .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+        )
+        .padding(6)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .named("floatingNoteSpace"))
+                .onChanged { value in
+                    if resizeStartSize == nil {
+                        resizeStartSize = cardSize
+                    }
+                    guard let start = resizeStartSize else { return }
+                    let oldSize = clampedSize
+                    let newW = min(max(start.width + value.translation.width, minCardSize.width), maxCardSize.width)
+                    let newH = min(max(start.height + value.translation.height, minCardSize.height), maxCardSize.height)
+                    let newSize = CGSize(width: newW, height: newH)
+                    // Keep top-left anchored while resizing
+                    let topLeft = CGPoint(
+                        x: cardCenter.x - oldSize.width * 0.5,
+                        y: cardCenter.y - oldSize.height * 0.5
+                    )
+                    cardSize = newSize
+                    cardCenter = clampedCenter(
+                        for: CGPoint(x: topLeft.x + newSize.width * 0.5, y: topLeft.y + newSize.height * 0.5),
+                        size: newSize
+                    )
+                }
+                .onEnded { _ in
+                    resizeStartSize = nil
+                }
+        )
+    }
+
+    private var clampedSize: CGSize {
+        CGSize(
+            width: min(max(cardSize.width, minCardSize.width), maxCardSize.width),
+            height: min(max(cardSize.height, minCardSize.height), maxCardSize.height)
+        )
+    }
+
+    private func clampedCenter(for point: CGPoint, size: CGSize) -> CGPoint {
+        let minX = size.width * 0.5 + 12
+        let maxX = max(minX, containerSize.width - size.width * 0.5 - 12)
+        let minY = safeAreaInsets.top + size.height * 0.5 + 56
+        let maxY = max(minY, containerSize.height - safeAreaInsets.bottom - size.height * 0.5 - 24)
+        return CGPoint(
+            x: min(max(point.x, minX), maxX),
+            y: min(max(point.y, minY), maxY)
+        )
+    }
+
+    private func initializeGeometryIfNeeded() {
+        guard !hasInitializedGeometry, containerSize.width > 100, containerSize.height > 100 else { return }
+        hasInitializedGeometry = true
+        let defaultW = min(max(containerSize.width * 0.42, 344), 410)
+        let defaultH = min(max(containerSize.height * 0.48, 380), 500)
+        cardSize = CGSize(width: defaultW, height: defaultH)
+        let initialCenter = CGPoint(
+            x: containerSize.width - defaultW * 0.5 - 24,
+            y: containerSize.height * 0.52
+        )
+        cardCenter = clampedCenter(for: initialCenter, size: clampedSize)
+    }
+
+    private func dockToEdge(_ edge: FloatingNoteDockEdge) {
+        let minY = safeAreaInsets.top + 88
+        let maxY = max(minY + 40, containerSize.height - safeAreaInsets.bottom - 96)
+        dockedYFraction = min(max((cardCenter.y - minY) / max(1, maxY - minY), 0), 1)
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+            dockedEdge = edge
+        }
+    }
+
+    private func expandFromEdge() {
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+            dockedEdge = nil
+            cardCenter = clampedCenter(for: cardCenter, size: clampedSize)
+        }
+    }
+}

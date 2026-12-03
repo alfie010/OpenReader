@@ -42,13 +42,16 @@ struct LibraryView: View {
     @AppStorage("library.selectedCategory") private var selectedCategoryKey: String = "all"
     @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
 
-    @State private var path: [ReaderBook] = []
+    @State private var path: [LibraryDestination] = []
     @State private var isImporterPresented = false
+    @State private var isCreateNotebookPresented = false
     @State private var isImporting = false
     @State private var isSettingsPresented = false
     @State private var isICloudSyncPresented = false
+    @State private var isAboutInfoPresented = false
     @State private var activeAlert: LibraryAlert?
     @State private var renameBookTarget: ReaderBook?
+    @State private var renameNotebookTarget: ReaderNotebook?
     @State private var renameDraftTitle: String = ""
     @State private var bibSheetBook: ReaderBook?
     @State private var categorySheetBook: ReaderBook?
@@ -121,12 +124,33 @@ struct LibraryView: View {
                     .frame(width: screen.size.width)
                 }
                 .readerHiddenNavigationBar()
-                .navigationDestination(for: ReaderBook.self) { book in
-                    ReaderView(book: book) { nextBook in
-                        guard nextBook.id != book.id else { return }
-                        path = [nextBook]
+                .navigationDestination(for: LibraryDestination.self) { destination in
+                    switch destination {
+                    case .book(let book):
+                        ReaderView(
+                            book: book,
+                            onSelectBook: { nextBook in
+                                guard nextBook.id != book.id else { return }
+                                path = [.book(nextBook)]
+                            },
+                            onSelectNotebook: { notebookID in
+                                path = [.notebook(notebookID)]
+                            }
+                        )
+                        .id(book.id)
+                    case .notebook(let notebookID):
+                        NotebookEditorView(
+                            notebookID: notebookID,
+                            onSelectBook: { nextBook in
+                                path = [.book(nextBook)]
+                            },
+                            onSelectNotebook: { nextID in
+                                guard nextID != notebookID else { return }
+                                path = [.notebook(nextID)]
+                            }
+                        )
+                        .id(notebookID)
                     }
-                    .id(book.id)
                 }
                 .fileImporter(
                     isPresented: $isImporterPresented,
@@ -140,10 +164,11 @@ struct LibraryView: View {
                 .alert(
                     "重命名",
                     isPresented: Binding(
-                        get: { renameBookTarget != nil },
+                        get: { renameBookTarget != nil || renameNotebookTarget != nil },
                         set: { presented in
                             if !presented {
                                 renameBookTarget = nil
+                                renameNotebookTarget = nil
                             }
                         }
                     )
@@ -151,6 +176,7 @@ struct LibraryView: View {
                     TextField("输入新名称", text: $renameDraftTitle)
                     Button("取消", role: .cancel) {
                         renameBookTarget = nil
+                        renameNotebookTarget = nil
                     }
                     Button("保存") {
                         commitRename()
@@ -158,6 +184,8 @@ struct LibraryView: View {
                 } message: {
                     if let target = renameBookTarget {
                         Text("修改「\(target.title)」在书库中的显示名称。")
+                    } else if let noteTarget = renameNotebookTarget {
+                        Text("修改笔记「\(noteTarget.title)」的名称。")
                     }
                 }
                 .overlay {
@@ -218,6 +246,27 @@ struct LibraryView: View {
                         .frame(minWidth: 500, minHeight: 560)
                         #endif
                 }
+                .sheet(isPresented: $isAboutInfoPresented) {
+                    AboutOpenReaderSheetView(theme: activeTheme)
+                        #if os(macOS)
+                        .frame(minWidth: 500, minHeight: 560)
+                        #endif
+                }
+                .sheet(isPresented: $isCreateNotebookPresented) {
+                    CreateNotebookSheet(theme: activeTheme) { title, template, tone in
+                        var catIDs: [UUID] = []
+                        if case .category(let activeCatID) = activeCategoryFilter {
+                            catIDs = [activeCatID]
+                        }
+                        let created = library.notebookStore.createNotebook(
+                            title: title,
+                            paperTemplate: template,
+                            paperTone: tone,
+                            categoryIDs: catIDs
+                        )
+                        path.append(.notebook(created.id))
+                    }
+                }
                 .task(id: library.books.map(\.id)) {
                     for item in library.books where item.format == .pdf {
                         _ = await library.bibTeXStore.loadIfNeeded(for: item.id)
@@ -247,7 +296,7 @@ struct LibraryView: View {
             masthead
                 .padding(.bottom, 42)
 
-            if library.books.isEmpty {
+            if library.books.isEmpty && library.notebookStore.notebooks.isEmpty {
                 emptyState
             } else {
                 libraryContent
@@ -283,6 +332,20 @@ struct LibraryView: View {
 
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
+                        Button {
+                            isAboutInfoPresented = true
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(palette.ink.opacity(0.86))
+                                .frame(width: 38, height: 38)
+                                .liquidGlassCircle(interactive: true)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("关于 OpenReader")
+                        .accessibilityHint("查看应用介绍、开发者、版本与开源引用")
+
                         Button {
                             isICloudSyncPresented = true
                         } label: {
@@ -324,6 +387,24 @@ struct LibraryView: View {
                         .accessibilityHint("调整背景主题、排版档位与 AI 模型")
 
                         Button {
+                            isCreateNotebookPresented = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "square.and.pencil")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("新建笔记")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(height: 38)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(palette.ink)
+                            .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("新建手写笔记")
+
+                        Button {
                             isImporterPresented = true
                         } label: {
                             HStack(spacing: 7) {
@@ -333,6 +414,7 @@ struct LibraryView: View {
                             }
                             .padding(.horizontal, 16)
                             .frame(height: 38)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(.white)
                             .liquidGlassCapsule(tint: palette.accent, interactive: true)
                         }
@@ -357,10 +439,18 @@ struct LibraryView: View {
     }
 
     private var heroSubtitle: String {
-        if library.books.isEmpty {
-            return "把想读的，留在这里。"
+        let bookCount = library.books.count
+        let noteCount = library.notebookStore.notebooks.count
+        if bookCount == 0 && noteCount == 0 {
+            return "把想读的、想写的，留在这里。"
         }
-        return "共 \(library.books.count) 本 · 在字里行间，慢慢读。"
+        if noteCount == 0 {
+            return "共 \(bookCount) 本 · 在字里行间，慢慢读。"
+        }
+        if bookCount == 0 {
+            return "共 \(noteCount) 篇笔记 · 落笔成章，随时查阅。"
+        }
+        return "共 \(bookCount) 本书、\(noteCount) 篇笔记 · 在字里行间，慢慢读。"
     }
 
     private var trimmedSearchQuery: String {
@@ -425,6 +515,34 @@ struct LibraryView: View {
         filteredBooks.filter { $0.format == .text }
     }
 
+    private var categoryFilteredNotebooks: [ReaderNotebook] {
+        let _ = library.notebookStore.revision
+        switch activeCategoryFilter {
+        case .all:
+            return library.notebookStore.notebooks
+        case .uncategorized:
+            let validIDs = Set(library.categories.map(\.id))
+            return library.notebookStore.notebooks.filter { note in
+                !note.categoryIDs.contains(where: { validIDs.contains($0) })
+            }
+        case .category(let id):
+            return library.notebookStore.notebooks.filter { $0.categoryIDs.contains(id) }
+        }
+    }
+
+    private var filteredNotebooks: [ReaderNotebook] {
+        let base = categoryFilteredNotebooks
+        let query = trimmedSearchQuery
+        guard !query.isEmpty else { return base }
+        let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return base }
+        return base.filter { note in
+            let cats = library.categories(for: note).map(\.name).joined(separator: " ")
+            let haystack = "\(note.title) \(note.paperTemplate.title) \(note.paperTone.title) 笔记 \(cats)".lowercased()
+            return tokens.allSatisfy { haystack.contains($0) }
+        }
+    }
+
     private var libraryContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 10) {
@@ -462,7 +580,7 @@ struct LibraryView: View {
 
             categoryFilterStrip
 
-            if filteredBooks.isEmpty {
+            if filteredBooks.isEmpty && filteredNotebooks.isEmpty {
                 if !trimmedSearchQuery.isEmpty {
                     emptySearchState
                 } else {
@@ -472,6 +590,9 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
                     ForEach(filteredBooks) { book in
                         bookButton(book)
+                    }
+                    ForEach(filteredNotebooks) { notebook in
+                        notebookCardButton(notebook)
                     }
                 }
             } else {
@@ -498,7 +619,7 @@ struct LibraryView: View {
                 .autocorrectionDisabled()
 
             if !trimmedSearchQuery.isEmpty {
-                Text("\(filteredBooks.count) 本")
+                Text("\(filteredBooks.count + filteredNotebooks.count) 项")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(palette.secondaryInk)
@@ -585,7 +706,7 @@ struct LibraryView: View {
                 HStack(spacing: 8) {
                 categoryFilterPill(
                     title: "全部",
-                    count: library.books.count,
+                    count: library.books.count + library.notebookStore.notebooks.count,
                     dotHex: nil,
                     isSelected: activeCategoryFilter == .all
                 ) {
@@ -794,6 +915,22 @@ struct LibraryView: View {
                     }
                 }
             }
+
+            if !filteredNotebooks.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeader(
+                        title: "手写笔记",
+                        countText: "\(filteredNotebooks.count) 篇",
+                        systemImage: "note.text"
+                    )
+
+                    LazyVStack(spacing: 10) {
+                        ForEach(filteredNotebooks) { notebook in
+                            detailedNotebookRow(notebook)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -824,7 +961,7 @@ struct LibraryView: View {
 
         return HStack(alignment: .top, spacing: 14) {
             Button {
-                path.append(book)
+                path.append(.book(book))
             } label: {
                 HStack(alignment: .top, spacing: 14) {
                     MiniBookThumbnail(book: book, coverURL: library.coverURL(for: book))
@@ -1006,7 +1143,7 @@ struct LibraryView: View {
         let bookCats = library.categories(for: book)
         return HStack(alignment: .top, spacing: 14) {
             Button {
-                path.append(book)
+                path.append(.book(book))
             } label: {
                 HStack(alignment: .top, spacing: 14) {
                     MiniBookThumbnail(book: book, coverURL: library.coverURL(for: book))
@@ -1107,7 +1244,7 @@ struct LibraryView: View {
     @ViewBuilder
     private func bookContextMenu(_ book: ReaderBook) -> some View {
         Button {
-            path.append(book)
+            path.append(.book(book))
         } label: {
             Label(book.wasOpened ? "继续阅读" : "开始阅读", systemImage: "book")
         }
@@ -1166,7 +1303,7 @@ struct LibraryView: View {
         let bookCats = library.categories(for: book)
 
         return Button {
-            path.append(book)
+            path.append(.book(book))
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 BookCoverView(book: book, coverURL: library.coverURL(for: book))
@@ -1249,6 +1386,276 @@ struct LibraryView: View {
         .accessibilityHint("打开阅读")
     }
 
+    private func detailedNotebookRow(_ notebook: ReaderNotebook) -> some View {
+        let noteCats = library.categories(for: notebook)
+        let linkedBooks = library.booksLinked(to: notebook.id)
+        return HStack(alignment: .top, spacing: 14) {
+            Button {
+                path.append(.notebook(notebook.id))
+            } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    NotePaperBackgroundView(
+                        template: notebook.paperTemplate,
+                        tone: notebook.paperTone,
+                        isThumbnail: true
+                    )
+                    .frame(width: 48, height: 66)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(palette.hairline, lineWidth: 0.8)
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil.and.outline")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(notebook.paperTone.inkColor.opacity(0.65))
+                            .padding(4)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(notebook.title)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        HStack(spacing: 6) {
+                            Text(notebook.paperTemplate.title)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(palette.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(palette.accent.opacity(0.11), in: Capsule())
+
+                            Text(notebook.paperTone.title)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(palette.secondaryInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(palette.chip, in: Capsule())
+
+                            if !linkedBooks.isEmpty {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "link")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text("已关联 \(linkedBooks.count) 本")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                }
+                                .foregroundStyle(palette.secondaryInk)
+                            }
+                        }
+
+                        if !noteCats.isEmpty {
+                            bookCategoryChipsRow(noteCats)
+                        }
+
+                        HStack(spacing: 10) {
+                            Text("\(notebook.pageCount) 页")
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.accent)
+
+                            Text(notebook.updatedAt, style: .date)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryInk.opacity(0.75))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .trailing, spacing: 5) {
+                Button {
+                    renameDraftTitle = notebook.title
+                    renameNotebookTarget = notebook
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("重命名")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+
+                Button(role: .destructive) {
+                    activeAlert = .deleteNotebook(notebook)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("删除")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(Color.red.opacity(0.82))
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(Color.red.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+        .contextMenu {
+            notebookContextMenu(notebook)
+        }
+    }
+
+    private func notebookCardButton(_ notebook: ReaderNotebook) -> some View {
+        let noteCats = library.categories(for: notebook)
+        return Button {
+            path.append(.notebook(notebook.id))
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                ZStack(alignment: .topLeading) {
+                    NotePaperBackgroundView(
+                        template: notebook.paperTemplate,
+                        tone: notebook.paperTone,
+                        isThumbnail: true
+                    )
+
+                    Rectangle()
+                        .fill(notebook.paperTone.marginAccentColor.opacity(0.55))
+                        .frame(width: 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("NOTE")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(notebook.paperTone.inkColor.opacity(0.70))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    notebook.paperTone.inkColor.opacity(0.08),
+                                    in: Capsule()
+                                )
+                            Spacer()
+                            Image(systemName: notebook.paperTemplate.systemImage)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(notebook.paperTone.inkColor.opacity(0.55))
+                        }
+
+                        Spacer()
+
+                        Text(notebook.title)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(notebook.paperTone.inkColor)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+
+                        Text("\(notebook.paperTemplate.title) · \(notebook.paperTone.title)")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(notebook.paperTone.inkColor.opacity(0.62))
+                    }
+                    .padding(12)
+                }
+                .aspectRatio(0.72, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 0.8)
+                }
+                .shadow(color: Color.black.opacity(activeTheme == .night ? 0.30 : 0.08), radius: 8, y: 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(notebook.title)
+                        .font(.system(size: 14, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+
+                    if !noteCats.isEmpty {
+                        bookCategoryChipsRow(noteCats)
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("\(notebook.pageCount) 页")
+                            .foregroundStyle(palette.accent)
+                        Spacer(minLength: 4)
+                        Text("笔记")
+                            .foregroundStyle(palette.secondaryInk.opacity(0.72))
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                }
+                .padding(.horizontal, 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .contextMenu {
+            notebookContextMenu(notebook)
+        }
+    }
+
+    @ViewBuilder
+    private func notebookContextMenu(_ notebook: ReaderNotebook) -> some View {
+        Button {
+            path.append(.notebook(notebook.id))
+        } label: {
+            Label("打开笔记", systemImage: "pencil.and.outline")
+        }
+
+        Button {
+            renameDraftTitle = notebook.title
+            renameNotebookTarget = notebook
+        } label: {
+            Label("重命名", systemImage: "pencil")
+        }
+
+        Menu {
+            ForEach(NotePaperTemplate.allCases) { tpl in
+                Button {
+                    library.notebookStore.updatePaper(notebook.id, template: tpl)
+                } label: {
+                    if notebook.paperTemplate == tpl {
+                        Label(tpl.title, systemImage: "checkmark")
+                    } else {
+                        Text(tpl.title)
+                    }
+                }
+            }
+        } label: {
+            Label("切换纸张材质", systemImage: "square.grid.2x2")
+        }
+
+        if !library.categories.isEmpty {
+            Menu {
+                ForEach(library.categories) { cat in
+                    Button {
+                        library.notebookStore.toggleCategory(cat.id, for: notebook.id)
+                    } label: {
+                        if notebook.categoryIDs.contains(cat.id) {
+                            Label(cat.name, systemImage: "checkmark")
+                        } else {
+                            Text(cat.name)
+                        }
+                    }
+                }
+            } label: {
+                Label("分类", systemImage: "folder")
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            activeAlert = .deleteNotebook(notebook)
+        } label: {
+            Label("删除笔记", systemImage: "trash")
+        }
+    }
+
     private func beginRename(for book: ReaderBook) {
         let currentTitle: String = {
             if book.format == .pdf,
@@ -1263,16 +1670,22 @@ struct LibraryView: View {
     }
 
     private func commitRename() {
-        guard let target = renameBookTarget else { return }
         let trimmed = renameDraftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        renameBookTarget = nil
-        guard !trimmed.isEmpty else { return }
-        library.renameBook(target.id, title: trimmed)
-        if target.format == .pdf, var bib = library.bibTeXStore.entry(for: target.id) {
-            bib.title = trimmed
-            library.bibTeXStore.save(bib, for: target.id)
+        if let target = renameBookTarget {
+            renameBookTarget = nil
+            guard !trimmed.isEmpty else { return }
+            library.renameBook(target.id, title: trimmed)
+            if target.format == .pdf, var bib = library.bibTeXStore.entry(for: target.id) {
+                bib.title = trimmed
+                library.bibTeXStore.save(bib, for: target.id)
+            }
+            showToast("已重命名")
+        } else if let noteTarget = renameNotebookTarget {
+            renameNotebookTarget = nil
+            guard !trimmed.isEmpty else { return }
+            library.notebookStore.renameNotebook(noteTarget.id, title: trimmed)
+            showToast("已重命名")
         }
-        showToast("已重命名")
     }
 
     private func progressLabel(for book: ReaderBook) -> String {
@@ -1297,25 +1710,45 @@ struct LibraryView: View {
                     .multilineTextAlignment(.center)
             }
 
-            Button {
-                isImporterPresented = true
-            } label: {
-                HStack(spacing: 8) {
-                    PlusGlyph(size: 11)
-                    Text("选择文件")
-                        .font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 12) {
+                Button {
+                    isImporterPresented = true
+                } label: {
+                    HStack(spacing: 8) {
+                        PlusGlyph(size: 11)
+                        Text("选择文件")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .padding(.horizontal, 22)
+                    .frame(height: 44)
+                    .foregroundStyle(.white)
+                    .liquidGlassCapsule(tint: palette.accent, interactive: true)
                 }
-                .padding(.horizontal, 22)
-                .frame(height: 44)
-                .foregroundStyle(.white)
-                .liquidGlassCapsule(tint: palette.accent, interactive: true)
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择文件")
+
+                Button {
+                    isCreateNotebookPresented = true
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text("新建笔记")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(height: 44)
+                    .foregroundStyle(palette.ink)
+                    .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.28), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("新建手写笔记")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("选择文件")
 
             HStack(spacing: 10) {
                 FormatBadge(title: "TXT", palette: palette)
                 FormatBadge(title: "PDF", palette: palette)
+                FormatBadge(title: "笔记", palette: palette)
                 Text("文件仅保存在本机")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryInk.opacity(0.82))
@@ -1393,7 +1826,7 @@ struct LibraryView: View {
                 if case .category(let activeCatID) = activeCategoryFilter {
                     library.addCategory(activeCatID, to: book.id)
                 }
-                path.append(book)
+                path.append(.book(book))
             } catch {
                 activeAlert = .importFailure(error.localizedDescription)
             }
@@ -1476,6 +1909,15 @@ struct LibraryView: View {
                 },
                 secondaryButton: .cancel(Text("取消"))
             )
+        case .deleteNotebook(let notebook):
+            return Alert(
+                title: Text("删除笔记「\(notebook.title)」？"),
+                message: Text("笔记及其中所有手写页面会从 OpenReader 中移除，此操作无法撤销。"),
+                primaryButton: .destructive(Text("删除")) {
+                    library.deleteNotebook(notebook.id)
+                },
+                secondaryButton: .cancel(Text("取消"))
+            )
         case .storage(let message):
             return Alert(
                 title: Text("书库保存失败"),
@@ -1490,6 +1932,7 @@ private struct LibraryAlert: Identifiable {
     enum Kind {
         case importFailure(String)
         case delete(ReaderBook)
+        case deleteNotebook(ReaderNotebook)
         case storage(String)
     }
 
@@ -1502,6 +1945,10 @@ private struct LibraryAlert: Identifiable {
 
     static func delete(_ book: ReaderBook) -> LibraryAlert {
         LibraryAlert(kind: .delete(book))
+    }
+
+    static func deleteNotebook(_ notebook: ReaderNotebook) -> LibraryAlert {
+        LibraryAlert(kind: .deleteNotebook(notebook))
     }
 
     static func storage(_ message: String) -> LibraryAlert {

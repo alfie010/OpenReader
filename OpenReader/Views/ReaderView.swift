@@ -8,6 +8,7 @@ import AppKit
 struct ReaderView: View {
     let book: ReaderBook
     let onSelectBook: ((ReaderBook) -> Void)?
+    let onSelectNotebook: ((UUID) -> Void)?
 
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -64,11 +65,20 @@ struct ReaderView: View {
     @State private var isLandscapeSidebarMode = false
     @State private var isLeftLibrarySidebarPresented = false
     @State private var latestOuterWidth: CGFloat = 0
+    @State private var activeFloatingNotebookID: UUID?
+    @State private var floatingNoteContext: FloatingNoteContextBadge = .wholeBook
+    @State private var activeFloatingAnnotationID: UUID?
+    @State private var bindNoteTarget: BindNoteTarget?
     @FocusState private var isKeyboardFocused: Bool
 
-    init(book: ReaderBook, onSelectBook: ((ReaderBook) -> Void)? = nil) {
+    init(
+        book: ReaderBook,
+        onSelectBook: ((ReaderBook) -> Void)? = nil,
+        onSelectNotebook: ((UUID) -> Void)? = nil
+    ) {
         self.book = book
         self.onSelectBook = onSelectBook
+        self.onSelectNotebook = onSelectNotebook
         _model = State(initialValue: ReaderModel(book: book))
     }
 
@@ -510,6 +520,13 @@ struct ReaderView: View {
             }
             .onAppear {
                 isKeyboardFocused = true
+                if activeFloatingNotebookID == nil,
+                   let linkedID = currentBook.linkedNotebookID,
+                   library.notebookStore.notebook(id: linkedID) != nil {
+                    activeFloatingNotebookID = linkedID
+                    floatingNoteContext = .wholeBook
+                    activeFloatingAnnotationID = nil
+                }
             }
             .onDisappear {
                 saveTask?.cancel()
@@ -534,6 +551,32 @@ struct ReaderView: View {
                 .animation(.snappy(duration: 0.28, extraBounce: 0.02), value: showSidebar)
                 .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: showDockedLeftSidebar)
 
+                if let floatingID = activeFloatingNotebookID,
+                   library.notebookStore.notebook(id: floatingID) != nil {
+                    FloatingNotebookOverlay(
+                        notebookID: floatingID,
+                        contextBadge: floatingNoteContext,
+                        containerSize: outerProxy.size,
+                        safeAreaInsets: outerProxy.safeAreaInsets,
+                        theme: theme,
+                        onOpenStandalone: {
+                            saveTask?.cancel()
+                            saveProgress()
+                            onSelectNotebook?(floatingID)
+                        },
+                        onChangeBinding: {
+                            openChangeBindingForActiveFloatingNote()
+                        },
+                        onClose: {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                activeFloatingNotebookID = nil
+                                activeFloatingAnnotationID = nil
+                            }
+                        }
+                    )
+                    .zIndex(12)
+                }
+
                 if !sidebarEligible && isLeftLibrarySidebarPresented {
                     ZStack(alignment: .leading) {
                         Color.black.opacity(theme == .night ? 0.45 : 0.22)
@@ -555,6 +598,7 @@ struct ReaderView: View {
                     .zIndex(20)
                 }
             }
+            .coordinateSpace(name: "floatingNoteSpace")
             .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: isLeftLibrarySidebarPresented)
             .onChange(of: outerProxy.size, initial: true) { _, newSize in
                 guard newSize.width > 2, newSize.height > 2 else { return }
@@ -642,6 +686,9 @@ struct ReaderView: View {
         .sheet(item: portraitItemBinding($pdfNoteEditorContext)) { context in
             pdfNoteEditorPanelView(context: context, isSidebar: false)
         }
+        .sheet(item: $bindNoteTarget) { target in
+            bindNotePickerSheet(for: target)
+        }
     }
 
     private var leftLibrarySidebarView: some View {
@@ -656,6 +703,14 @@ struct ReaderView: View {
                 saveTask?.cancel()
                 saveProgress()
                 onSelectBook?(nextBook)
+            },
+            onSelectNotebook: { notebookID in
+                withAnimation(.snappy(duration: 0.22)) {
+                    isLeftLibrarySidebarPresented = false
+                }
+                saveTask?.cancel()
+                saveProgress()
+                onSelectNotebook?(notebookID)
             },
             onClose: {
                 withAnimation(.snappy(duration: 0.24)) {
@@ -710,6 +765,12 @@ struct ReaderView: View {
                     focusedAnnotationID = nil
                 }
             },
+            onOpenLinkedNote: { annotation in
+                if !isSidebar {
+                    isAnnotationsListPresented = false
+                }
+                openOrBindNotebook(forTXTAnnotation: annotation)
+            },
             onClose: isSidebar ? {
                 withAnimation(.snappy(duration: 0.24)) {
                     isAnnotationsListPresented = false
@@ -744,6 +805,12 @@ struct ReaderView: View {
                 if focusedPDFAnnotationID == item.id {
                     focusedPDFAnnotationID = nil
                 }
+            },
+            onOpenLinkedNote: { item in
+                if !isSidebar {
+                    isPDFAnnotationsListPresented = false
+                }
+                openOrBindNotebook(forPDFAnnotation: item)
             },
             onClose: isSidebar ? {
                 withAnimation(.snappy(duration: 0.24)) {
@@ -1408,6 +1475,10 @@ struct ReaderView: View {
                             },
                             onEditNote: {
                                 openNoteEditor(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
+                            },
+                            hasLinkedNote: focusedAnnotation?.hasLinkedNotebook == true,
+                            onBindNote: {
+                                handleTXTBindNote(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
                             },
                             onTranslate: {
                                 openTXTSelectionTranslation(forRange: targetRange, existing: focusedAnnotation, pagination: pagination)
@@ -2504,6 +2575,10 @@ struct ReaderView: View {
                         onEditNote: {
                             openPDFNoteEditor(existing: focusedItem)
                         },
+                        hasLinkedNote: focusedItem?.hasLinkedNotebook == true,
+                        onBindNote: {
+                            handlePDFBindNote(existing: focusedItem)
+                        },
                         onTranslate: {
                             openPDFSelectionTranslation(existing: focusedItem)
                         },
@@ -3177,6 +3252,8 @@ struct ReaderView: View {
             Spacer(minLength: 8)
 
             if model.isText {
+                wholeBookNoteTopBarButton
+
                 aiQATopBarButton
 
                 Button {
@@ -3237,6 +3314,8 @@ struct ReaderView: View {
                 }
                 .frame(width: 40, height: 44)
             } else {
+                wholeBookNoteTopBarButton
+
                 aiQATopBarButton
 
                 Button {
@@ -3316,6 +3395,281 @@ struct ReaderView: View {
         .frame(maxWidth: 760)
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
         .frame(maxWidth: .infinity)
+    }
+
+    private var wholeBookNoteTopBarButton: some View {
+        let linkedID = currentBook.linkedNotebookID
+        let hasValidLinkedBookNote = linkedID.flatMap { library.notebookStore.notebook(id: $0) } != nil
+        let isShowingBookNote = activeFloatingNotebookID != nil && activeFloatingNotebookID == linkedID
+
+        return Button {
+            clearAnnotationInteraction()
+            if let linkedID, library.notebookStore.notebook(id: linkedID) != nil {
+                if isShowingBookNote {
+                    bindNoteTarget = .wholeBook
+                } else {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        activeFloatingNotebookID = linkedID
+                        floatingNoteContext = .wholeBook
+                        activeFloatingAnnotationID = nil
+                    }
+                }
+            } else {
+                bindNoteTarget = .wholeBook
+            }
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: hasValidLinkedBookNote ? "note.text" : "square.and.pencil")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(isShowingBookNote ? theme.accentColor : theme.inkColor)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+
+                if hasValidLinkedBookNote {
+                    Circle()
+                        .fill(theme.accentColor)
+                        .frame(width: 6, height: 6)
+                        .offset(x: -5, y: 11)
+                }
+            }
+        }
+        .buttonStyle(ReaderIconButtonStyle())
+        .accessibilityLabel(hasValidLinkedBookNote ? "整书手写笔记" : "绑定整书手写笔记")
+    }
+
+    private func handleTXTBindNote(
+        forRange range: TextRange,
+        existing: TextAnnotation?,
+        pagination: TextPagination
+    ) {
+        if let existing {
+            openOrBindNotebook(forTXTAnnotation: existing)
+            clearAnnotationInteraction()
+        } else {
+            let quote = extractQuote(for: range, in: pagination.nsText)
+            clearAnnotationInteraction()
+            bindNoteTarget = .txtSelection(range: range, quote: quote)
+        }
+    }
+
+    private func openOrBindNotebook(forTXTAnnotation annotation: TextAnnotation) {
+        if let linkedID = annotation.linkedNotebookID,
+           library.notebookStore.notebook(id: linkedID) != nil {
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = linkedID
+                floatingNoteContext = .annotation(quote: annotation.quote)
+                activeFloatingAnnotationID = annotation.id
+            }
+        } else {
+            bindNoteTarget = .txtAnnotation(annotation)
+        }
+    }
+
+    private func handlePDFBindNote(existing: PDFAnnotationItem?) {
+        if let existing {
+            openOrBindNotebook(forPDFAnnotation: existing)
+            clearAnnotationInteraction()
+        } else if let selection = activePDFSelection {
+            clearAnnotationInteraction()
+            bindNoteTarget = .pdfSelection(selection)
+        }
+    }
+
+    private func openOrBindNotebook(forPDFAnnotation item: PDFAnnotationItem) {
+        if let linkedID = item.linkedNotebookID,
+           library.notebookStore.notebook(id: linkedID) != nil {
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = linkedID
+                floatingNoteContext = .annotation(quote: item.quote)
+                activeFloatingAnnotationID = item.id
+            }
+        } else {
+            bindNoteTarget = .pdfAnnotation(item)
+        }
+    }
+
+    private func openChangeBindingForActiveFloatingNote() {
+        switch floatingNoteContext {
+        case .wholeBook:
+            bindNoteTarget = .wholeBook
+        case .annotation:
+            if let annID = activeFloatingAnnotationID {
+                if model.isText, let ann = library.annotationStore.annotation(id: annID, bookID: book.id) {
+                    bindNoteTarget = .txtAnnotation(ann)
+                    return
+                }
+                if !model.isText, let item = library.pdfAnnotationStore.annotation(id: annID, bookID: book.id) {
+                    bindNoteTarget = .pdfAnnotation(item)
+                    return
+                }
+            }
+            bindNoteTarget = .wholeBook
+        }
+    }
+
+    private func bindNotePickerSheet(for target: BindNoteTarget) -> some View {
+        let _ = library.notebookStore.revision
+        let header: String
+        let subtitle: String?
+        let suggestedTitle: String
+        let currentID: UUID?
+
+        switch target {
+        case .wholeBook:
+            header = "绑定整书手写笔记"
+            subtitle = "绑定后阅读《\(currentBookTitle)》时将始终悬浮显示此笔记，翻页不消失，可拖至边缘隐藏。"
+            suggestedTitle = "\(currentBookTitle) · 读书笔记"
+            currentID = currentBook.linkedNotebookID
+        case .txtAnnotation(let ann):
+            header = "为标注绑定手写笔记"
+            subtitle = ann.quote
+            suggestedTitle = String(ann.quote.prefix(16))
+            currentID = ann.linkedNotebookID
+        case .txtSelection(_, let quote):
+            header = "为选中内容绑定手写笔记"
+            subtitle = quote
+            suggestedTitle = String(quote.prefix(16))
+            currentID = nil
+        case .pdfAnnotation(let item):
+            header = "为 PDF 标注绑定手写笔记"
+            subtitle = item.quote
+            suggestedTitle = String(item.quote.prefix(16))
+            currentID = item.linkedNotebookID
+        case .pdfSelection(let sel):
+            header = "为选中内容绑定手写笔记"
+            subtitle = sel.quote
+            suggestedTitle = String(sel.quote.prefix(16))
+            currentID = nil
+        }
+
+        return BindNotePickerSheet(
+            headerTitle: header,
+            subtitle: subtitle,
+            suggestedNewTitle: suggestedTitle,
+            currentLinkedNotebookID: currentID,
+            notebooks: library.notebookStore.notebooks,
+            theme: theme,
+            onBindExisting: { notebookID in
+                applyNotebookBinding(notebookID, to: target)
+            },
+            onCreateAndBind: { title, template, tone in
+                let created = library.notebookStore.createNotebook(
+                    title: title,
+                    paperTemplate: template,
+                    paperTone: tone,
+                    categoryIDs: currentBook.categoryIDs
+                )
+                applyNotebookBinding(created.id, to: target)
+            },
+            onUnbind: currentID != nil ? {
+                unbindNotebook(from: target)
+            } : nil
+        )
+    }
+
+    private func applyNotebookBinding(_ notebookID: UUID, to target: BindNoteTarget) {
+        switch target {
+        case .wholeBook:
+            library.updateLinkedNotebook(bookID: book.id, notebookID: notebookID)
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = notebookID
+                floatingNoteContext = .wholeBook
+                activeFloatingAnnotationID = nil
+            }
+            showToast("已绑定整书笔记")
+
+        case .txtAnnotation(let ann):
+            _ = library.annotationStore.update(
+                id: ann.id,
+                bookID: book.id,
+                linkedNotebookID: .some(notebookID)
+            )
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = notebookID
+                floatingNoteContext = .annotation(quote: ann.quote)
+                activeFloatingAnnotationID = ann.id
+            }
+            showToast("已为标注绑定笔记")
+
+        case .txtSelection(let range, let quote):
+            let saved = library.annotationStore.upsert(
+                bookID: book.id,
+                range: range,
+                quote: quote,
+                color: preferredAnnotationColor,
+                style: preferredAnnotationStyle,
+                linkedNotebookID: notebookID
+            )
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = notebookID
+                floatingNoteContext = .annotation(quote: saved.quote)
+                activeFloatingAnnotationID = saved.id
+            }
+            showToast("已创建标注并绑定笔记")
+
+        case .pdfAnnotation(let item):
+            _ = library.pdfAnnotationStore.update(
+                id: item.id,
+                bookID: book.id,
+                linkedNotebookID: .some(notebookID)
+            )
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = notebookID
+                floatingNoteContext = .annotation(quote: item.quote)
+                activeFloatingAnnotationID = item.id
+            }
+            showToast("已为标注绑定笔记")
+
+        case .pdfSelection(let sel):
+            let saved = library.pdfAnnotationStore.add(
+                bookID: book.id,
+                pageIndex: sel.pageIndex,
+                rects: sel.rects,
+                quote: sel.quote,
+                color: preferredAnnotationColor,
+                style: preferredAnnotationStyle,
+                linkedNotebookID: notebookID
+            )
+            withAnimation(.snappy(duration: 0.24)) {
+                activeFloatingNotebookID = notebookID
+                floatingNoteContext = .annotation(quote: saved.quote)
+                activeFloatingAnnotationID = saved.id
+            }
+            showToast("已创建标注并绑定笔记")
+        }
+    }
+
+    private func unbindNotebook(from target: BindNoteTarget) {
+        switch target {
+        case .wholeBook:
+            library.updateLinkedNotebook(bookID: book.id, notebookID: nil)
+            if floatingNoteContext == .wholeBook {
+                withAnimation(.snappy(duration: 0.22)) {
+                    activeFloatingNotebookID = nil
+                }
+            }
+            showToast("已解除整书笔记绑定")
+        case .txtAnnotation(let ann):
+            _ = library.annotationStore.update(id: ann.id, bookID: book.id, linkedNotebookID: .some(nil))
+            if activeFloatingAnnotationID == ann.id {
+                withAnimation(.snappy(duration: 0.22)) {
+                    activeFloatingNotebookID = nil
+                    activeFloatingAnnotationID = nil
+                }
+            }
+            showToast("已解除标注笔记绑定")
+        case .pdfAnnotation(let item):
+            _ = library.pdfAnnotationStore.update(id: item.id, bookID: book.id, linkedNotebookID: .some(nil))
+            if activeFloatingAnnotationID == item.id {
+                withAnimation(.snappy(duration: 0.22)) {
+                    activeFloatingNotebookID = nil
+                    activeFloatingAnnotationID = nil
+                }
+            }
+            showToast("已解除标注笔记绑定")
+        case .txtSelection, .pdfSelection:
+            break
+        }
     }
 
     private var aiQATopBarButton: some View {
@@ -4466,6 +4820,24 @@ private struct PageJumpPopoverView: View {
             if sliderPage >= 1 && sliderPage <= pageCount {
                 onJump(sliderPage)
             }
+        }
+    }
+}
+
+private enum BindNoteTarget: Identifiable {
+    case wholeBook
+    case txtAnnotation(TextAnnotation)
+    case txtSelection(range: TextRange, quote: String)
+    case pdfAnnotation(PDFAnnotationItem)
+    case pdfSelection(PDFActiveSelection)
+
+    var id: String {
+        switch self {
+        case .wholeBook: "wholeBook"
+        case .txtAnnotation(let a): "txtAnn-\(a.id.uuidString)"
+        case .txtSelection(let r, _): "txtSel-\(r.location)-\(r.length)"
+        case .pdfAnnotation(let p): "pdfAnn-\(p.id.uuidString)"
+        case .pdfSelection(let s): "pdfSel-\(s.pageIndex)-\(s.quote.hashValue)"
         }
     }
 }

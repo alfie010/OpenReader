@@ -1003,8 +1003,12 @@ nonisolated private enum ICloudGitSyncWorker {
             for lb in localBooks {
                 if let rb = map[lb.id] {
                     var winner = lb.activityDate >= rb.activityDate ? lb : rb
+                    let other = lb.activityDate >= rb.activityDate ? rb : lb
                     let mergedCats = Array(Set(lb.categoryIDs).union(rb.categoryIDs))
                     winner.categoryIDs = mergedCats
+                    if winner.linkedNotebookID == nil, let otherLink = other.linkedNotebookID {
+                        winner.linkedNotebookID = otherLink
+                    }
                     map[lb.id] = winner
                 } else {
                     map[lb.id] = lb
@@ -1025,6 +1029,38 @@ nonisolated private enum ICloudGitSyncWorker {
             for c in localCats { map[c.id] = c }
             let sorted = map.values.sorted { $0.createdAt < $1.createdAt }
             return try? encoder.encode(sorted)
+        }
+
+        if relPath == "Notes/notes.json",
+           let localNotes = try? decoder.decode([ReaderNotebook].self, from: localData),
+           let remoteNotes = try? decoder.decode([ReaderNotebook].self, from: remoteData) {
+            var map: [UUID: ReaderNotebook] = [:]
+            for n in remoteNotes { map[n.id] = n }
+            for ln in localNotes {
+                if let rn = map[ln.id] {
+                    var winner = ln.activityDate >= rn.activityDate ? ln : rn
+                    winner.pageCount = max(ln.pageCount, rn.pageCount)
+                    winner.categoryIDs = Array(Set(ln.categoryIDs).union(rn.categoryIDs))
+                    map[ln.id] = winner
+                } else {
+                    map[ln.id] = ln
+                }
+            }
+            let sorted = map.values.sorted {
+                if $0.activityDate != $1.activityDate { return $0.activityDate > $1.activityDate }
+                return $0.createdAt > $1.createdAt
+            }
+            return try? encoder.encode(sorted)
+        }
+
+        if relPath.hasPrefix("Notes/") && relPath.hasSuffix(".strokes.json"),
+           let localStrokes = try? decoder.decode([PortableInkStroke].self, from: localData),
+           let remoteStrokes = try? decoder.decode([PortableInkStroke].self, from: remoteData) {
+            var seen = Set<UUID>()
+            var merged: [PortableInkStroke] = []
+            for s in remoteStrokes where seen.insert(s.id).inserted { merged.append(s) }
+            for s in localStrokes where seen.insert(s.id).inserted { merged.append(s) }
+            return try? encoder.encode(merged)
         }
 
         if relPath.hasPrefix("Annotations/") && relPath.hasSuffix(".json"),
