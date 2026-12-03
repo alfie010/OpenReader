@@ -14,9 +14,9 @@ enum TextChapterParser {
     private nonisolated static let maxFallbackHeadingLength = 34
 
     // High-confidence structural heading patterns:
-    // 1. Standard Chinese chapters/volumes/parts: 第一部, 第1章 科学边界, 第十二回 ...
+    // 1. Standard Chinese chapters/volumes/parts: 第一部, 第1章 科学边界, 第1章引子..., 第一章宙斯珠宝店, 第十二回 ...
     private nonisolated static let chineseChapterRegex = try! NSRegularExpression(
-        pattern: #"^第\s*[零一二三四五六七八九十百千万两〇0-9]+\s*[部卷篇回章节幕集话](?:[\s:：·\-—、.．].*)?$"#
+        pattern: #"^第\s*[零一二三四五六七八九十百千万两〇0-9]+\s*[部卷篇回章节幕集话].*$"#
     )
     private nonisolated static let majorPartRegex = try! NSRegularExpression(
         pattern: #"^第\s*[零一二三四五六七八九十百千万两〇0-9]+\s*[部卷篇](?:\s*|\s+\S.*)$"#
@@ -184,8 +184,9 @@ enum TextChapterParser {
         guard !text.isEmpty, text.count <= maxHeadingLength else { return nil }
         guard let first = text.first, !startsWithQuote(text) else { return nil }
 
-        // Exclude body sentences accidentally starting with "第一..." / "第二..." (e.g. "第一，生存是文明的第一需要。")
-        if endsWithSentencePunctuation(text) {
+        // Exclude prose sentences containing a full-stop period or ending with hard prose punctuation.
+        // Note: Chinese chapter headings legitimately end with ！, ？, ”, ’, 」, 』, … (e.g. "第六章信、玥、赫拉！", "第二十四章他不喜欢女人？").
+        if text.contains("。") || endsWithHardProsePunctuation(text) {
             return nil
         }
 
@@ -197,6 +198,10 @@ enum TextChapterParser {
                 !text.contains("回") &&
                 text.count <= 16
             return (cleanDisplayTitle(text), isPureMajor ? 0 : 1)
+        }
+
+        if endsWithSentencePunctuation(text) {
+            return nil
         }
 
         if (first == "：" || first == ":"), matches(colonSeriesHeadingRegex, in: text) {
@@ -262,6 +267,16 @@ enum TextChapterParser {
     private nonisolated static func startsWithQuote(_ text: String) -> Bool {
         guard let first = text.first else { return false }
         return first == "“" || first == "「" || first == "『" || first == "\"" || first == "‘"
+    }
+
+    private nonisolated static func endsWithHardProsePunctuation(_ text: String) -> Bool {
+        guard let last = text.last else { return false }
+        switch last {
+        case "。", "，", "；", "：", ".", ",", ";":
+            return true
+        default:
+            return false
+        }
     }
 
     private nonisolated static func endsWithSentencePunctuation(_ text: String) -> Bool {
