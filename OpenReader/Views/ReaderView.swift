@@ -520,6 +520,7 @@ struct ReaderView: View {
                 saveProgress()
             }
                     }
+                    .ignoresSafeArea(.keyboard)
 
                     if showSidebar {
                         rightSidebarPanel
@@ -584,6 +585,7 @@ struct ReaderView: View {
                 }
             }
         }
+        .ignoresSafeArea(.keyboard)
         .background(theme.pageColor.ignoresSafeArea())
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)

@@ -115,6 +115,7 @@ struct ReaderLibrarySidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .readerPanelSurface(theme: theme, isSidebar: true)
+        .ignoresSafeArea(.keyboard)
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
     }

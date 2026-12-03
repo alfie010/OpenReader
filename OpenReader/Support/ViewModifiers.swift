@@ -83,13 +83,14 @@ final class AdaptiveKeyboardObserver {
         let frameInWindow = window.convert(rawEndFrame, from: nil)
         let intersection = frameInWindow.intersection(windowBounds)
 
-        // Ignore hidden keyboards, floating mini-keyboards (narrow width),
+        // Ignore hidden keyboards, floating mini-keyboards (narrow width ~320pt on iPad),
         // undocked/split keyboards (detached from bottom), and thin hardware shortcut bars.
         let isFullWidth = frameInWindow.width >= windowBounds.width - 24
+        let isPadDockedWidth = UIDevice.current.userInterfaceIdiom == .pad ? frameInWindow.width >= 520 : true
         let isDockedAtBottom = frameInWindow.maxY >= windowBounds.height - 16
         let hasDockedSoftwareHeight = intersection.height >= 140
 
-        if isFullWidth && isDockedAtBottom && hasDockedSoftwareHeight {
+        if isFullWidth && isPadDockedWidth && isDockedAtBottom && hasDockedSoftwareHeight {
             dockedKeyboardTopY = frameInWindow.minY
         } else {
             dockedKeyboardTopY = nil

@@ -52,7 +52,7 @@ nonisolated struct TextPaginationCacheKey: Hashable, Sendable {
 
 nonisolated final class TextBookCache: @unchecked Sendable {
     private static let binaryMagic: UInt32 = 0x4750524F // "ORPG"
-    private static let binaryVersion: UInt32 = 3
+    private static let binaryVersion: UInt32 = 4
     private static let normalizedSidecarVersion = "v2"
     private static let binaryHeaderSize = 28
     private static let maxMemoryTextCount = 2
@@ -258,8 +258,11 @@ nonisolated final class TextBookCache: @unchecked Sendable {
         hasReadableContent: Bool
     ) -> CachedTextContent {
         let nsText = text as NSString
-        let hash = Self.contentFingerprint(nsText)
         let chapters = TextChapterParser.parse(nsText: nsText)
+        let hash = Self.mixChaptersFingerprint(
+            base: Self.contentFingerprint(nsText),
+            chapters: chapters
+        )
         return CachedTextContent(
             bookID: bookID,
             signature: signature,
@@ -268,6 +271,15 @@ nonisolated final class TextBookCache: @unchecked Sendable {
             hasReadableContent: hasReadableContent,
             chapters: chapters
         )
+    }
+
+    private static func mixChaptersFingerprint(base: UInt64, chapters: [TextChapter]) -> UInt64 {
+        var h = base ^ UInt64(bitPattern: Int64(chapters.count))
+        for chapter in chapters {
+            h ^= UInt64(bitPattern: Int64(chapter.characterOffset))
+            h &*= 1_099_511_628_211
+        }
+        return h
     }
 
     private func storeMemoryText(_ content: CachedTextContent) {

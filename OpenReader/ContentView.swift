@@ -12,6 +12,7 @@ struct ContentView: View {
     var body: some View {
         LibraryView()
             .environment(library)
+            .ignoresSafeArea(.keyboard)
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active {
                     library.syncEngine.scheduleAutoIncrementalSync()

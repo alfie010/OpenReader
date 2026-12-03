@@ -230,7 +230,9 @@ struct LibraryView: View {
                 }
             }
             .frame(width: screen.size.width, height: screen.size.height)
+            .ignoresSafeArea(.keyboard)
         }
+        .ignoresSafeArea(.keyboard)
         .preferredColorScheme(activeTheme.preferredColorScheme)
         .tint(palette.accent)
     }
