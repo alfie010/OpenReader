@@ -53,6 +53,7 @@ nonisolated enum MarkdownBlock: Equatable, Sendable {
     case heading(level: Int, text: String)
     case paragraph(String)
     case codeBlock(language: String?, code: String)
+    case mathBlock(String)
     case blockquote(String)
     case list([MarkdownListItem])
     case table(headers: [String], alignments: [MarkdownTableAlignment], rows: [[String]])
@@ -92,6 +93,13 @@ nonisolated enum MarkdownBlockParser {
                     i += 1
                 }
                 blocks.append(.codeBlock(language: fence.language, code: codeLines.joined(separator: "\n")))
+                continue
+            }
+
+            // 1.5. Display math block ($$ ... $$ or \[ ... \]) — streaming-safe
+            if let mathBlock = parseDisplayMathBlock(lines: lines, startIndex: i) {
+                blocks.append(.mathBlock(mathBlock.latex))
+                i = mathBlock.nextIndex
                 continue
             }
 
@@ -176,6 +184,7 @@ nonisolated enum MarkdownBlockParser {
                         break
                     }
                     if parseFenceOpening(nextTrimmed) != nil
+                        || isDisplayMathStart(nextTrimmed)
                         || isHorizontalRule(nextTrimmed)
                         || parseHeading(nextTrimmed) != nil
                         || nextTrimmed.hasPrefix(">") {
@@ -205,6 +214,7 @@ nonisolated enum MarkdownBlockParser {
                 let nextTrimmed = nextLine.trimmingCharacters(in: .whitespaces)
                 if nextTrimmed.isEmpty
                     || parseFenceOpening(nextTrimmed) != nil
+                    || isDisplayMathStart(nextTrimmed)
                     || isHorizontalRule(nextTrimmed)
                     || parseHeading(nextTrimmed) != nil
                     || nextTrimmed.hasPrefix(">")
@@ -226,6 +236,66 @@ nonisolated enum MarkdownBlockParser {
     }
 
     // MARK: Helpers
+
+    private static func isDisplayMathStart(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[")
+    }
+
+    private static func parseDisplayMathBlock(lines: [String], startIndex: Int) -> (latex: String, nextIndex: Int)? {
+        let trimmed = lines[startIndex].trimmingCharacters(in: .whitespaces)
+        let openDelim: String
+        let closeDelim: String
+        if trimmed.hasPrefix("$$") {
+            openDelim = "$$"
+            closeDelim = "$$"
+        } else if trimmed.hasPrefix("\\[") {
+            openDelim = "\\["
+            closeDelim = "\\]"
+        } else {
+            return nil
+        }
+
+        let afterOpen = String(trimmed.dropFirst(openDelim.count))
+        // Single-line display math: `$$ ... $$` or `\[ ... \]`
+        if let closeRange = afterOpen.range(of: closeDelim),
+           afterOpen[closeRange.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty {
+            let content = String(afterOpen[..<closeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+            return (content, startIndex + 1)
+        }
+        // Avoid hijacking a paragraph line like `$$x$$ 后面还有正文` (let inline math handle that)
+        if openDelim == "$$", afterOpen.contains("$$") {
+            return nil
+        }
+        if openDelim == "\\[", afterOpen.contains("\\]") {
+            return nil
+        }
+
+        var bodyLines: [String] = []
+        let trimmedAfter = afterOpen.trimmingCharacters(in: .whitespaces)
+        if !trimmedAfter.isEmpty {
+            bodyLines.append(trimmedAfter)
+        }
+
+        var i = startIndex + 1
+        while i < lines.count {
+            let lineTrimmed = lines[i].trimmingCharacters(in: .whitespaces)
+            if lineTrimmed == closeDelim {
+                i += 1
+                break
+            }
+            if lineTrimmed.hasSuffix(closeDelim) {
+                let prefix = String(lineTrimmed.dropLast(closeDelim.count)).trimmingCharacters(in: .whitespaces)
+                if !prefix.isEmpty {
+                    bodyLines.append(prefix)
+                }
+                i += 1
+                break
+            }
+            bodyLines.append(lines[i])
+            i += 1
+        }
+        return (bodyLines.joined(separator: "\n"), i)
+    }
 
     private static func parseFenceOpening(_ trimmed: String) -> (marker: Character, length: Int, language: String?)? {
         guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
@@ -471,6 +541,13 @@ struct MarkdownContentView: View {
                 fontSize: max(baseFontSize - 2, 11.5)
             )
 
+        case .mathBlock(let latex):
+            MarkdownMathBlockView(
+                latex: latex,
+                theme: theme,
+                fontSize: baseFontSize + 1
+            )
+
         case .blockquote(let content):
             blockquoteView(content)
 
@@ -647,31 +724,538 @@ struct MarkdownContentView: View {
         fontWeight: Font.Weight = .regular,
         design: Font.Design = .default
     ) -> Text {
-        let baseFont = Font.system(size: fontSize, weight: fontWeight, design: design)
-        guard var attributed = try? AttributedString(
-            markdown: raw,
-            options: AttributedString.MarkdownParsingOptions(
-                interpretedSyntax: .inlineOnlyPreservingWhitespace
-            )
-        ) else {
-            return Text(raw).font(baseFont)
+        let attributed = MarkdownInlineRenderer.render(
+            raw,
+            fontSize: fontSize,
+            baseWeight: fontWeight,
+            design: design,
+            accentColor: theme.accentColor,
+            codeBackground: theme.inkColor.opacity(theme == .night ? 0.14 : 0.075)
+        )
+        return Text(attributed)
+    }
+}
+
+// MARK: - CJK-Safe Inline Markdown & LaTeX Math Renderer
+
+nonisolated enum MarkdownInlineRenderer {
+    private struct StyleState: Sendable {
+        var fontSize: CGFloat
+        var baseWeight: Font.Weight
+        var design: Font.Design
+        var isBold: Bool
+        var isItalic: Bool
+        var isStrikethrough: Bool
+        var accentColor: Color
+        var codeBackground: Color
+        var linkURL: URL?
+
+        var effectiveWeight: Font.Weight {
+            if isBold { return .bold }
+            return baseWeight
         }
 
-        let codeBg = theme.inkColor.opacity(theme == .night ? 0.14 : 0.075)
-        let codeFont = Font.system(size: max(fontSize - 1, 11.5), weight: .regular, design: .monospaced)
+        var font: Font {
+            let f = Font.system(size: fontSize, weight: effectiveWeight, design: design)
+            return isItalic ? f.italic() : f
+        }
+    }
 
-        for run in attributed.runs {
-            if let intent = run.inlinePresentationIntent, intent.contains(.code) {
-                attributed[run.range].font = codeFont
-                attributed[run.range].backgroundColor = codeBg
-            }
-            if run.link != nil {
-                attributed[run.range].foregroundColor = theme.accentColor
-                attributed[run.range].underlineStyle = .single
-            }
+    static func render(
+        _ source: String,
+        fontSize: CGFloat,
+        baseWeight: Font.Weight = .regular,
+        design: Font.Design = .default,
+        accentColor: Color,
+        codeBackground: Color
+    ) -> AttributedString {
+        let state = StyleState(
+            fontSize: fontSize,
+            baseWeight: baseWeight,
+            design: design,
+            isBold: false,
+            isItalic: false,
+            isStrikethrough: false,
+            accentColor: accentColor,
+            codeBackground: codeBackground,
+            linkURL: nil
+        )
+        var output = AttributedString()
+        parseInto(&output, chars: Array(source), range: 0..<source.count, state: state, depth: 0)
+        return output
+    }
+
+    private static func parseInto(
+        _ output: inout AttributedString,
+        chars: [Character],
+        range: Range<Int>,
+        state: StyleState,
+        depth: Int
+    ) {
+        guard depth < 6 else {
+            appendPlain(String(chars[range]), to: &output, state: state)
+            return
         }
 
-        return Text(attributed).font(baseFont)
+        var i = range.lowerBound
+        let end = range.upperBound
+        var plainBuffer = ""
+
+        func flushPlain() {
+            guard !plainBuffer.isEmpty else { return }
+            appendPlain(plainBuffer, to: &output, state: state)
+            plainBuffer = ""
+        }
+
+        while i < end {
+            let ch = chars[i]
+
+            // 1. Backslash escapes & LaTeX \(...\) inline math
+            if ch == "\\" && i + 1 < end {
+                let next = chars[i + 1]
+                // LaTeX inline math: \( ... \)
+                if next == "(" {
+                    if let closeIdx = findSequence("\\)", in: chars, from: i + 2, end: end) {
+                        flushPlain()
+                        let latex = String(chars[(i + 2)..<closeIdx])
+                        let mathAttr = LaTeXMathRenderer.render(
+                            latex,
+                            fontSize: state.fontSize,
+                            baseWeight: state.effectiveWeight,
+                            color: state.linkURL != nil ? state.accentColor : nil
+                        )
+                        output.append(mathAttr)
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+                // Escaped Markdown/LaTeX punctuation
+                if "*_`~$\\[]()#!+-".contains(next) {
+                    plainBuffer.append(next)
+                    i += 2
+                    continue
+                }
+            }
+
+            // 2. Inline code span (`...` or ``...``)
+            if ch == "`" {
+                var tickCount = 0
+                while i + tickCount < end && chars[i + tickCount] == "`" {
+                    tickCount += 1
+                }
+                let contentStart = i + tickCount
+                if let closeIdx = findExactTicks(tickCount, in: chars, from: contentStart, end: end) {
+                    flushPlain()
+                    var codeText = String(chars[contentStart..<closeIdx])
+                    if codeText.count >= 2 && codeText.hasPrefix(" ") && codeText.hasSuffix(" ")
+                        && !codeText.trimmingCharacters(in: .whitespaces).isEmpty {
+                        codeText = String(codeText.dropFirst().dropLast())
+                    }
+                    var codeAttr = AttributedString(codeText)
+                    let codeWeight: Font.Weight = state.isBold ? .semibold : .regular
+                    codeAttr.font = .system(size: max(state.fontSize - 1, 11.5), weight: codeWeight, design: .monospaced)
+                    codeAttr.backgroundColor = state.codeBackground
+                    if let url = state.linkURL {
+                        codeAttr.link = url
+                        codeAttr.foregroundColor = state.accentColor
+                    }
+                    output.append(codeAttr)
+                    i = closeIdx + tickCount
+                    continue
+                }
+            }
+
+            // 3. Inline LaTeX math: $$...$$ or $...$
+            if ch == "$" {
+                if i + 1 < end && chars[i + 1] == "$" {
+                    if let closeIdx = findSequence("$$", in: chars, from: i + 2, end: end), closeIdx > i + 2 {
+                        flushPlain()
+                        let latex = String(chars[(i + 2)..<closeIdx])
+                        let mathAttr = LaTeXMathRenderer.render(
+                            latex,
+                            fontSize: state.fontSize,
+                            baseWeight: state.effectiveWeight,
+                            color: state.linkURL != nil ? state.accentColor : nil
+                        )
+                        output.append(mathAttr)
+                        i = closeIdx + 2
+                        continue
+                    }
+                } else if let closeIdx = findInlineMathClose(in: chars, from: i + 1, end: end) {
+                    flushPlain()
+                    let latex = String(chars[(i + 1)..<closeIdx])
+                    let mathAttr = LaTeXMathRenderer.render(
+                        latex,
+                        fontSize: state.fontSize,
+                        baseWeight: state.effectiveWeight,
+                        color: state.linkURL != nil ? state.accentColor : nil
+                    )
+                    output.append(mathAttr)
+                    i = closeIdx + 1
+                    continue
+                }
+            }
+
+            // 4. Inline link: [label](url)
+            if ch == "[" {
+                if let parsed = parseLink(in: chars, from: i, end: end) {
+                    flushPlain()
+                    var linkState = state
+                    linkState.linkURL = parsed.url
+                    parseInto(&output, chars: chars, range: parsed.labelRange, state: linkState, depth: depth + 1)
+                    i = parsed.nextIndex
+                    continue
+                }
+            }
+
+            // 5. Bold + Italic: ***...***
+            if ch == "*", i + 2 < end, chars[i + 1] == "*", chars[i + 2] == "*" {
+                if let closeIdx = findClosingDelimiter("***", in: chars, from: i + 3, end: end),
+                   closeIdx > i + 3 {
+                    flushPlain()
+                    var nextState = state
+                    nextState.isBold = true
+                    nextState.isItalic = true
+                    parseInto(&output, chars: chars, range: (i + 3)..<closeIdx, state: nextState, depth: depth + 1)
+                    i = closeIdx + 3
+                    continue
+                }
+            }
+
+            // 6. Bold: **...** (CJK-safe: works with adjacent Chinese characters, quotes, parens, and math!)
+            if ch == "*", i + 1 < end, chars[i + 1] == "*" {
+                if let closeIdx = findClosingDelimiter("**", in: chars, from: i + 2, end: end),
+                   closeIdx > i + 2 {
+                    let inner = String(chars[(i + 2)..<closeIdx])
+                    if !inner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        flushPlain()
+                        var nextState = state
+                        nextState.isBold = true
+                        parseInto(&output, chars: chars, range: (i + 2)..<closeIdx, state: nextState, depth: depth + 1)
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+            }
+
+            // 7. Bold via __...__ (avoid breaking snake_case inside words)
+            if ch == "_", i + 1 < end, chars[i + 1] == "_" {
+                let prevIsWord = i > range.lowerBound && (chars[i - 1].isASCII && (chars[i - 1].isLetter || chars[i - 1].isNumber))
+                if !prevIsWord,
+                   let closeIdx = findClosingDelimiter("__", in: chars, from: i + 2, end: end),
+                   closeIdx > i + 2 {
+                    let nextIsWord = closeIdx + 2 < end && (chars[closeIdx + 2].isASCII && (chars[closeIdx + 2].isLetter || chars[closeIdx + 2].isNumber))
+                    if !nextIsWord {
+                        flushPlain()
+                        var nextState = state
+                        nextState.isBold = true
+                        parseInto(&output, chars: chars, range: (i + 2)..<closeIdx, state: nextState, depth: depth + 1)
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+            }
+
+            // 8. Strikethrough: ~~...~~
+            if ch == "~", i + 1 < end, chars[i + 1] == "~" {
+                if let closeIdx = findClosingDelimiter("~~", in: chars, from: i + 2, end: end),
+                   closeIdx > i + 2 {
+                    flushPlain()
+                    var nextState = state
+                    nextState.isStrikethrough = true
+                    parseInto(&output, chars: chars, range: (i + 2)..<closeIdx, state: nextState, depth: depth + 1)
+                    i = closeIdx + 2
+                    continue
+                }
+            }
+
+            // 9. Italic: *...* (require non-space after opening and non-space before closing)
+            if ch == "*", i + 1 < end, chars[i + 1] != "*", !chars[i + 1].isWhitespace {
+                if let closeIdx = findSingleItalicClose(in: chars, from: i + 1, end: end) {
+                    flushPlain()
+                    var nextState = state
+                    nextState.isItalic = true
+                    parseInto(&output, chars: chars, range: (i + 1)..<closeIdx, state: nextState, depth: depth + 1)
+                    i = closeIdx + 1
+                    continue
+                }
+            }
+
+            plainBuffer.append(ch)
+            i += 1
+        }
+
+        flushPlain()
+    }
+
+    private static func appendPlain(_ text: String, to output: inout AttributedString, state: StyleState) {
+        var piece = AttributedString(text)
+        piece.font = state.font
+        if state.isStrikethrough {
+            piece.strikethroughStyle = .single
+        }
+        if let url = state.linkURL {
+            piece.link = url
+            piece.foregroundColor = state.accentColor
+            piece.underlineStyle = .single
+        }
+        output.append(piece)
+    }
+
+    private static func findSequence(_ seq: String, in chars: [Character], from start: Int, end: Int) -> Int? {
+        let target = Array(seq)
+        let len = target.count
+        guard len > 0, start + len <= end else { return nil }
+        var i = start
+        while i + len <= end {
+            if chars[i] == "\\" && target[0] != "\\" {
+                i += 2
+                continue
+            }
+            var matched = true
+            for k in 0..<len {
+                if chars[i + k] != target[k] {
+                    matched = false
+                    break
+                }
+            }
+            if matched { return i }
+            i += 1
+        }
+        return nil
+    }
+
+    private static func findExactTicks(_ count: Int, in chars: [Character], from start: Int, end: Int) -> Int? {
+        var i = start
+        while i < end {
+            if chars[i] == "`" {
+                var run = 0
+                while i + run < end && chars[i + run] == "`" {
+                    run += 1
+                }
+                if run == count {
+                    return i
+                }
+                i += run
+            } else {
+                i += 1
+            }
+        }
+        return nil
+    }
+
+    private static func findInlineMathClose(in chars: [Character], from start: Int, end: Int) -> Int? {
+        guard start < end else { return nil }
+        // Opening `$` cannot be followed by whitespace
+        if chars[start].isWhitespace || chars[start] == "$" {
+            return nil
+        }
+
+        var i = start
+        while i < end {
+            let ch = chars[i]
+            if ch == "\n" {
+                return nil
+            }
+            if ch == "\\" && i + 1 < end {
+                i += 2
+                continue
+            }
+            if ch == "$" {
+                // Closing `$` cannot be preceded by whitespace
+                if i > start && !chars[i - 1].isWhitespace {
+                    // Reject currency like `$5 to $10` where closing `$` is immediately followed by a digit
+                    if i + 1 < end && chars[i + 1].isNumber {
+                        return nil
+                    }
+                    // Reject currency spans like `$50 to $80` (starts with digit, has spaces, no math syntax)
+                    if chars[start].isNumber {
+                        let span = chars[start..<i]
+                        let hasSpace = span.contains { $0.isWhitespace }
+                        let hasMathSyntax = span.contains { "\\_^=+-*/<>{}()[]%".contains($0) }
+                        if hasSpace && !hasMathSyntax {
+                            return nil
+                        }
+                    }
+                    return i
+                }
+                return nil
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    /// Finds closing `**`, `***`, `__`, or `~~` while skipping over nested inline code & math spans.
+    private static func findClosingDelimiter(_ delim: String, in chars: [Character], from start: Int, end: Int) -> Int? {
+        let target = Array(delim)
+        let len = target.count
+        guard start + len <= end else { return nil }
+
+        var i = start
+        while i + len <= end {
+            let ch = chars[i]
+            if ch == "\\" && i + 1 < end {
+                i += 2
+                continue
+            }
+            if ch == "`" {
+                var ticks = 0
+                while i + ticks < end && chars[i + ticks] == "`" { ticks += 1 }
+                if let close = findExactTicks(ticks, in: chars, from: i + ticks, end: end) {
+                    i = close + ticks
+                    continue
+                }
+            }
+            if ch == "$", target[0] != "$" {
+                if let close = findInlineMathClose(in: chars, from: i + 1, end: end) {
+                    i = close + 1
+                    continue
+                }
+            }
+            var matched = true
+            for k in 0..<len {
+                if chars[i + k] != target[k] {
+                    matched = false
+                    break
+                }
+            }
+            if matched {
+                return i
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    private static func findSingleItalicClose(in chars: [Character], from start: Int, end: Int) -> Int? {
+        var i = start
+        while i < end {
+            let ch = chars[i]
+            if ch == "\n" { return nil }
+            if ch == "\\" && i + 1 < end {
+                i += 2
+                continue
+            }
+            if ch == "`" {
+                var ticks = 0
+                while i + ticks < end && chars[i + ticks] == "`" { ticks += 1 }
+                if let close = findExactTicks(ticks, in: chars, from: i + ticks, end: end) {
+                    i = close + ticks
+                    continue
+                }
+            }
+            if ch == "$" {
+                if let close = findInlineMathClose(in: chars, from: i + 1, end: end) {
+                    i = close + 1
+                    continue
+                }
+            }
+            if ch == "*" {
+                // Skip `**` inside `*...*`
+                if i + 1 < end && chars[i + 1] == "*" {
+                    i += 2
+                    continue
+                }
+                if i > start && !chars[i - 1].isWhitespace {
+                    return i
+                }
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    private static func parseLink(
+        in chars: [Character],
+        from start: Int,
+        end: Int
+    ) -> (labelRange: Range<Int>, url: URL, nextIndex: Int)? {
+        var depth = 1
+        var i = start + 1
+        var labelEnd: Int?
+        while i < end {
+            let ch = chars[i]
+            if ch == "\\" && i + 1 < end {
+                i += 2
+                continue
+            }
+            if ch == "[" { depth += 1 }
+            else if ch == "]" {
+                depth -= 1
+                if depth == 0 {
+                    labelEnd = i
+                    break
+                }
+            }
+            i += 1
+        }
+        guard let closeBracket = labelEnd,
+              closeBracket + 1 < end,
+              chars[closeBracket + 1] == "("
+        else {
+            return nil
+        }
+
+        var parenDepth = 1
+        var j = closeBracket + 2
+        var urlEnd: Int?
+        while j < end {
+            let ch = chars[j]
+            if ch == "\\" && j + 1 < end {
+                j += 2
+                continue
+            }
+            if ch == "(" { parenDepth += 1 }
+            else if ch == ")" {
+                parenDepth -= 1
+                if parenDepth == 0 {
+                    urlEnd = j
+                    break
+                }
+            }
+            j += 1
+        }
+        guard let closeParen = urlEnd else { return nil }
+        let urlString = String(chars[(closeBracket + 2)..<closeParen]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !urlString.isEmpty, let url = URL(string: urlString) else { return nil }
+        return ((start + 1)..<closeBracket, url, closeParen + 1)
+    }
+}
+
+// MARK: - Display Math Block Card
+
+private struct MarkdownMathBlockView: View {
+    let latex: String
+    let theme: ReaderTheme
+    let fontSize: CGFloat
+
+    private var surfaceColor: Color {
+        theme == .night
+            ? Color.white.opacity(0.055)
+            : theme.inkColor.opacity(0.038)
+    }
+
+    private var borderColor: Color {
+        theme.inkColor.opacity(theme == .night ? 0.13 : 0.085)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Text(LaTeXMathRenderer.render(latex, fontSize: fontSize))
+                .foregroundStyle(theme.inkColor)
+                .lineSpacing(6)
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity)
+        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 0.7)
+        }
     }
 }
 
