@@ -1776,12 +1776,12 @@ private struct AIChatBubbleView: View {
                             RoundedRectangle(cornerRadius: 1.5)
                                 .fill(theme.accentColor.opacity(0.4))
                                 .frame(width: 2.5)
-                            Text(message.trimmedThinking)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(theme.secondaryInkColor)
-                                .lineSpacing(3.5)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
+                            MarkdownContentView(
+                                markdown: message.trimmedThinking,
+                                theme: theme,
+                                baseFontSize: 12.5,
+                                isCompact: true
+                            )
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 4)
@@ -1800,12 +1800,11 @@ private struct AIChatBubbleView: View {
                     .padding(.vertical, 2)
                 }
             } else if !message.content.isEmpty {
-                markdownText(message.content)
-                    .font(.system(size: 15))
-                    .foregroundStyle(theme.inkColor)
-                    .lineSpacing(5.5)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                MarkdownContentView(
+                    markdown: message.content,
+                    theme: theme,
+                    baseFontSize: 15
+                )
             }
 
             if !isStreaming, !message.content.isEmpty {
@@ -1842,20 +1841,6 @@ private struct AIChatBubbleView: View {
         }
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func markdownText(_ raw: String) -> some View {
-        if let attributed = try? AttributedString(
-            markdown: raw,
-            options: AttributedString.MarkdownParsingOptions(
-                interpretedSyntax: .inlineOnlyPreservingWhitespace
-            )
-        ) {
-            Text(attributed)
-        } else {
-            Text(raw)
-        }
     }
 
     private func bubbleImage(from data: Data) -> Image? {

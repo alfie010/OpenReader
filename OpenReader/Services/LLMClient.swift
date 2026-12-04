@@ -8,7 +8,7 @@ nonisolated enum LLMClientError: LocalizedError, Sendable {
     case invalidConfiguration(String)
     case invalidURL(String)
     case httpError(statusCode: Int, message: String)
-    case emptyResponse
+    case emptyResponse(String? = nil)
     case cancelled
 
     var errorDescription: String? {
@@ -30,7 +30,10 @@ nonisolated enum LLMClientError: LocalizedError, Sendable {
                 return "请求失败（HTTP \(code)）\(hint)"
             }
             return "请求失败（HTTP \(code)）\(hint)：\(message)"
-        case .emptyResponse:
+        case .emptyResponse(let detail):
+            if let detail, !detail.isEmpty {
+                return "模型未返回有效内容（\(detail)）"
+            }
             return "模型未返回有效内容"
         case .cancelled:
             return "已停止生成"
@@ -63,12 +66,15 @@ nonisolated enum LLMClient {
     }
 
     static func testConnection(provider: LLMProviderConfig) async throws -> String {
-        let reply = try await streamChat(
+        let useStream = provider.apiFormat != .gemini
+        let reply = try await runWithThinkingFallback(
             provider: provider,
             systemPrompt: "You are a connectivity test endpoint. Reply briefly with OK.",
             messages: [LLMRequestMessage(role: .user, content: "Ping. Reply with OK.")],
-            maxTokens: 32,
+            maxTokens: 1024,
             thinkingLevel: .off,
+            stream: useStream,
+            onThinkingDelta: nil,
             onDelta: { _ in }
         )
         let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,36 +90,65 @@ nonisolated enum LLMClient {
         onThinkingDelta: (@Sendable (String) async -> Void)? = nil,
         onDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> String {
+        try await runWithThinkingFallback(
+            provider: provider,
+            systemPrompt: systemPrompt,
+            messages: messages,
+            maxTokens: maxTokens,
+            thinkingLevel: thinkingLevel,
+            stream: true,
+            onThinkingDelta: onThinkingDelta,
+            onDelta: onDelta
+        )
+    }
+
+    private static func runWithThinkingFallback(
+        provider: LLMProviderConfig,
+        systemPrompt: String,
+        messages: [LLMRequestMessage],
+        maxTokens: Int,
+        thinkingLevel: AIThinkingLevel,
+        stream: Bool,
+        onThinkingDelta: (@Sendable (String) async -> Void)?,
+        onDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> String {
         do {
-            return try await executeStreamChat(
+            return try await executeChat(
                 provider: provider,
                 systemPrompt: systemPrompt,
                 messages: messages,
                 maxTokens: maxTokens,
                 thinkingLevel: thinkingLevel,
+                stream: stream,
+                omitThinkingConfig: false,
                 onThinkingDelta: onThinkingDelta,
                 onDelta: onDelta
             )
-        } catch LLMClientError.httpError(let statusCode, _) where (statusCode == 400 || statusCode == 422) && thinkingLevel != .off {
-            // Automatic silent fallback for non-reasoning models or gateways that reject thinking parameters.
-            return try await executeStreamChat(
+        } catch LLMClientError.httpError(let statusCode, _)
+            where (statusCode == 400 || statusCode == 422) && (thinkingLevel != .off || provider.apiFormat == .gemini) {
+            // Automatic silent fallback for non-reasoning models or gateways that reject thinkingConfig / reasoning_effort.
+            return try await executeChat(
                 provider: provider,
                 systemPrompt: systemPrompt,
                 messages: messages,
                 maxTokens: maxTokens,
                 thinkingLevel: .off,
+                stream: stream,
+                omitThinkingConfig: true,
                 onThinkingDelta: onThinkingDelta,
                 onDelta: onDelta
             )
         }
     }
 
-    private static func executeStreamChat(
+    private static func executeChat(
         provider: LLMProviderConfig,
         systemPrompt: String,
         messages: [LLMRequestMessage],
         maxTokens: Int,
         thinkingLevel: AIThinkingLevel,
+        stream: Bool,
+        omitThinkingConfig: Bool,
         onThinkingDelta: (@Sendable (String) async -> Void)?,
         onDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> String {
@@ -127,7 +162,8 @@ nonisolated enum LLMClient {
             messages: messages,
             maxTokens: maxTokens,
             thinkingLevel: thinkingLevel,
-            stream: true
+            stream: stream,
+            omitThinkingConfig: omitThinkingConfig
         )
 
         let session = makeSession()
@@ -141,7 +177,7 @@ nonisolated enum LLMClient {
         }
 
         guard let http = response as? HTTPURLResponse else {
-            throw LLMClientError.emptyResponse
+            throw LLMClientError.emptyResponse()
         }
 
         if !(200...299).contains(http.statusCode) {
@@ -155,10 +191,10 @@ nonisolated enum LLMClient {
         }
 
         let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
-        let isEventStream = contentType.contains("text/event-stream") || contentType.contains("event-stream")
+        let isEventStream = stream && (contentType.contains("text/event-stream") || contentType.contains("event-stream"))
 
         if !isEventStream {
-            // Graceful fallback when a proxy or local server responds with plain JSON instead of SSE.
+            // Non-streaming response or graceful fallback when a proxy responds with plain JSON instead of SSE.
             var fullData = Data()
             for try await byte in bytes {
                 if Task.isCancelled { throw LLMClientError.cancelled }
@@ -173,7 +209,8 @@ nonisolated enum LLMClient {
                 if !errMsg.isEmpty {
                     throw LLMClientError.httpError(statusCode: http.statusCode, message: errMsg)
                 }
-                throw LLMClientError.emptyResponse
+                let diag = extractDiagnostics(from: fullData, format: provider.apiFormat)
+                throw LLMClientError.emptyResponse(diag)
             }
             await onDelta(text)
             return text
@@ -181,6 +218,7 @@ nonisolated enum LLMClient {
 
         var accumulated = ""
         var rawLinesFallback: [String] = []
+        var lastDiagnostics: String?
 
         do {
             for try await line in bytes.lines {
@@ -199,8 +237,11 @@ nonisolated enum LLMClient {
                             accumulated += content
                             await onDelta(content)
                         }
+                    } else if let data = payload.data(using: .utf8),
+                              let diag = extractDiagnostics(from: data, format: provider.apiFormat) {
+                        lastDiagnostics = diag
                     }
-                } else if trimmed.hasPrefix("{") {
+                } else if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
                     rawLinesFallback.append(trimmed)
                 }
             }
@@ -220,12 +261,14 @@ nonisolated enum LLMClient {
                 if let text = parsed.content, !text.isEmpty {
                     accumulated = text
                     await onDelta(text)
+                } else if lastDiagnostics == nil {
+                    lastDiagnostics = extractDiagnostics(from: data, format: provider.apiFormat)
                 }
             }
         }
 
         if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw LLMClientError.emptyResponse
+            throw LLMClientError.emptyResponse(lastDiagnostics)
         }
         return accumulated
     }
@@ -245,7 +288,8 @@ nonisolated enum LLMClient {
         messages: [LLMRequestMessage],
         maxTokens: Int,
         thinkingLevel: AIThinkingLevel,
-        stream: Bool
+        stream: Bool,
+        omitThinkingConfig: Bool = false
     ) throws -> URLRequest {
         let trimmedBase = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -301,7 +345,7 @@ nonisolated enum LLMClient {
                 "stream": stream,
                 "temperature": 0.4
             ]
-            if let effort = thinkingLevel.openAIReasoningEffort {
+            if !omitThinkingConfig, let effort = thinkingLevel.openAIReasoningEffort {
                 body["reasoning_effort"] = effort
             }
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -353,7 +397,7 @@ nonisolated enum LLMClient {
                 "messages": payloadMessages,
                 "stream": stream
             ]
-            if let budget = thinkingLevel.anthropicBudgetTokens {
+            if !omitThinkingConfig, let budget = thinkingLevel.anthropicBudgetTokens {
                 effectiveMaxTokens = max(maxTokens, budget + 4096)
                 body["thinking"] = [
                     "type": "enabled",
@@ -371,20 +415,31 @@ nonisolated enum LLMClient {
 
         case .gemini:
             let cleanModel = model.hasPrefix("models/") ? String(model.dropFirst(7)) : model
-            let action = stream ? "streamGenerateContent?alt=sse" : "generateContent"
+            let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
+            let action = stream ? "streamGenerateContent" : "generateContent"
             let endpointString: String
             if trimmedBase.contains(":generateContent") || trimmedBase.contains(":streamGenerateContent") {
                 endpointString = trimmedBase
+            } else if trimmedBase.hasSuffix("/models") {
+                endpointString = "\(trimmedBase)/\(encodedModel):\(action)"
+            } else if trimmedBase.hasSuffix("/v1beta")
+                        || trimmedBase.hasSuffix("/v1")
+                        || trimmedBase.hasSuffix("/v1alpha")
+                        || trimmedBase.contains("/v1beta/")
+                        || trimmedBase.contains("/v1/")
+                        || trimmedBase.contains("/v1alpha/") {
+                endpointString = "\(trimmedBase)/models/\(encodedModel):\(action)"
             } else {
-                endpointString = "\(trimmedBase)/models/\(cleanModel):\(action)"
+                endpointString = "\(trimmedBase)/v1beta/models/\(encodedModel):\(action)"
             }
+
             guard var components = URLComponents(string: endpointString) else {
                 throw LLMClientError.invalidURL(endpointString)
             }
-            if !apiKey.isEmpty {
+            if stream && components.path.contains(":streamGenerateContent") {
                 var queryItems = components.queryItems ?? []
-                if !queryItems.contains(where: { $0.name == "key" }) {
-                    queryItems.append(URLQueryItem(name: "key", value: apiKey))
+                if !queryItems.contains(where: { $0.name == "alt" }) {
+                    queryItems.append(URLQueryItem(name: "alt", value: "sse"))
                 }
                 components.queryItems = queryItems
             }
@@ -395,12 +450,19 @@ nonisolated enum LLMClient {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(
+                stream ? "text/event-stream, application/json" : "application/json",
+                forHTTPHeaderField: "Accept"
+            )
+            if !apiKey.isEmpty {
+                req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            }
 
             let contents: [[String: Any]] = messages.map { msg in
                 var parts: [[String: Any]] = msg.images.map { jpeg in
                     [
-                        "inline_data": [
-                            "mime_type": "image/jpeg",
+                        "inlineData": [
+                            "mimeType": "image/jpeg",
                             "data": jpeg.base64EncodedString()
                         ]
                     ]
@@ -413,16 +475,44 @@ nonisolated enum LLMClient {
                     "parts": parts
                 ]
             }
+
+            let lowerModel = cleanModel.lowercased()
+            let isLegacyNonThinking = lowerModel.contains("gemini-1.")
+                || (lowerModel.contains("gemini-2.0") && !lowerModel.contains("thinking"))
+            let isGemini25 = lowerModel.contains("gemini-2.5")
+
+            let effectiveMaxTokens = thinkingLevel == .off
+                ? max(maxTokens, 1024)
+                : max(maxTokens, 16384)
             var generationConfig: [String: Any] = [
-                "temperature": 0.4,
-                "maxOutputTokens": maxTokens
+                "maxOutputTokens": effectiveMaxTokens
             ]
-            if let budget = thinkingLevel.geminiThinkingBudget {
-                generationConfig["thinkingConfig"] = [
-                    "thinkingBudget": budget,
-                    "includeThoughts": true
-                ]
+            if isLegacyNonThinking {
+                generationConfig["temperature"] = 0.4
             }
+
+            if !omitThinkingConfig && !isLegacyNonThinking {
+                if isGemini25 {
+                    if let budget = thinkingLevel.geminiThinkingBudget {
+                        generationConfig["thinkingConfig"] = [
+                            "thinkingBudget": budget,
+                            "includeThoughts": true
+                        ]
+                    } else if !lowerModel.contains("pro") {
+                        generationConfig["thinkingConfig"] = [
+                            "thinkingBudget": 0,
+                            "includeThoughts": false
+                        ]
+                    }
+                } else {
+                    // Gemini 3.x / 4.x (including gemini-4-hydrogen) use thinkingLevel.
+                    generationConfig["thinkingConfig"] = [
+                        "thinkingLevel": thinkingLevel.geminiThinkingLevel,
+                        "includeThoughts": thinkingLevel != .off
+                    ]
+                }
+            }
+
             var body: [String: Any] = [
                 "contents": contents,
                 "generationConfig": generationConfig
@@ -486,7 +576,28 @@ nonisolated enum LLMClient {
     }
 
     private static func extractFullResponse(from data: Data, format: LLMAPIFormat) -> StreamDelta {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let object = try? JSONSerialization.jsonObject(with: data) else {
+            return StreamDelta(content: nil, thinking: nil)
+        }
+
+        if format == .gemini, let chunks = object as? [[String: Any]] {
+            var answers: [String] = []
+            var thoughts: [String] = []
+            for chunk in chunks {
+                if let delta = extractGeminiDelta(from: chunk) {
+                    if let c = delta.content, !c.isEmpty { answers.append(c) }
+                    if let t = delta.thinking, !t.isEmpty { thoughts.append(t) }
+                }
+            }
+            let joinedAnswer = answers.joined()
+            let joinedThinking = thoughts.joined()
+            return StreamDelta(
+                content: joinedAnswer.isEmpty ? nil : joinedAnswer,
+                thinking: joinedThinking.isEmpty ? nil : joinedThinking
+            )
+        }
+
+        guard let json = object as? [String: Any] else {
             return StreamDelta(content: nil, thinking: nil)
         }
 
@@ -546,14 +657,70 @@ nonisolated enum LLMClient {
         )
     }
 
-    private static func extractErrorMessage(from data: Data) -> String {
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+    private static func extractDiagnostics(from data: Data, format: LLMAPIFormat) -> String? {
+        guard format == .gemini,
+              let object = try? JSONSerialization.jsonObject(with: data)
+        else {
+            return nil
+        }
+        let dicts: [[String: Any]]
+        if let single = object as? [String: Any] {
+            dicts = [single]
+        } else if let array = object as? [[String: Any]] {
+            dicts = array
+        } else {
+            return nil
+        }
+
+        for json in dicts.reversed() {
             if let err = json["error"] as? [String: Any],
-               let message = err["message"] as? String {
-                return message
+               let msg = err["message"] as? String, !msg.isEmpty {
+                return msg
             }
-            if let message = json["message"] as? String {
-                return message
+            if let feedback = json["promptFeedback"] as? [String: Any],
+               let blockReason = feedback["blockReason"] as? String, !blockReason.isEmpty {
+                return "请求被安全策略拦截：\(blockReason)"
+            }
+            if let candidates = json["candidates"] as? [[String: Any]],
+               let first = candidates.first,
+               let finishReason = first["finishReason"] as? String,
+               finishReason != "STOP" && finishReason != "FINISH_REASON_UNSPECIFIED" {
+                switch finishReason {
+                case "MAX_TOKENS":
+                    return "输出达到 Token 上限（MAX_TOKENS）"
+                case "SAFETY":
+                    return "回复触发安全过滤（SAFETY）"
+                case "RECITATION":
+                    return "回复触发版权/引用过滤（RECITATION）"
+                default:
+                    return "结束原因：\(finishReason)"
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func extractErrorMessage(from data: Data) -> String {
+        if let object = try? JSONSerialization.jsonObject(with: data) {
+            if let json = object as? [String: Any] {
+                if let err = json["error"] as? [String: Any],
+                   let message = err["message"] as? String, !message.isEmpty {
+                    return message
+                }
+                if let message = json["message"] as? String, !message.isEmpty {
+                    return message
+                }
+            } else if let array = object as? [[String: Any]] {
+                // Gemini :streamGenerateContent returns HTTP 4xx errors wrapped in a JSON array.
+                for item in array {
+                    if let err = item["error"] as? [String: Any],
+                       let message = err["message"] as? String, !message.isEmpty {
+                        return message
+                    }
+                    if let message = item["message"] as? String, !message.isEmpty {
+                        return message
+                    }
+                }
             }
         }
         if let raw = String(data: data, encoding: .utf8) {

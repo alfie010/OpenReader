@@ -603,6 +603,9 @@ nonisolated private enum ICloudGitSyncWorker {
                 enumerator.skipDescendants()
                 continue
             }
+            if fileURL.lastPathComponent.hasSuffix(".local.json") {
+                continue
+            }
 
             let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
             guard values?.isRegularFile == true else { continue }
@@ -630,6 +633,7 @@ nonisolated private enum ICloudGitSyncWorker {
     }
 
     static func computeWorkingDiff(localRoot: URL, localIndexURL: URL) -> WorkingTreeDiffSummary {
+        AISecretsFileStore.migrateAndSanitizeProvidersFile(localRoot: localRoot)
         let index = readLocalIndex(from: localIndexURL) ?? LocalSyncIndex()
         let scanned = scanWorkingTree(localRoot: localRoot, cachedHashes: index.cachedHashes, forceRehash: false)
         let localTree = scanned.tree
@@ -695,6 +699,7 @@ nonisolated private enum ICloudGitSyncWorker {
 
         var localIndex = readLocalIndex(from: localIndexURL) ?? LocalSyncIndex()
         onProgress("正在扫描本地内容…", 0.14)
+        AISecretsFileStore.migrateAndSanitizeProvidersFile(localRoot: localRoot)
 
         let scanned = scanWorkingTree(
             localRoot: localRoot,
@@ -1120,7 +1125,9 @@ nonisolated private enum ICloudGitSyncWorker {
                     map[p.id] = p
                 }
             }
-            let mergedProviders = map.values.sorted { $0.createdAt < $1.createdAt }
+            let mergedProviders = AISecretsFileStore.sanitizedProviders(
+                map.values.sorted { $0.createdAt < $1.createdAt }
+            )
             let activeID = localPayload.activeProviderID ?? remotePayload.activeProviderID ?? mergedProviders.first?.id
             return try? encoder.encode(AIProvidersPayload(providers: mergedProviders, activeProviderID: activeID))
         }
@@ -1213,12 +1220,19 @@ nonisolated private enum ICloudGitSyncWorker {
         localRoot: URL,
         updatedCache: inout [String: CachedFileHash]
     ) throws {
-        let data = try readBlobData(sha256: ref.sha256, in: repoURL)
+        var data = try readBlobData(sha256: ref.sha256, in: repoURL)
+        var effectiveSha = ref.sha256
+        if relPath == "AI/providers.json",
+           let sanitized = AISecretsFileStore.sanitizeProvidersJSONData(data),
+           sanitized.didStripKeys {
+            data = sanitized.data
+            effectiveSha = sha256Hex(of: data)
+        }
         let localURL = localRoot.appendingPathComponent(relPath, isDirectory: false)
         try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: localURL, options: .atomic)
         let mtime = (try? localURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .now
-        updatedCache[relPath] = CachedFileHash(size: Int64(data.count), modifiedAt: mtime, sha256: ref.sha256)
+        updatedCache[relPath] = CachedFileHash(size: Int64(data.count), modifiedAt: mtime, sha256: effectiveSha)
     }
 
     private static func removeLocalFile(localRoot: URL, relPath: String) {

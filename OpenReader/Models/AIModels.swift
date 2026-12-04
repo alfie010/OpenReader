@@ -35,7 +35,15 @@ nonisolated enum LLMAPIFormat: String, Codable, CaseIterable, Identifiable, Hash
         switch self {
         case .openAICompatible: "gpt-4o-mini"
         case .anthropic: "claude-sonnet-4-20250514"
-        case .gemini: "gemini-2.5-flash"
+        case .gemini: "gemini-4-hydrogen"
+        }
+    }
+
+    var apiKeyPlaceholder: String {
+        switch self {
+        case .openAICompatible: "sk-..."
+        case .anthropic: "sk-ant-..."
+        case .gemini: "AIza..."
         }
     }
 }
@@ -74,7 +82,7 @@ struct LLMPresetTemplate: Identifiable, Hashable {
             title: "Gemini",
             apiFormat: .gemini,
             baseURL: "https://generativelanguage.googleapis.com/v1beta",
-            model: "gemini-2.5-flash"
+            model: "gemini-4-hydrogen"
         ),
         LLMPresetTemplate(
             id: "qwen",
@@ -213,6 +221,15 @@ nonisolated enum AIThinkingLevel: String, Codable, CaseIterable, Identifiable, H
         case .low: 2048
         case .medium: 6144
         case .high: 14336
+        }
+    }
+
+    var geminiThinkingLevel: String {
+        switch self {
+        case .off: "MINIMAL"
+        case .low: "LOW"
+        case .medium: "MEDIUM"
+        case .high: "HIGH"
         }
     }
 

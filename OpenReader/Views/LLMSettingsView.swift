@@ -47,7 +47,7 @@ struct LLMSettingsSheetView: View {
                     .buttonStyle(.plain)
                     .padding(.top, 4)
 
-                    Text("支持同时配置多个模型（OpenAI 兼容接口、DeepSeek、Claude、Gemini、通义千问、Kimi、本地 Ollama 等），API Key 仅保存在本机。")
+                    Text("支持同时配置多个模型（OpenAI 兼容接口、DeepSeek、Claude、Gemini、通义千问、Kimi、本地 Ollama 等）。iCloud 仅同步模型配置，API Key 严格留存本机，不会上传至云端。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.secondaryInkColor)
                         .fixedSize(horizontal: false, vertical: true)
@@ -189,6 +189,15 @@ struct LLMSettingsSheetView: View {
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(theme.inkColor, in: Capsule())
+                            }
+
+                            if !provider.isReady {
+                                Text("需填 Key")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Color.orange)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.orange.opacity(0.14), in: Capsule())
                             }
                         }
 
@@ -374,7 +383,7 @@ struct LLMProviderEditorView: View {
                     }
 
                     fieldBlock(title: "显示名称") {
-                        TextField("例如：DeepSeek / GPT-4o / Claude", text: $name)
+                        TextField("例如：Gemini / DeepSeek / Claude", text: $name)
                             .textFieldStyle(.plain)
                             .font(.system(size: 14))
                             .foregroundStyle(theme.inkColor)
@@ -389,13 +398,7 @@ struct LLMProviderEditorView: View {
                             ForEach(LLMAPIFormat.allCases) { format in
                                 let selected = apiFormat == format
                                 Button {
-                                    apiFormat = format
-                                    if baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        baseURL = format.defaultBaseURL
-                                    }
-                                    if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        model = format.defaultModelPlaceholder
-                                    }
+                                    selectAPIFormat(format)
                                 } label: {
                                     Text(format.title)
                                         .font(.system(size: 12, weight: selected ? .semibold : .medium))
@@ -409,6 +412,13 @@ struct LLMProviderEditorView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                        }
+
+                        if apiFormat == .gemini {
+                            Text("采用官方 x-goog-api-key 认证与 v1beta 接口，默认推荐 gemini-4-hydrogen（兼容自定义代理地址）。")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.secondaryInkColor.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
@@ -435,10 +445,10 @@ struct LLMProviderEditorView: View {
                             .autocorrectionDisabled()
                     }
 
-                    fieldBlock(title: draftConfig.isLocalEndpoint ? "API Key（本地模型可留空）" : "API Key") {
+                    fieldBlock(title: draftConfig.isLocalEndpoint ? "API Key（本地模型可留空）" : "API Key（仅存本机，不随 iCloud 同步）") {
                         HStack(spacing: 8) {
                             if showAPIKey {
-                                TextField("sk-...", text: $apiKey)
+                                TextField(apiFormat.apiKeyPlaceholder, text: $apiKey)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 13.5, design: .monospaced))
                                     .foregroundStyle(theme.inkColor)
@@ -447,7 +457,7 @@ struct LLMProviderEditorView: View {
                                     #endif
                                     .autocorrectionDisabled()
                             } else {
-                                SecureField("sk-...", text: $apiKey)
+                                SecureField(apiFormat.apiKeyPlaceholder, text: $apiKey)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 13.5, design: .monospaced))
                                     .foregroundStyle(theme.inkColor)
@@ -525,7 +535,7 @@ struct LLMProviderEditorView: View {
                         Text(message)
                             .font(.system(size: 12))
                             .foregroundStyle(theme.inkColor)
-                            .lineLimit(3)
+                            .lineLimit(4)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
@@ -666,6 +676,38 @@ struct LLMProviderEditorView: View {
                         .strokeBorder(theme.inkColor.opacity(0.08), lineWidth: 0.7)
                 }
         }
+    }
+
+    private func selectAPIFormat(_ format: LLMAPIFormat) {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let knownURLs = Set(
+            LLMPresetTemplate.all.map(\.baseURL).filter { !$0.isEmpty } +
+            LLMAPIFormat.allCases.map(\.defaultBaseURL)
+        )
+        let knownModels = Set(
+            LLMPresetTemplate.all.map(\.model).filter { !$0.isEmpty } +
+            LLMAPIFormat.allCases.map(\.defaultModelPlaceholder) +
+            ["gemini-2.5-flash"]
+        )
+        let knownNames = Set(
+            LLMPresetTemplate.all.map(\.title).filter { !$0.isEmpty } +
+            LLMAPIFormat.allCases.map(\.shortTitle)
+        )
+
+        apiFormat = format
+        if trimmedURL.isEmpty || knownURLs.contains(trimmedURL) {
+            baseURL = format.defaultBaseURL
+        }
+        if trimmedModel.isEmpty || knownModels.contains(trimmedModel) {
+            model = format.defaultModelPlaceholder
+        }
+        if trimmedName.isEmpty || knownNames.contains(trimmedName) {
+            name = format.shortTitle
+        }
+        resetTestStateIfNeeded()
     }
 
     private func applyPreset(_ preset: LLMPresetTemplate) {

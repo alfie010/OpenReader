@@ -1,6 +1,145 @@
 import Foundation
 import Observation
 
+/// Local-only secret storage for LLM API keys (`SyncState/ai_secrets.local.json`).
+/// Kept strictly outside iCloud sync so `AI/providers.json` never contains plaintext API keys.
+nonisolated enum AISecretsFileStore {
+    static let fileName = "ai_secrets.local.json"
+
+    static func secretsURL(forLocalRoot localRoot: URL) -> URL {
+        localRoot
+            .appendingPathComponent("SyncState", isDirectory: true)
+            .appendingPathComponent(fileName, isDirectory: false)
+    }
+
+    static func loadSecrets(from url: URL) -> [UUID: String] {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let rawMap = try? JSONDecoder().decode([String: String].self, from: data)
+        else {
+            return [:]
+        }
+        var result: [UUID: String] = [:]
+        for (k, v) in rawMap {
+            let trimmed = v.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let uuid = UUID(uuidString: k), !trimmed.isEmpty {
+                result[uuid] = trimmed
+            }
+        }
+        return result
+    }
+
+    static func saveSecrets(_ secrets: [UUID: String], to url: URL) {
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var rawMap: [String: String] = [:]
+        for (id, key) in secrets {
+            let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                rawMap[id.uuidString] = trimmed
+            }
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(rawMap) else { return }
+
+        #if os(iOS)
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+        #else
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        #endif
+    }
+
+    static func sanitizedProviders(_ providers: [LLMProviderConfig]) -> [LLMProviderConfig] {
+        providers.map { provider in
+            var clean = provider
+            clean.apiKey = ""
+            return clean
+        }
+    }
+
+    static func sanitizeProvidersJSONData(_ data: Data) -> (data: Data, didStripKeys: Bool)? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(AIProvidersPayload.self, from: data) else {
+            return nil
+        }
+        let hasAnyKey = payload.providers.contains {
+            !$0.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard hasAnyKey else {
+            return (data, false)
+        }
+        let cleanPayload = AIProvidersPayload(
+            providers: sanitizedProviders(payload.providers),
+            activeProviderID: payload.activeProviderID
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let cleanData = try? encoder.encode(cleanPayload) else {
+            return nil
+        }
+        return (cleanData, true)
+    }
+
+    /// Migrates any legacy plaintext API keys found in `AI/providers.json` into
+    /// `SyncState/ai_secrets.local.json`, then rewrites `AI/providers.json` with empty `apiKey` fields.
+    static func migrateAndSanitizeProvidersFile(localRoot: URL) {
+        let providersURL = localRoot
+            .appendingPathComponent("AI", isDirectory: true)
+            .appendingPathComponent("providers.json", isDirectory: false)
+        guard FileManager.default.fileExists(atPath: providersURL.path),
+              let data = try? Data(contentsOf: providersURL)
+        else {
+            return
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(AIProvidersPayload.self, from: data) else {
+            return
+        }
+
+        let legacyKeys = payload.providers.compactMap { provider -> (UUID, String)? in
+            let key = provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            return key.isEmpty ? nil : (provider.id, key)
+        }
+        guard !legacyKeys.isEmpty else { return }
+
+        let sURL = secretsURL(forLocalRoot: localRoot)
+        var secrets = loadSecrets(from: sURL)
+        var didUpdateSecrets = false
+        for (id, key) in legacyKeys {
+            if secrets[id]?.isEmpty ?? true {
+                secrets[id] = key
+                didUpdateSecrets = true
+            }
+        }
+        if didUpdateSecrets {
+            saveSecrets(secrets, to: sURL)
+        }
+
+        let cleanPayload = AIProvidersPayload(
+            providers: sanitizedProviders(payload.providers),
+            activeProviderID: payload.activeProviderID
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        if let cleanData = try? encoder.encode(cleanPayload) {
+            #if os(iOS)
+            try? cleanData.write(to: providersURL, options: [.atomic, .completeFileProtection])
+            #else
+            try? cleanData.write(to: providersURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: providersURL.path)
+            #endif
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class AIStore {
@@ -9,7 +148,9 @@ final class AIStore {
     private(set) var revision = 0
 
     private let rootDirectory: URL
+    private let localRootDirectory: URL
     private let providersURL: URL
+    private let secretsURL: URL
     private let chatsDirectory: URL
     private let fileManager = FileManager.default
     private var loadedBooks: Set<UUID> = []
@@ -17,7 +158,9 @@ final class AIStore {
 
     init(directoryURL: URL) {
         self.rootDirectory = directoryURL
+        self.localRootDirectory = directoryURL.deletingLastPathComponent()
         self.providersURL = directoryURL.appendingPathComponent("providers.json", isDirectory: false)
+        self.secretsURL = AISecretsFileStore.secretsURL(forLocalRoot: localRootDirectory)
         self.chatsDirectory = directoryURL.appendingPathComponent("Chats", isDirectory: true)
         try? fileManager.createDirectory(at: chatsDirectory, withIntermediateDirectories: true)
         loadProviders()
@@ -48,6 +191,16 @@ final class AIStore {
         normalized.updatedAt = .now
 
         if let index = providers.firstIndex(where: { $0.id == normalized.id }) {
+            let existing = providers[index]
+            let metadataChanged = existing.name != normalized.name
+                || existing.apiFormat != normalized.apiFormat
+                || existing.baseURL != normalized.baseURL
+                || existing.model != normalized.model
+                || existing.systemPrompt != normalized.systemPrompt
+            if !metadataChanged {
+                // Local-only API key update should not dirty synced metadata timestamps.
+                normalized.updatedAt = existing.updatedAt
+            }
             providers[index] = normalized
         } else {
             providers.append(normalized)
@@ -235,6 +388,8 @@ final class AIStore {
     }
 
     private func loadProviders() {
+        AISecretsFileStore.migrateAndSanitizeProvidersFile(localRoot: localRootDirectory)
+
         guard fileManager.fileExists(atPath: providersURL.path),
               let data = try? Data(contentsOf: providersURL)
         else {
@@ -243,7 +398,12 @@ final class AIStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let payload = try? decoder.decode(AIProvidersPayload.self, from: data) {
-            providers = payload.providers
+            let localSecrets = AISecretsFileStore.loadSecrets(from: secretsURL)
+            providers = payload.providers.map { provider in
+                var hydrated = provider
+                hydrated.apiKey = localSecrets[provider.id] ?? ""
+                return hydrated
+            }
             if let activeID = payload.activeProviderID,
                providers.contains(where: { $0.id == activeID }) {
                 activeProviderID = activeID
@@ -254,22 +414,36 @@ final class AIStore {
     }
 
     private func persistProviders() {
-        let payload = AIProvidersPayload(providers: providers, activeProviderID: activeProviderID)
-        let url = providersURL
-        let dir = rootDirectory
-        Task.detached(priority: .utility) {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
-            guard let data = try? encoder.encode(payload) else { return }
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            #if os(iOS)
-            try? data.write(to: url, options: [.atomic, .completeFileProtection])
-            #else
-            try? data.write(to: url, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            #endif
+        // 1. Save API keys strictly in local-only SyncState (never synced to iCloud).
+        var secrets: [UUID: String] = [:]
+        for provider in providers {
+            let key = provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty {
+                secrets[provider.id] = key
+            }
         }
+        AISecretsFileStore.saveSecrets(secrets, to: secretsURL)
+
+        // 2. Write sanitized provider metadata (apiKey always stripped) to AI/providers.json.
+        let cleanPayload = AIProvidersPayload(
+            providers: AISecretsFileStore.sanitizedProviders(providers),
+            activeProviderID: activeProviderID
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(cleanPayload) else { return }
+
+        try? fileManager.createDirectory(at: rootDirectory, withIntermediateDirectories: true)
+        if let existing = try? Data(contentsOf: providersURL), existing == data {
+            return
+        }
+        #if os(iOS)
+        try? data.write(to: providersURL, options: [.atomic, .completeFileProtection])
+        #else
+        try? data.write(to: providersURL, options: .atomic)
+        try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: providersURL.path)
+        #endif
     }
 
     private func persistConversation(_ conversation: BookAIConversation) {
