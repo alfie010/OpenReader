@@ -111,6 +111,7 @@ struct NotebookEditorView: View {
                             }
                             .frame(width: stageSize.width, height: stageSize.height)
                         }
+                        .zIndex(0)
 
                         // Floating top & bottom chrome
                         VStack {
@@ -121,6 +122,7 @@ struct NotebookEditorView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
                         .padding(.bottom, 14)
+                        .zIndex(2)
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: "note.text")

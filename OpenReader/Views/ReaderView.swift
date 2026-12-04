@@ -68,6 +68,8 @@ struct ReaderView: View {
     @State private var activeFloatingNotebookID: UUID?
     @State private var floatingNoteContext: FloatingNoteContextBadge = .wholeBook
     @State private var activeFloatingAnnotationID: UUID?
+    @State private var floatingNotebookPageIndex = 0
+    @State private var isFloatingNotebookDockedAsSidebar = false
     @State private var bindNoteTarget: BindNoteTarget?
     @FocusState private var isKeyboardFocused: Bool
 
@@ -138,8 +140,15 @@ struct ReaderView: View {
             pdfNoteEditorContext != nil
     }
 
+    private var hasValidFloatingNotebook: Bool {
+        guard let id = activeFloatingNotebookID else { return false }
+        let _ = library.notebookStore.revision
+        return library.notebookStore.notebook(id: id) != nil
+    }
+
     private var isShowingRightSidebar: Bool {
-        isLandscapeSidebarMode && hasActiveRightSidebarPanel
+        (isLandscapeSidebarMode && hasActiveRightSidebarPanel)
+            || (isFloatingNotebookDockedAsSidebar && hasValidFloatingNotebook && latestOuterWidth >= 640)
     }
 
     private func closeAllSidebarPanels() {
@@ -176,10 +185,16 @@ struct ReaderView: View {
     var body: some View {
         GeometryReader { outerProxy in
             let sidebarEligible = outerProxy.size.width > outerProxy.size.height && outerProxy.size.width >= 760
+            let notebookSidebarEligible = outerProxy.size.width >= 640
+            let showDockedNotebookSidebar = notebookSidebarEligible
+                && isFloatingNotebookDockedAsSidebar
+                && hasValidFloatingNotebook
             let showDockedLeftSidebar = sidebarEligible && isLeftLibrarySidebarPresented
-            let showSidebar = sidebarEligible && hasActiveRightSidebarPanel
+            let showSidebar = (sidebarEligible && hasActiveRightSidebarPanel) || showDockedNotebookSidebar
             let leftSidebarWidth = min(max(outerProxy.size.width * 0.27, 276), 320)
-            let sidebarWidth = min(max(outerProxy.size.width * 0.36, 360), 440)
+            let sidebarWidth: CGFloat = sidebarEligible
+                ? min(max(outerProxy.size.width * 0.36, 360), 440)
+                : min(max(outerProxy.size.width * 0.44, 320), 380)
 
             ZStack {
                 readerBackground
@@ -545,13 +560,24 @@ struct ReaderView: View {
                 .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: showDockedLeftSidebar)
 
                 if let floatingID = activeFloatingNotebookID,
-                   library.notebookStore.notebook(id: floatingID) != nil {
+                   library.notebookStore.notebook(id: floatingID) != nil,
+                   !showDockedNotebookSidebar {
                     FloatingNotebookOverlay(
                         notebookID: floatingID,
                         contextBadge: floatingNoteContext,
+                        pageIndex: $floatingNotebookPageIndex,
                         containerSize: outerProxy.size,
                         safeAreaInsets: outerProxy.safeAreaInsets,
                         theme: theme,
+                        onDockToRightSidebar: notebookSidebarEligible ? {
+                            withAnimation(.snappy(duration: 0.28, extraBounce: 0.02)) {
+                                closeAllSidebarPanels()
+                                if latestOuterWidth < 1240 {
+                                    isLeftLibrarySidebarPresented = false
+                                }
+                                isFloatingNotebookDockedAsSidebar = true
+                            }
+                        } : nil,
                         onOpenStandalone: {
                             saveTask?.cancel()
                             saveProgress()
@@ -564,6 +590,7 @@ struct ReaderView: View {
                             withAnimation(.snappy(duration: 0.22)) {
                                 activeFloatingNotebookID = nil
                                 activeFloatingAnnotationID = nil
+                                isFloatingNotebookDockedAsSidebar = false
                             }
                         }
                     )
@@ -727,6 +754,35 @@ struct ReaderView: View {
             annotationsPanelView(isSidebar: true)
         } else if isPDFAnnotationsListPresented {
             pdfAnnotationsPanelView(isSidebar: true)
+        } else if isFloatingNotebookDockedAsSidebar,
+                  let floatingID = activeFloatingNotebookID,
+                  library.notebookStore.notebook(id: floatingID) != nil {
+            DockedNotebookSidebarView(
+                notebookID: floatingID,
+                contextBadge: floatingNoteContext,
+                pageIndex: $floatingNotebookPageIndex,
+                theme: theme,
+                onSwitchToFloating: {
+                    withAnimation(.snappy(duration: 0.26, extraBounce: 0.02)) {
+                        isFloatingNotebookDockedAsSidebar = false
+                    }
+                },
+                onOpenStandalone: {
+                    saveTask?.cancel()
+                    saveProgress()
+                    onSelectNotebook?(floatingID)
+                },
+                onChangeBinding: {
+                    openChangeBindingForActiveFloatingNote()
+                },
+                onClose: {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        isFloatingNotebookDockedAsSidebar = false
+                        activeFloatingNotebookID = nil
+                        activeFloatingAnnotationID = nil
+                    }
+                }
+            )
         }
     }
 

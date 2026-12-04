@@ -258,6 +258,7 @@ struct NotebookPageCanvasView: View {
                     .frame(width: size.width, height: size.height)
                     .scaleEffect(vp.scale)
                     .offset(vp.offset)
+                    .allowsHitTesting(false)
 
                 #if canImport(PencilKit) && canImport(UIKit)
                 if interactive {
@@ -341,6 +342,7 @@ struct NotebookPageCanvasView: View {
             .frame(width: size.width, height: size.height)
             .background(paperTone.backgroundColor)
             .clipped()
+            .contentShape(Rectangle())
         }
     }
 }
@@ -377,6 +379,10 @@ private struct NotebookPKStaticOverlay: View {
 private final class NotebookPKContainerView: UIView {
     var onLayoutReady: ((CGSize) -> Void)?
     private var lastReportedSize: CGSize = .zero
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.contains(point)
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -427,6 +433,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
         let canvas = PKCanvasView(frame: .zero)
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
+        canvas.clipsToBounds = true
         canvas.isScrollEnabled = false
         canvas.bounces = false
         canvas.bouncesZoom = false

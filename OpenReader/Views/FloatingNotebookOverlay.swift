@@ -28,15 +28,16 @@ enum FloatingNoteContextBadge: Equatable {
 struct FloatingNotebookOverlay: View {
     let notebookID: UUID
     let contextBadge: FloatingNoteContextBadge
+    @Binding var pageIndex: Int
     let containerSize: CGSize
     let safeAreaInsets: EdgeInsets
     let theme: ReaderTheme
+    var onDockToRightSidebar: (() -> Void)? = nil
     let onOpenStandalone: () -> Void
     let onChangeBinding: () -> Void
     let onClose: () -> Void
 
     @Environment(LibraryStore.self) private var library
-    @State private var pageIndex = 0
     @State private var toolController = HandwritingToolController()
     @State private var viewport = NotebookViewportState()
 
@@ -59,7 +60,7 @@ struct FloatingNotebookOverlay: View {
         return library.notebookStore.notebook(id: notebookID)
     }
 
-    private var minCardSize: CGSize { CGSize(width: 328, height: 320) }
+    private var minCardSize: CGSize { CGSize(width: 348, height: 320) }
 
     private var maxCardSize: CGSize {
         let maxW = max(minCardSize.width, min(540, containerSize.width - 36))
@@ -123,18 +124,32 @@ struct FloatingNotebookOverlay: View {
     private func floatingCard(for notebook: ReaderNotebook) -> some View {
         VStack(spacing: 0) {
             cardHeader(for: notebook)
+                .zIndex(2)
 
             if case .annotation(let quote) = contextBadge, !quote.isEmpty {
                 annotationQuoteStrip(quote)
+                    .zIndex(2)
             }
 
-            compactToolStrip(for: notebook)
+            NotebookCompactToolStrip(
+                notebook: notebook,
+                pageIndex: $pageIndex,
+                toolController: toolController,
+                theme: theme,
+                onAddPage: {
+                    if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                        pageIndex = newIdx
+                    }
+                }
+            )
+            .zIndex(2)
 
             Rectangle()
                 .fill(theme.inkColor.opacity(0.08))
                 .frame(height: 0.6)
+                .zIndex(2)
 
-            // Handwritable paper canvas (supports pinch zoom & pan)
+            // Handwritable paper canvas (supports pinch zoom & pan; strictly clipped to zIndex 0)
             NotebookPageCanvasView(
                 notebookID: notebook.id,
                 pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
@@ -148,6 +163,7 @@ struct FloatingNotebookOverlay: View {
             .overlay(alignment: .bottomTrailing) {
                 resizeGrabber
             }
+            .zIndex(0)
         }
         .background(notebook.paperTone.backgroundColor)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -226,6 +242,19 @@ struct FloatingNotebookOverlay: View {
                 .buttonStyle(.plain)
                 .help("更换或解除绑定笔记")
 
+                if let onDockToRightSidebar {
+                    Button(action: onDockToRightSidebar) {
+                        Image(systemName: "sidebar.right")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.inkColor.opacity(0.82))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("停靠为右侧栏窗口")
+                    .accessibilityLabel("停靠为右侧栏窗口")
+                }
+
                 Button(action: onOpenStandalone) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11.5, weight: .medium))
@@ -280,130 +309,6 @@ struct FloatingNotebookOverlay: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(theme.inkColor.opacity(0.035))
-    }
-
-    private func compactToolStrip(for notebook: ReaderNotebook) -> some View {
-        HStack(spacing: 5) {
-            // Pen / Marker / Eraser
-            HStack(spacing: 2) {
-                ForEach(HandwritingToolKind.allCases) { kind in
-                    let active = toolController.tool == kind
-                    Button {
-                        toolController.tool = kind
-                    } label: {
-                        Image(systemName: kind.systemImage)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.78))
-                            .frame(width: 24, height: 22)
-                            .background {
-                                if active {
-                                    Capsule().fill(theme.accentColor)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if toolController.tool != .eraser {
-                Rectangle()
-                    .fill(theme.inkColor.opacity(0.12))
-                    .frame(width: 0.7, height: 14)
-
-                HStack(spacing: 4) {
-                    ForEach(HandwritingInkColor.allCases) { color in
-                        Button {
-                            toolController.inkColor = color
-                        } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(hex: color.hex))
-                                    .frame(width: 13, height: 13)
-                                if toolController.inkColor == color {
-                                    Circle()
-                                        .strokeBorder(theme.inkColor, lineWidth: 1.4)
-                                        .frame(width: 17, height: 17)
-                                }
-                            }
-                            .frame(width: 18, height: 18)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            #if canImport(UIKit)
-            Button {
-                toolController.toggleFingerDrawingManually()
-            } label: {
-                Image(systemName: toolController.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(
-                        toolController.allowFingerDrawing ? theme.accentColor : theme.inkColor.opacity(0.45)
-                    )
-                    .frame(width: 22, height: 22)
-                    .background {
-                        if toolController.allowFingerDrawing {
-                            Circle().fill(theme.accentColor.opacity(0.14))
-                        }
-                    }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(toolController.allowFingerDrawing ? "关闭手指绘制（仅 Pencil 绘制）" : "开启手指绘制")
-            #endif
-
-            // Undo & Clear
-            Button {
-                toolController.triggerUndo()
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.inkColor.opacity(toolController.canUndo ? 0.85 : 0.28))
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .disabled(!toolController.canUndo)
-
-            // Page switcher
-            HStack(spacing: 2) {
-                Button {
-                    if pageIndex > 0 { pageIndex -= 1 }
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
-                        .frame(width: 18, height: 22)
-                }
-                .buttonStyle(.plain)
-                .disabled(pageIndex <= 0)
-
-                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(theme.secondaryInkColor)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                Button {
-                    if pageIndex + 1 < notebook.pageCount {
-                        pageIndex += 1
-                    } else if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                        pageIndex = newIdx
-                    }
-                } label: {
-                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.accentColor)
-                        .frame(width: 18, height: 22)
-                }
-                .buttonStyle(.plain)
-                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(theme.pageColor.opacity(0.86))
     }
 
     // MARK: - Docked Edge Tab (Drag to Edge to Hide)
@@ -600,7 +505,7 @@ struct FloatingNotebookOverlay: View {
     private func initializeGeometryIfNeeded() {
         guard !hasInitializedGeometry, containerSize.width > 100, containerSize.height > 100 else { return }
         hasInitializedGeometry = true
-        let defaultW = min(max(containerSize.width * 0.42, 344), 410)
+        let defaultW = min(max(containerSize.width * 0.44, 360), 420)
         let defaultH = min(max(containerSize.height * 0.48, 380), 500)
         cardSize = CGSize(width: defaultW, height: defaultH)
         let initialCenter = CGPoint(
@@ -624,5 +529,356 @@ struct FloatingNotebookOverlay: View {
             dockedEdge = nil
             cardCenter = clampedCenter(for: cardCenter, size: clampedSize)
         }
+    }
+}
+
+// MARK: - Shared Compact Handwriting Tool Strip
+
+private struct NotebookCompactToolStrip: View {
+    let notebook: ReaderNotebook
+    @Binding var pageIndex: Int
+    @Bindable var toolController: HandwritingToolController
+    let theme: ReaderTheme
+    let onAddPage: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            // Pen / Marker / Eraser
+            HStack(spacing: 2) {
+                ForEach(HandwritingToolKind.allCases) { kind in
+                    let active = toolController.tool == kind
+                    Button {
+                        toolController.tool = kind
+                    } label: {
+                        Image(systemName: kind.systemImage)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.78))
+                            .frame(width: 24, height: 22)
+                            .background {
+                                if active {
+                                    Capsule().fill(theme.accentColor)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if toolController.tool != .eraser {
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.12))
+                    .frame(width: 0.7, height: 14)
+
+                HStack(spacing: 4) {
+                    ForEach(HandwritingInkColor.allCases) { color in
+                        Button {
+                            toolController.inkColor = color
+                        } label: {
+                            ZStack {
+                                Circle()
+                                    .fill(Color(hex: color.hex))
+                                    .frame(width: 13, height: 13)
+                                if toolController.inkColor == color {
+                                    Circle()
+                                        .strokeBorder(theme.inkColor, lineWidth: 1.4)
+                                        .frame(width: 17, height: 17)
+                                }
+                            }
+                            .frame(width: 18, height: 18)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            #if canImport(UIKit)
+            Button {
+                toolController.toggleFingerDrawingManually()
+            } label: {
+                Image(systemName: toolController.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(
+                        toolController.allowFingerDrawing ? theme.accentColor : theme.inkColor.opacity(0.45)
+                    )
+                    .frame(width: 22, height: 22)
+                    .background {
+                        if toolController.allowFingerDrawing {
+                            Circle().fill(theme.accentColor.opacity(0.14))
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(toolController.allowFingerDrawing ? "关闭手指绘制（仅 Pencil 绘制）" : "开启手指绘制")
+            #endif
+
+            // Undo
+            Button {
+                toolController.triggerUndo()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.inkColor.opacity(toolController.canUndo ? 0.85 : 0.28))
+                    .frame(width: 22, height: 22)
+            }
+            .buttonStyle(.plain)
+            .disabled(!toolController.canUndo)
+
+            // Page switcher
+            HStack(spacing: 2) {
+                Button {
+                    if pageIndex > 0 { pageIndex -= 1 }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(pageIndex <= 0)
+
+                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Button {
+                    if pageIndex + 1 < notebook.pageCount {
+                        pageIndex += 1
+                    } else {
+                        onAddPage()
+                    }
+                } label: {
+                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(theme.pageColor.opacity(0.88))
+    }
+}
+
+// MARK: - Right-Sidebar Docked Handwritable Notebook Panel (Matches AI Q&A Sidebar)
+
+struct DockedNotebookSidebarView: View {
+    let notebookID: UUID
+    let contextBadge: FloatingNoteContextBadge
+    @Binding var pageIndex: Int
+    let theme: ReaderTheme
+    let onSwitchToFloating: () -> Void
+    let onOpenStandalone: () -> Void
+    let onChangeBinding: () -> Void
+    let onClose: () -> Void
+
+    @Environment(LibraryStore.self) private var library
+    @State private var toolController = HandwritingToolController()
+    @State private var viewport = NotebookViewportState()
+    @State private var isShowingPaperPicker = false
+    @State private var isRenaming = false
+    @State private var renameDraft = ""
+
+    private var notebook: ReaderNotebook? {
+        let _ = library.notebookStore.revision
+        return library.notebookStore.notebook(id: notebookID)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let notebook {
+                sidebarHeader(for: notebook)
+                    .zIndex(2)
+
+                if case .annotation(let quote) = contextBadge, !quote.isEmpty {
+                    HStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(theme.accentColor)
+                            .frame(width: 2.5, height: 14)
+                        Text(quote)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.secondaryInkColor)
+                            .lineLimit(2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(theme.inkColor.opacity(0.035))
+                    .zIndex(2)
+                }
+
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.07))
+                    .frame(height: 0.6)
+                    .zIndex(2)
+
+                NotebookCompactToolStrip(
+                    notebook: notebook,
+                    pageIndex: $pageIndex,
+                    toolController: toolController,
+                    theme: theme,
+                    onAddPage: {
+                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                            pageIndex = newIdx
+                        }
+                    }
+                )
+                .zIndex(2)
+
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.08))
+                    .frame(height: 0.6)
+                    .zIndex(2)
+
+                NotebookPageCanvasView(
+                    notebookID: notebook.id,
+                    pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
+                    paperTemplate: notebook.paperTemplate,
+                    paperTone: notebook.paperTone,
+                    store: library.notebookStore,
+                    toolController: toolController,
+                    viewport: viewport,
+                    interactive: true
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 0,
+                        bottomLeadingRadius: 20,
+                        bottomTrailingRadius: 20,
+                        topTrailingRadius: 0,
+                        style: .continuous
+                    )
+                )
+                .zIndex(0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .readerPanelSurface(theme: theme, isSidebar: true)
+        .ignoresSafeArea(.keyboard)
+        .preferredColorScheme(theme.preferredColorScheme)
+        .tint(theme.accentColor)
+        .onAppear {
+            toolController.applyDefaultFingerDrawingPolicy()
+        }
+        .onChange(of: notebookID) { _, _ in
+            pageIndex = 0
+            viewport.reset()
+        }
+        .onChange(of: pageIndex) { _, _ in
+            viewport.reset()
+        }
+        .alert("重命名笔记", isPresented: $isRenaming) {
+            TextField("笔记名称", text: $renameDraft)
+            Button("取消", role: .cancel) {}
+            Button("保存") {
+                library.notebookStore.renameNotebook(notebookID, title: renameDraft)
+            }
+        }
+    }
+
+    private func sidebarHeader(for notebook: ReaderNotebook) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(contextBadge.label)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(theme.accentColor.opacity(0.13)))
+
+                    Text(notebook.paperTemplate.title)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(theme.secondaryInkColor)
+                }
+
+                Text(notebook.title)
+                    .font(.system(size: 15, weight: .semibold, design: .serif))
+                    .foregroundStyle(theme.inkColor)
+                    .lineLimit(1)
+                    .onTapGesture(count: 2) {
+                        renameDraft = notebook.title
+                        isRenaming = true
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 3) {
+                Button {
+                    isShowingPaperPicker.toggle()
+                } label: {
+                    Image(systemName: notebook.paperTemplate.systemImage)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.84))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("纸张材质")
+                .popover(isPresented: $isShowingPaperPicker, arrowEdge: .top) {
+                    NotePaperPickerView(
+                        template: Binding(
+                            get: { notebook.paperTemplate },
+                            set: { library.notebookStore.updatePaper(notebook.id, template: $0) }
+                        ),
+                        tone: Binding(
+                            get: { notebook.paperTone },
+                            set: { library.notebookStore.updatePaper(notebook.id, tone: $0) }
+                        ),
+                        theme: theme
+                    )
+                }
+
+                Button(action: onChangeBinding) {
+                    Image(systemName: "link")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.84))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("更换或解除绑定笔记")
+
+                Button(action: onSwitchToFloating) {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.84))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("切换为悬浮窗")
+                .accessibilityLabel("切换为悬浮窗")
+
+                Button(action: onOpenStandalone) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.84))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("单独全屏打开笔记")
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 28, height: 28)
+                        .liquidGlassCircle(interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭笔记侧栏")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
     }
 }
