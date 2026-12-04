@@ -26,18 +26,34 @@ final class NotebookViewportState {
         "\(Int((scale * 100).rounded()))%"
     }
 
-    func clampOffset(_ proposed: CGSize, scale: CGFloat, viewportSize: CGSize) -> CGSize {
+    func clampOffset(
+        _ proposed: CGSize,
+        scale: CGFloat,
+        pageSize: CGSize,
+        viewportSize: CGSize
+    ) -> CGSize {
         guard scale > 1.005 else { return .zero }
-        let maxX = max(0, (viewportSize.width * scale - viewportSize.width) * 0.5 + 32)
-        let maxY = max(0, (viewportSize.height * scale - viewportSize.height) * 0.5 + 32)
+        let scaledW = pageSize.width * scale
+        let scaledH = pageSize.height * scale
+        let isFullStage = viewportSize.width > pageSize.width + 8 || viewportSize.height > pageSize.height + 8
+        let allowanceX: CGFloat = isFullStage ? min(pageSize.width * 0.24 * scale, 160) : 32
+        let allowanceY: CGFloat = isFullStage ? min(pageSize.height * 0.20 * scale, 140) : 32
+        let maxX = max(allowanceX * 0.4, (scaledW - viewportSize.width) * 0.5 + allowanceX)
+        let maxY = max(allowanceY * 0.4, (scaledH - viewportSize.height) * 0.5 + allowanceY)
         return CGSize(
             width: min(max(proposed.width, -maxX), maxX),
             height: min(max(proposed.height, -maxY), maxY)
         )
     }
 
-    func setScale(_ newScale: CGFloat, anchor: CGPoint, viewportSize: CGSize) {
+    func setScale(
+        _ newScale: CGFloat,
+        anchor: CGPoint,
+        pageSize: CGSize? = nil,
+        viewportSize: CGSize
+    ) {
         let clamped = min(max(newScale, Self.minScale), Self.maxScale)
+        let effectivePage = pageSize ?? viewportSize
         let ratio = clamped / max(scale, 0.01)
         let cx = viewportSize.width * 0.5
         let cy = viewportSize.height * 0.5
@@ -46,22 +62,23 @@ final class NotebookViewportState {
             height: (anchor.y - cy) - (anchor.y - cy - offset.height) * ratio
         )
         scale = clamped
-        offset = clampOffset(proposed, scale: clamped, viewportSize: viewportSize)
+        offset = clampOffset(proposed, scale: clamped, pageSize: effectivePage, viewportSize: viewportSize)
     }
 
-    func pan(by delta: CGSize, viewportSize: CGSize) {
+    func pan(by delta: CGSize, pageSize: CGSize? = nil, viewportSize: CGSize) {
         guard scale > 1.005 else {
             offset = .zero
             return
         }
+        let effectivePage = pageSize ?? viewportSize
         let proposed = CGSize(width: offset.width + delta.width, height: offset.height + delta.height)
-        offset = clampOffset(proposed, scale: scale, viewportSize: viewportSize)
+        offset = clampOffset(proposed, scale: scale, pageSize: effectivePage, viewportSize: viewportSize)
     }
 
-    func stepZoom(by delta: CGFloat, viewportSize: CGSize) {
+    func stepZoom(by delta: CGFloat, pageSize: CGSize? = nil, viewportSize: CGSize) {
         let target = min(max(((scale + delta) * 4).rounded() / 4, Self.minScale), Self.maxScale)
         let center = CGPoint(x: viewportSize.width * 0.5, y: viewportSize.height * 0.5)
-        setScale(target, anchor: center, viewportSize: viewportSize)
+        setScale(target, anchor: center, pageSize: pageSize ?? viewportSize, viewportSize: viewportSize)
     }
 
     func reset() {
@@ -241,6 +258,12 @@ struct NotebookPageCanvasView: View {
     let store: NotebookStore
     var toolController: HandwritingToolController
     var viewport: NotebookViewportState? = nil
+    /// Optional unzoomed page size centered inside a larger full-bleed stage (like PDF reader).
+    /// When `nil`, the paper fills the entire container bounds.
+    var basePageSize: CGSize? = nil
+    var stageBackgroundColor: Color? = nil
+    var showsPaperCardChrome: Bool = false
+    var resetPillBottomPadding: CGFloat = 10
     var interactive: Bool = true
 
     @State private var fallbackViewport = NotebookViewportState()
@@ -251,11 +274,29 @@ struct NotebookPageCanvasView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
+            let stageSize = proxy.size
+            let pageSize = basePageSize ?? stageSize
             let vp = activeViewport
+            let paperCornerRadius: CGFloat = showsPaperCardChrome ? 14 : 0
+
             ZStack {
+                (stageBackgroundColor ?? paperTone.backgroundColor)
+                    .allowsHitTesting(false)
+
                 NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
-                    .frame(width: size.width, height: size.height)
+                    .frame(width: pageSize.width, height: pageSize.height)
+                    .clipShape(RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous))
+                    .overlay {
+                        if showsPaperCardChrome {
+                            RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
+                        }
+                    }
+                    .shadow(
+                        color: showsPaperCardChrome ? Color.black.opacity(paperTone.isDark ? 0.36 : 0.11) : .clear,
+                        radius: showsPaperCardChrome ? 18 : 0,
+                        y: showsPaperCardChrome ? 8 : 0
+                    )
                     .scaleEffect(vp.scale)
                     .offset(vp.offset)
                     .allowsHitTesting(false)
@@ -265,7 +306,8 @@ struct NotebookPageCanvasView: View {
                     NotebookPKCanvasRepresentable(
                         notebookID: notebookID,
                         pageIndex: pageIndex,
-                        displaySize: size,
+                        stageSize: stageSize,
+                        pageSize: pageSize,
                         isDarkPaper: paperTone.isDark,
                         store: store,
                         toolController: toolController,
@@ -274,7 +316,7 @@ struct NotebookPageCanvasView: View {
                 } else {
                     NotebookPKStaticOverlay(
                         drawingData: store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
-                        displaySize: size,
+                        displaySize: pageSize,
                         revision: store.drawingRevision
                     )
                     .scaleEffect(vp.scale)
@@ -285,7 +327,8 @@ struct NotebookPageCanvasView: View {
                     NotebookMacInkCanvas(
                         notebookID: notebookID,
                         pageIndex: pageIndex,
-                        displaySize: size,
+                        stageSize: stageSize,
+                        pageSize: pageSize,
                         store: store,
                         toolController: toolController,
                         viewport: vp
@@ -293,7 +336,7 @@ struct NotebookPageCanvasView: View {
                 } else {
                     NotebookMacStaticOverlay(
                         strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
-                        displaySize: size
+                        displaySize: pageSize
                     )
                     .scaleEffect(vp.scale)
                     .offset(vp.offset)
@@ -330,8 +373,8 @@ struct NotebookPageCanvasView: View {
                                 .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
                             }
                             .buttonStyle(.plain)
-                            .padding(.leading, 10)
-                            .padding(.bottom, 10)
+                            .padding(.leading, showsPaperCardChrome ? 18 : 10)
+                            .padding(.bottom, resetPillBottomPadding)
 
                             Spacer()
                         }
@@ -339,8 +382,7 @@ struct NotebookPageCanvasView: View {
                     .transition(.opacity)
                 }
             }
-            .frame(width: size.width, height: size.height)
-            .background(paperTone.backgroundColor)
+            .frame(width: stageSize.width, height: stageSize.height)
             .clipped()
             .contentShape(Rectangle())
         }
@@ -414,7 +456,8 @@ private final class NotebookPKContainerView: UIView {
 private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
     let notebookID: UUID
     let pageIndex: Int
-    let displaySize: CGSize
+    let stageSize: CGSize
+    let pageSize: CGSize
     let isDarkPaper: Bool
     let store: NotebookStore
     var toolController: HandwritingToolController
@@ -515,12 +558,13 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
         container.addGestureRecognizer(pencilHoverDetector)
 
         container.onLayoutReady = { [weak coordinator] size in
-            coordinator?.handleCanvasLayoutReady(size: size)
+            coordinator?.handleCanvasLayoutReady(stageSize: size)
         }
         coordinator.configure(
             notebookID: notebookID,
             pageIndex: pageIndex,
-            displaySize: displaySize,
+            stageSize: stageSize,
+            pageSize: pageSize,
             isDarkPaper: isDarkPaper,
             viewport: viewport
         )
@@ -532,7 +576,8 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
         context.coordinator.configure(
             notebookID: notebookID,
             pageIndex: pageIndex,
-            displaySize: displaySize,
+            stageSize: stageSize,
+            pageSize: pageSize,
             isDarkPaper: isDarkPaper,
             viewport: viewport
         )
@@ -556,7 +601,8 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         private var notebookID: UUID?
         private var pageIndex: Int = -1
-        private var displaySize: CGSize = .zero
+        private var stageSize: CGSize = .zero
+        private var pageSize: CGSize = .zero
         private var isApplyingProgrammaticChange = false
         private var hasLoadedIntoLiveWindow = false
 
@@ -583,11 +629,14 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             canvas.pinchGestureRecognizer?.isEnabled = false
         }
 
-        func handleCanvasLayoutReady(size: CGSize) {
+        func handleCanvasLayoutReady(stageSize: CGSize) {
             if let container = containerView, let canvas = canvasView, container.bounds.width > 1 {
                 canvas.frame = container.bounds
             }
-            displaySize = size
+            self.stageSize = stageSize
+            if pageSize.width <= 1 || pageSize.height <= 1 {
+                pageSize = stageSize
+            }
             loadCurrentDrawing(resetUndoHistory: !hasLoadedIntoLiveWindow)
             syncViewportTransform()
         }
@@ -595,17 +644,19 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
         func configure(
             notebookID: UUID,
             pageIndex: Int,
-            displaySize: CGSize,
+            stageSize: CGSize,
+            pageSize: CGSize,
             isDarkPaper: Bool,
             viewport: NotebookViewportState
         ) {
             self.viewport = viewport
             let pageChanged = self.notebookID != notebookID || self.pageIndex != pageIndex
-            let effectiveSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
+            let effectiveStage = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
                 ? containerView!.bounds.size
-                : displaySize
-            let sizeChanged = abs(self.displaySize.width - effectiveSize.width) > 0.5
-                || abs(self.displaySize.height - effectiveSize.height) > 0.5
+                : stageSize
+            let effectivePage = (pageSize.width > 1 && pageSize.height > 1) ? pageSize : effectiveStage
+            let pageSizeChanged = abs(self.pageSize.width - effectivePage.width) > 0.5
+                || abs(self.pageSize.height - effectivePage.height) > 0.5
             let externalRevisionChanged = store.drawingRevision != lastLoadedRevision
 
             if let container = containerView, let canvas = canvasView, container.bounds.width > 1 {
@@ -616,13 +667,14 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
             self.notebookID = notebookID
             self.pageIndex = pageIndex
-            self.displaySize = effectiveSize
+            self.stageSize = effectiveStage
+            self.pageSize = effectivePage
 
             if pageChanged {
                 hasLoadedIntoLiveWindow = false
             }
 
-            if canvasView?.window != nil && (pageChanged || sizeChanged || externalRevisionChanged || !hasLoadedIntoLiveWindow) {
+            if canvasView?.window != nil && (pageChanged || pageSizeChanged || externalRevisionChanged || !hasLoadedIntoLiveWindow) {
                 loadCurrentDrawing(resetUndoHistory: pageChanged)
             }
             _ = isDarkPaper
@@ -636,7 +688,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             // Apple Pencil draws + 1 finger pans + 2 fingers zoom when finger drawing is off.
             panRecognizer?.minimumNumberOfTouches = toolController.allowFingerDrawing ? 2 : 1
 
-            let scaleX = max(displaySize.width, 1) / NotebookCanvasMetrics.canonicalSize.width
+            let scaleX = max(pageSize.width, 1) / NotebookCanvasMetrics.canonicalSize.width
             let uiColor = uiColorForInk(toolController.inkColor)
 
             switch toolController.tool {
@@ -653,8 +705,10 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         func syncViewportTransform() {
             guard let canvas = canvasView,
-                  displaySize.width > 1,
-                  displaySize.height > 1
+                  stageSize.width > 1,
+                  stageSize.height > 1,
+                  pageSize.width > 1,
+                  pageSize.height > 1
             else { return }
             disableInternalScrollAndPinch(on: canvas)
 
@@ -670,8 +724,8 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             }
 
             let desiredOffset = CGPoint(
-                x: displaySize.width * 0.5 * (targetScale - 1) - viewport.offset.width,
-                y: displaySize.height * 0.5 * (targetScale - 1) - viewport.offset.height
+                x: pageSize.width * 0.5 * targetScale - stageSize.width * 0.5 - viewport.offset.width,
+                y: pageSize.height * 0.5 * targetScale - stageSize.height * 0.5 - viewport.offset.height
             )
             if abs(canvas.contentOffset.x - desiredOffset.x) > 0.1 ||
                 abs(canvas.contentOffset.y - desiredOffset.y) > 0.1 {
@@ -683,7 +737,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
             guard let container = containerView, container.bounds.width > 1 else { return }
-            let size = container.bounds.size
+            let vpSize = container.bounds.size
             let location = recognizer.location(in: container)
 
             switch recognizer.state {
@@ -692,7 +746,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                 pinchStartScale = viewport.scale
             case .changed:
                 let newScale = pinchStartScale * recognizer.scale
-                viewport.setScale(newScale, anchor: location, viewportSize: size)
+                viewport.setScale(newScale, anchor: location, pageSize: pageSize, viewportSize: vpSize)
                 syncViewportTransform()
             case .ended, .cancelled, .failed:
                 isPinching = false
@@ -707,11 +761,15 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
         @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
             guard let container = containerView, container.bounds.width > 1 else { return }
-            let size = container.bounds.size
+            let vpSize = container.bounds.size
             if recognizer.state == .changed {
                 let translation = recognizer.translation(in: container)
                 recognizer.setTranslation(.zero, in: container)
-                viewport.pan(by: CGSize(width: translation.x, height: translation.y), viewportSize: size)
+                viewport.pan(
+                    by: CGSize(width: translation.x, height: translation.y),
+                    pageSize: pageSize,
+                    viewportSize: vpSize
+                )
                 syncViewportTransform()
             }
         }
@@ -801,11 +859,8 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                   canvas.window != nil,
                   let notebookID
             else { return }
-            let targetSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
-                ? containerView!.bounds.size
-                : displaySize
-            guard targetSize.width > 1, targetSize.height > 1 else { return }
-            displaySize = targetSize
+            let targetPage = pageSize
+            guard targetPage.width > 1, targetPage.height > 1 else { return }
 
             let canonicalDrawing: PKDrawing
             if let canonicalData = store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
@@ -815,15 +870,15 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                 let portable = store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex)
                 canonicalDrawing = portable.isEmpty ? PKDrawing() : Self.pkDrawing(from: portable)
             }
-            let sx = targetSize.width / NotebookCanvasMetrics.canonicalSize.width
-            let sy = targetSize.height / NotebookCanvasMetrics.canonicalSize.height
+            let sx = targetPage.width / NotebookCanvasMetrics.canonicalSize.width
+            let sy = targetPage.height / NotebookCanvasMetrics.canonicalSize.height
             let screenDrawing = canonicalDrawing.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
 
             isApplyingProgrammaticChange = true
             canvas.zoomScale = 1.0
             zoomContent.transform = .identity
-            zoomContent.frame = CGRect(origin: .zero, size: targetSize)
-            canvas.contentSize = targetSize
+            zoomContent.frame = CGRect(origin: .zero, size: targetPage)
+            canvas.contentSize = targetPage
             lastSettledZoomScale = 1.0
             canvas.drawing = PKDrawing()
             canvas.drawing = screenDrawing
@@ -843,13 +898,11 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                   hasLoadedIntoLiveWindow,
                   let notebookID
             else { return }
-            let targetSize = (containerView?.bounds.width ?? 0) > 1 && (containerView?.bounds.height ?? 0) > 1
-                ? containerView!.bounds.size
-                : displaySize
-            guard targetSize.width > 1, targetSize.height > 1 else { return }
+            let targetPage = pageSize
+            guard targetPage.width > 1, targetPage.height > 1 else { return }
 
-            let sx = NotebookCanvasMetrics.canonicalSize.width / targetSize.width
-            let sy = NotebookCanvasMetrics.canonicalSize.height / targetSize.height
+            let sx = NotebookCanvasMetrics.canonicalSize.width / targetPage.width
+            let sy = NotebookCanvasMetrics.canonicalSize.height / targetPage.height
             let canonical = canvas.drawing.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
             let data: Data? = canonical.strokes.isEmpty ? nil : canonical.dataRepresentation()
             let portable = Self.portableStrokes(from: canonical)
@@ -986,7 +1039,8 @@ private struct NotebookMacStaticOverlay: View {
 private struct NotebookMacInkCanvas: View {
     let notebookID: UUID
     let pageIndex: Int
-    let displaySize: CGSize
+    let stageSize: CGSize
+    let pageSize: CGSize
     let store: NotebookStore
     var toolController: HandwritingToolController
     var viewport: NotebookViewportState
@@ -1003,18 +1057,18 @@ private struct NotebookMacInkCanvas: View {
         ZStack {
             Canvas { context, _ in
                 for stroke in strokes {
-                    drawNotebookStroke(stroke, in: &context, size: displaySize)
+                    drawNotebookStroke(stroke, in: &context, size: pageSize)
                 }
                 if let activeStroke {
-                    drawNotebookStroke(activeStroke, in: &context, size: displaySize)
+                    drawNotebookStroke(activeStroke, in: &context, size: pageSize)
                 }
             }
-            .frame(width: displaySize.width, height: displaySize.height)
+            .frame(width: pageSize.width, height: pageSize.height)
             .scaleEffect(viewport.scale)
             .offset(viewport.offset)
             .allowsHitTesting(false)
         }
-        .frame(width: displaySize.width, height: displaySize.height)
+        .frame(width: stageSize.width, height: stageSize.height)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
@@ -1023,8 +1077,8 @@ private struct NotebookMacInkCanvas: View {
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
                     let paperPt = screenToPaper(value.location)
-                    let nx = Double(min(max(paperPt.x / max(displaySize.width, 1), 0), 1))
-                    let ny = Double(min(max(paperPt.y / max(displaySize.height, 1), 0), 1))
+                    let nx = Double(paperPt.x / max(pageSize.width, 1))
+                    let ny = Double(paperPt.y / max(pageSize.height, 1))
                     let pt = NormalizedPoint(x: nx, y: ny)
 
                     if toolController.tool == .eraser {
@@ -1062,10 +1116,15 @@ private struct NotebookMacInkCanvas: View {
                     }
                     let base = pinchStartScale ?? viewport.scale
                     let anchor = CGPoint(
-                        x: value.startAnchor.x * displaySize.width,
-                        y: value.startAnchor.y * displaySize.height
+                        x: value.startAnchor.x * stageSize.width,
+                        y: value.startAnchor.y * stageSize.height
                     )
-                    viewport.setScale(base * value.magnification, anchor: anchor, viewportSize: displaySize)
+                    viewport.setScale(
+                        base * value.magnification,
+                        anchor: anchor,
+                        pageSize: pageSize,
+                        viewportSize: stageSize
+                    )
                 }
                 .onEnded { _ in
                     pinchStartScale = nil
@@ -1111,12 +1170,12 @@ private struct NotebookMacInkCanvas: View {
     }
 
     private func screenToPaper(_ point: CGPoint) -> CGPoint {
-        let cx = displaySize.width * 0.5
-        let cy = displaySize.height * 0.5
+        let stageCenterX = stageSize.width * 0.5
+        let stageCenterY = stageSize.height * 0.5
         let s = max(viewport.scale, 0.01)
         return CGPoint(
-            x: (point.x - cx - viewport.offset.width) / s + cx,
-            y: (point.y - cy - viewport.offset.height) / s + cy
+            x: (point.x - stageCenterX - viewport.offset.width) / s + pageSize.width * 0.5,
+            y: (point.y - stageCenterY - viewport.offset.height) / s + pageSize.height * 0.5
         )
     }
 
@@ -1126,8 +1185,8 @@ private struct NotebookMacInkCanvas: View {
             guard isHovering else { return event }
             if event.modifierFlags.contains(.command) {
                 let factor: CGFloat = event.scrollingDeltaY >= 0 ? 1.06 : 0.94
-                let center = CGPoint(x: displaySize.width * 0.5, y: displaySize.height * 0.5)
-                viewport.setScale(viewport.scale * factor, anchor: center, viewportSize: displaySize)
+                let center = CGPoint(x: stageSize.width * 0.5, y: stageSize.height * 0.5)
+                viewport.setScale(viewport.scale * factor, anchor: center, pageSize: pageSize, viewportSize: stageSize)
                 return nil
             } else if viewport.isZoomed {
                 let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1.0 : 8.0
@@ -1136,7 +1195,8 @@ private struct NotebookMacInkCanvas: View {
                         width: event.scrollingDeltaX * multiplier,
                         height: event.scrollingDeltaY * multiplier
                     ),
-                    viewportSize: displaySize
+                    pageSize: pageSize,
+                    viewportSize: stageSize
                 )
                 return nil
             }
@@ -1169,8 +1229,8 @@ private struct NotebookMacInkCanvas: View {
         let before = strokes.count
         let remaining = strokes.filter { stroke in
             !stroke.points.contains { np in
-                let px = CGFloat(np.x) * displaySize.width
-                let py = CGFloat(np.y) * displaySize.height
+                let px = CGFloat(np.x) * pageSize.width
+                let py = CGFloat(np.y) * pageSize.height
                 return hypot(px - paperPoint.x, py - paperPoint.y) <= hitRadius
             }
         }

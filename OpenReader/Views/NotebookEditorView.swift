@@ -13,6 +13,7 @@ struct NotebookEditorView: View {
     @State private var pageIndex = 0
     @State private var toolController = HandwritingToolController()
     @State private var viewport = NotebookViewportState()
+    @State private var latestStageSize: CGSize = CGSize(width: 756, height: 1100)
     @State private var latestPageSize: CGSize = CGSize(width: 700, height: 933)
     @State private var isShowingPaperPicker = false
     @State private var isShowingLibrarySidebar = false
@@ -76,40 +77,34 @@ struct NotebookEditorView: View {
                     if let notebook {
                         GeometryReader { stageProxy in
                             let stageSize = stageProxy.size
-                            let topInset: CGFloat = 70
+                            let topInset: CGFloat = 68
                             let bottomInset: CGFloat = 78
                             let sideInset: CGFloat = 24
                             let availW = max(220, stageSize.width - sideInset * 2)
                             let availH = max(280, stageSize.height - topInset - bottomInset)
                             let fitted = fittedPageSize(maxWidth: availW, maxHeight: availH)
 
-                            VStack(spacing: 0) {
-                                Spacer(minLength: topInset)
-
-                                NotebookPageCanvasView(
-                                    notebookID: notebook.id,
-                                    pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
-                                    paperTemplate: notebook.paperTemplate,
-                                    paperTone: notebook.paperTone,
-                                    store: library.notebookStore,
-                                    toolController: toolController,
-                                    viewport: viewport,
-                                    interactive: true
-                                )
-                                .frame(width: fitted.width, height: fitted.height)
-                                .onChange(of: fitted, initial: true) { _, newSize in
-                                    latestPageSize = newSize
-                                }
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(theme.inkColor.opacity(0.10), lineWidth: 0.8)
-                                }
-                                .shadow(color: Color.black.opacity(theme == .night ? 0.35 : 0.10), radius: 18, y: 8)
-
-                                Spacer(minLength: bottomInset)
-                            }
+                            NotebookPageCanvasView(
+                                notebookID: notebook.id,
+                                pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
+                                paperTemplate: notebook.paperTemplate,
+                                paperTone: notebook.paperTone,
+                                store: library.notebookStore,
+                                toolController: toolController,
+                                viewport: viewport,
+                                basePageSize: fitted,
+                                stageBackgroundColor: theme.backgroundColor,
+                                showsPaperCardChrome: true,
+                                resetPillBottomPadding: 74,
+                                interactive: true
+                            )
                             .frame(width: stageSize.width, height: stageSize.height)
+                            .onChange(of: stageSize, initial: true) { _, newStage in
+                                latestStageSize = newStage
+                            }
+                            .onChange(of: fitted, initial: true) { _, newSize in
+                                latestPageSize = newSize
+                            }
                         }
                         .zIndex(0)
 
@@ -304,7 +299,7 @@ struct NotebookEditorView: View {
             HStack(spacing: 1) {
                 Button {
                     withAnimation(.snappy(duration: 0.2)) {
-                        viewport.stepZoom(by: -0.25, viewportSize: latestPageSize)
+                        viewport.stepZoom(by: -0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
                     }
                 } label: {
                     Image(systemName: "minus")
@@ -321,7 +316,7 @@ struct NotebookEditorView: View {
                         if viewport.isZoomed {
                             viewport.reset()
                         } else {
-                            viewport.stepZoom(by: 0.5, viewportSize: latestPageSize)
+                            viewport.stepZoom(by: 0.5, pageSize: latestPageSize, viewportSize: latestStageSize)
                         }
                     }
                 } label: {
@@ -335,7 +330,7 @@ struct NotebookEditorView: View {
 
                 Button {
                     withAnimation(.snappy(duration: 0.2)) {
-                        viewport.stepZoom(by: 0.25, viewportSize: latestPageSize)
+                        viewport.stepZoom(by: 0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
                     }
                 } label: {
                     Image(systemName: "plus")
