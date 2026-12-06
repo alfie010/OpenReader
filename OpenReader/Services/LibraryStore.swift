@@ -23,6 +23,7 @@ final class LibraryStore {
     let bibTeXStore: BibTeXStore
     let aiStore: AIStore
     let notebookStore: NotebookStore
+    let rssStore: RSSStore
     let syncEngine: ICloudGitSyncEngine
 
     init(rootURL: URL? = nil) {
@@ -40,6 +41,7 @@ final class LibraryStore {
         bibTeXStore = BibTeXStore(directoryURL: base.appendingPathComponent("BibTeX", isDirectory: true))
         aiStore = AIStore(directoryURL: base.appendingPathComponent("AI", isDirectory: true))
         notebookStore = NotebookStore(directoryURL: base.appendingPathComponent("Notes", isDirectory: true))
+        rssStore = RSSStore(directoryURL: base.appendingPathComponent("RSS", isDirectory: true))
         syncEngine = ICloudGitSyncEngine(localRootURL: base)
 
         do {
@@ -52,6 +54,9 @@ final class LibraryStore {
         }
 
         notebookStore.attachMutationHandler { [weak self] in
+            self?.syncEngine.scheduleAutoIncrementalSync()
+        }
+        rssStore.attachMutationHandler { [weak self] in
             self?.syncEngine.scheduleAutoIncrementalSync()
         }
 
@@ -75,6 +80,7 @@ final class LibraryStore {
         bibTeXStore.reloadAllFromDisk()
         aiStore.reloadAllFromDisk()
         notebookStore.reloadAllFromDisk()
+        rssStore.reloadAllFromDisk()
     }
 
     func fileURL(for book: ReaderBook) -> URL {
@@ -281,6 +287,11 @@ final class LibraryStore {
         notebookStore.deleteNotebook(notebookID)
     }
 
+    func deleteRSSFeed(_ feedID: UUID) {
+        aiStore.removeAll(for: feedID)
+        rssStore.deleteFeed(feedID)
+    }
+
     func booksLinked(to notebookID: UUID) -> [ReaderBook] {
         books.filter { $0.linkedNotebookID == notebookID }
     }
@@ -342,6 +353,7 @@ final class LibraryStore {
             persist()
         }
         notebookStore.removeCategoryFromAll(id)
+        rssStore.removeCategoryFromAll(id)
     }
 
     func toggleCategory(_ categoryID: UUID, for bookID: UUID) {
@@ -381,9 +393,16 @@ final class LibraryStore {
         return categories.filter { idSet.contains($0.id) }
     }
 
+    func categories(for feed: RSSFeed) -> [ReaderCategory] {
+        guard !feed.categoryIDs.isEmpty else { return [] }
+        let idSet = Set(feed.categoryIDs)
+        return categories.filter { idSet.contains($0.id) }
+    }
+
     func bookCount(in categoryID: UUID) -> Int {
         books.filter { $0.categoryIDs.contains(categoryID) }.count
             + notebookStore.notebooks.filter { $0.categoryIDs.contains(categoryID) }.count
+            + rssStore.feeds.filter { $0.categoryIDs.contains(categoryID) }.count
     }
 
     func uncategorizedBookCount() -> Int {
@@ -394,7 +413,10 @@ final class LibraryStore {
         let uncatNotes = notebookStore.notebooks.filter { note in
             !note.categoryIDs.contains(where: { validIDs.contains($0) })
         }.count
-        return uncatBooks + uncatNotes
+        let uncatFeeds = rssStore.feeds.filter { feed in
+            !feed.categoryIDs.contains(where: { validIDs.contains($0) })
+        }.count
+        return uncatBooks + uncatNotes + uncatFeeds
     }
 
     private func loadCategories() throws {

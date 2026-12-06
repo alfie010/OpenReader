@@ -1,0 +1,1671 @@
+import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+// MARK: - Add RSS Subscription Sheet
+
+struct AddRSSFeedSheetView: View {
+    let theme: ReaderTheme
+    var initialCategoryID: UUID? = nil
+    let onSubscribed: (RSSFeed) -> Void
+    var onImportedOPML: ((Int) -> Void)? = nil
+
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var urlText = ""
+    @State private var customTitle = ""
+    @State private var selectedAccentHex: UInt32 = RSSFeed.paletteHexes[0]
+    @State private var selectedCategoryIDs: Set<UUID> = []
+    @State private var isFetching = false
+    @State private var preview: ParsedRSSFeed?
+    @State private var errorMessage: String?
+    @State private var isOPMLImporterPresented = false
+
+    private var trimmedURL: String {
+        urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+
+            Divider()
+                .overlay(theme.inkColor.opacity(0.08))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    urlInputSection
+
+                    if let errorMessage {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Color.red)
+                                .padding(.top, 1)
+                            Text(errorMessage)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(theme.inkColor)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+
+                    if let preview {
+                        previewCard(preview)
+                    }
+
+                    accentPickerSection
+
+                    if !library.categories.isEmpty {
+                        categoryPickerSection
+                    }
+
+                    curatedPresetsSection
+
+                    opmlImportSection
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 18)
+            }
+
+            Divider()
+                .overlay(theme.inkColor.opacity(0.08))
+
+            footerActions
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .readerGlassSheetBackground(theme: theme)
+        .preferredColorScheme(theme.preferredColorScheme)
+        .tint(theme.accentColor)
+        .onAppear {
+            if let initialCategoryID {
+                selectedCategoryIDs = [initialCategoryID]
+            }
+            selectedAccentHex = RSSFeed.paletteHexes[library.rssStore.feeds.count % RSSFeed.paletteHexes.count]
+        }
+        .fileImporter(
+            isPresented: $isOPMLImporterPresented,
+            allowedContentTypes: [.xml, UTType(filenameExtension: "opml") ?? .xml],
+            allowsMultipleSelection: false,
+            onCompletion: handleOPMLImport
+        )
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(theme.accentColor.opacity(theme == .night ? 0.20 : 0.12))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: "dot.radiowaves.up.forward")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("添加 RSS 订阅")
+                        .font(.system(size: 19, weight: .medium, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                    Text("支持 RSS 2.0、Atom、JSON Feed 及网站自动发现 · 自动 iCloud 同步")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.secondaryInkColor)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .frame(width: 32, height: 32)
+                    .background(theme.inkColor.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 15)
+    }
+
+    private var urlInputSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("订阅地址 (RSS / Atom / 网站链接)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.secondaryInkColor)
+
+            HStack(spacing: 8) {
+                TextField("https://rss.arxiv.org/rss/cs.AI", text: $urlText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5, design: .monospaced))
+                    .foregroundStyle(theme.inkColor)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                    .autocorrectionDisabled()
+                    .onSubmit {
+                        fetchPreview()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(theme.inkColor.opacity(0.08), lineWidth: 0.7)
+                    }
+
+                Button {
+                    fetchPreview()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isFetching {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        Text(isFetching ? "解析中" : "解析")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(theme.inkColor)
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                    .background(theme.inkColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(trimmedURL.isEmpty || isFetching)
+                .opacity(trimmedURL.isEmpty ? 0.45 : 1)
+            }
+        }
+    }
+
+    private func previewCard(_ parsed: ParsedRSSFeed) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.green)
+                Text("解析成功 · 获取到 \(parsed.articles.count) 篇文章")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                Spacer()
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("显示名称")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.secondaryInkColor)
+                TextField(parsed.title, text: $customTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.inkColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+
+            if !parsed.summary.isEmpty {
+                Text(parsed.summary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .lineLimit(2)
+            }
+
+            if let first = parsed.articles.first {
+                Text("最新文章：\(first.title)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.inkColor.opacity(0.84))
+                    .lineLimit(1)
+            }
+        }
+        .padding(14)
+        .background(Color.green.opacity(theme == .night ? 0.11 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.green.opacity(0.26), lineWidth: 0.8)
+        }
+    }
+
+    private var accentPickerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("封面色系")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.secondaryInkColor)
+
+            HStack(spacing: 10) {
+                ForEach(RSSFeed.paletteHexes, id: \.self) { hex in
+                    let isSelected = selectedAccentHex == hex
+                    Button {
+                        selectedAccentHex = hex
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .frame(width: 28, height: 28)
+                            if isSelected {
+                                Circle()
+                                    .strokeBorder(theme.inkColor, lineWidth: 2)
+                                    .frame(width: 34, height: 34)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var categoryPickerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("加入分类（可选）")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.secondaryInkColor)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    ForEach(library.categories) { cat in
+                        let selected = selectedCategoryIDs.contains(cat.id)
+                        Button {
+                            if selected {
+                                selectedCategoryIDs.remove(cat.id)
+                            } else {
+                                selectedCategoryIDs.insert(cat.id)
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color(hex: cat.colorHex))
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(cat.name)
+                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                            }
+                            .foregroundStyle(selected ? theme.pageColor : theme.inkColor)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                selected ? theme.inkColor : theme.inkColor.opacity(0.06),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private var curatedPresetsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("精选推荐订阅")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.secondaryInkColor)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], spacing: 8) {
+                ForEach(RSSPresetFeed.curated) { preset in
+                    let alreadySubscribed = library.rssStore.feeds.contains {
+                        $0.normalizedFeedURLKey == RSSFeed.normalizeFeedURL(preset.feedURL).lowercased()
+                    }
+                    Button {
+                        urlText = preset.feedURL
+                        customTitle = preset.title
+                        selectedAccentHex = preset.accentHex
+                        fetchPreview()
+                    } label: {
+                        HStack(spacing: 10) {
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color(hex: preset.accentHex))
+                                .frame(width: 6, height: 32)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 5) {
+                                    Text(preset.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(theme.inkColor)
+                                        .lineLimit(1)
+                                    if alreadySubscribed {
+                                        Text("已订阅")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(theme.accentColor)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(theme.accentColor.opacity(0.12), in: Capsule())
+                                    }
+                                }
+                                Text(preset.subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(theme.secondaryInkColor)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(theme.inkColor.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(theme.inkColor.opacity(0.07), lineWidth: 0.7)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var opmlImportSection: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("批量迁移订阅")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                Text("从其他 RSS 阅读器导入标准 .opml 订阅列表")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+
+            Spacer()
+
+            Button {
+                isOPMLImporterPresented = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("导入 OPML")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(theme.accentColor)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(theme.accentColor.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
+        .background(theme.inkColor.opacity(0.035), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var footerActions: some View {
+        HStack(spacing: 10) {
+            Button {
+                dismiss()
+            } label: {
+                Text("取消")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(theme.inkColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .liquidGlassCapsule(interactive: true)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                commitSubscribe()
+            } label: {
+                HStack(spacing: 6) {
+                    if isFetching {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(theme.pageColor)
+                    }
+                    Text(preview != nil ? "确认订阅" : "解析并订阅")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(theme.pageColor)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .liquidGlassCapsule(tint: theme.accentColor, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .disabled(trimmedURL.isEmpty || isFetching)
+            .opacity(trimmedURL.isEmpty ? 0.45 : 1)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
+    }
+
+    private func fetchPreview() {
+        let target = trimmedURL
+        guard !target.isEmpty, !isFetching else { return }
+        isFetching = true
+        errorMessage = nil
+
+        Task {
+            defer { isFetching = false }
+            do {
+                let parsed = try await RSSFeedService.fetchFeed(from: target)
+                preview = parsed
+                if customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    customTitle = parsed.title
+                }
+            } catch {
+                preview = nil
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func commitSubscribe() {
+        if let preview {
+            let saved = library.rssStore.subscribe(
+                parsed: preview,
+                customTitle: customTitle,
+                accentHex: selectedAccentHex,
+                categoryIDs: Array(selectedCategoryIDs)
+            )
+            onSubscribed(saved)
+            dismiss()
+            return
+        }
+
+        let target = trimmedURL
+        guard !target.isEmpty, !isFetching else { return }
+        isFetching = true
+        errorMessage = nil
+
+        Task {
+            defer { isFetching = false }
+            do {
+                let parsed = try await RSSFeedService.fetchFeed(from: target)
+                let saved = library.rssStore.subscribe(
+                    parsed: parsed,
+                    customTitle: customTitle.isEmpty ? parsed.title : customTitle,
+                    accentHex: selectedAccentHex,
+                    categoryIDs: Array(selectedCategoryIDs)
+                )
+                onSubscribed(saved)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func handleOPMLImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess { url.stopAccessingSecurityScopedResource() }
+            }
+            guard let data = try? Data(contentsOf: url) else {
+                errorMessage = "无法读取 OPML 文件。"
+                return
+            }
+            let entries = RSSFeedService.parseOPML(data: data)
+            guard !entries.isEmpty else {
+                errorMessage = "OPML 文件中未找到有效的 RSS 订阅项。"
+                return
+            }
+            let count = library.rssStore.addSubscriptionsFromOPML(
+                entries,
+                categoryIDs: Array(selectedCategoryIDs)
+            )
+            onImportedOPML?(count)
+            dismiss()
+        case .failure(let error):
+            let nsErr = error as NSError
+            if nsErr.domain == NSCocoaErrorDomain && nsErr.code == NSUserCancelledError {
+                return
+            }
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Editorial RSS Reader View
+
+struct RSSReaderView: View {
+    let feedID: UUID
+    var onSelectBook: ((ReaderBook) -> Void)? = nil
+    var onSelectNotebook: ((UUID) -> Void)? = nil
+    var onSelectFeed: ((UUID) -> Void)? = nil
+
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
+    @AppStorage(ReaderSettingsKeys.typographyPreset) private var typographyRawValue: String = ReaderTypographyPreset.normal.rawValue
+
+    private enum ArticleFilter: String, CaseIterable, Identifiable {
+        case all = "全部"
+        case unread = "未读"
+        case starred = "收藏"
+        var id: String { rawValue }
+    }
+
+    @State private var filter: ArticleFilter = .all
+    @State private var searchQuery = ""
+    @State private var selectedArticleID: String?
+    @State private var isLibrarySidebarPresented = false
+    @State private var isSettingsPresented = false
+    @State private var aiTargetArticle: RSSArticle?
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
+
+    private var theme: ReaderTheme {
+        ReaderTheme(rawValue: themeRawValue) ?? .paper
+    }
+
+    private var typographyPreset: ReaderTypographyPreset {
+        ReaderTypographyPreset(rawValue: typographyRawValue) ?? .normal
+    }
+
+    private var articleBodyFontSize: CGFloat {
+        switch typographyPreset {
+        case .compact: 14.5
+        case .snug: 15.5
+        case .normal: 16.5
+        case .comfortable: 18.0
+        case .relaxed: 19.5
+        }
+    }
+
+    private var feed: RSSFeed? {
+        let _ = library.rssStore.revision
+        return library.rssStore.feed(id: feedID)
+    }
+
+    private var allArticles: [RSSArticle] {
+        let _ = library.rssStore.revision
+        return library.rssStore.articles(for: feedID)
+    }
+
+    private var filteredArticles: [RSSArticle] {
+        let byFilter: [RSSArticle]
+        switch filter {
+        case .all:
+            byFilter = allArticles
+        case .unread:
+            byFilter = allArticles.filter { !$0.isRead }
+        case .starred:
+            byFilter = allArticles.filter { $0.isStarred }
+        }
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return byFilter }
+        return byFilter.filter {
+            $0.title.lowercased().contains(q)
+                || $0.summary.lowercased().contains(q)
+                || $0.author.lowercased().contains(q)
+        }
+    }
+
+    private var selectedArticle: RSSArticle? {
+        guard let selectedArticleID else { return nil }
+        return allArticles.first(where: { $0.id == selectedArticleID })
+    }
+
+    private var unreadCount: Int {
+        allArticles.reduce(0) { $0 + ($1.isRead ? 0 : 1) }
+    }
+
+    private var starredCount: Int {
+        allArticles.reduce(0) { $0 + ($1.isStarred ? 1 : 0) }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let isTwoPane = geo.size.width >= 780
+
+            ZStack(alignment: .leading) {
+                theme.backgroundColor.ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    topBar(isTwoPane: isTwoPane)
+
+                    Divider()
+                        .overlay(theme.inkColor.opacity(0.08))
+
+                    if isTwoPane {
+                        HStack(spacing: 0) {
+                            articleListPane(isTwoPane: true)
+                                .frame(width: min(350, max(285, geo.size.width * 0.34)))
+
+                            Divider()
+                                .overlay(theme.inkColor.opacity(0.08))
+
+                            if let article = selectedArticle ?? filteredArticles.first {
+                                articleReadingPane(article, showBackToList: false)
+                            } else {
+                                emptyReadingPlaceholder
+                            }
+                        }
+                    } else {
+                        if let article = selectedArticle {
+                            articleReadingPane(article, showBackToList: true)
+                        } else {
+                            articleListPane(isTwoPane: false)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if isLibrarySidebarPresented {
+                    Color.black.opacity(0.24)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.snappy(duration: 0.22)) {
+                                isLibrarySidebarPresented = false
+                            }
+                        }
+                        .transition(.opacity)
+
+                    ReaderLibrarySidebarView(
+                        currentBookID: nil,
+                        currentNotebookID: nil,
+                        currentFeedID: feedID,
+                        theme: theme,
+                        onSelectBook: { nextBook in
+                            withAnimation(.snappy(duration: 0.2)) {
+                                isLibrarySidebarPresented = false
+                            }
+                            onSelectBook?(nextBook)
+                        },
+                        onSelectNotebook: { nextID in
+                            withAnimation(.snappy(duration: 0.2)) {
+                                isLibrarySidebarPresented = false
+                            }
+                            onSelectNotebook?(nextID)
+                        },
+                        onSelectFeed: { nextFeedID in
+                            withAnimation(.snappy(duration: 0.2)) {
+                                isLibrarySidebarPresented = false
+                            }
+                            onSelectFeed?(nextFeedID)
+                        },
+                        onClose: {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                isLibrarySidebarPresented = false
+                            }
+                        }
+                    )
+                    .frame(width: min(320, geo.size.width * 0.82))
+                    .transition(.move(edge: .leading))
+                }
+            }
+            .overlay(alignment: .top) {
+                if let toastMessage {
+                    Text(toastMessage)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.32))
+                        .padding(.top, 64)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: isTwoPane) { _, wide in
+                if wide, selectedArticleID == nil, let first = filteredArticles.first {
+                    selectedArticleID = first.id
+                }
+            }
+            .onAppear {
+                library.rssStore.markOpened(feedID)
+                if isTwoPane, selectedArticleID == nil, let first = filteredArticles.first {
+                    selectedArticleID = first.id
+                }
+                // Auto-refresh if feed has no articles yet (e.g. imported via OPML)
+                if allArticles.isEmpty {
+                    refreshNow(silentIfEmpty: false)
+                }
+            }
+        }
+        .readerHiddenNavigationBar()
+        .ignoresSafeArea(.keyboard)
+        .preferredColorScheme(theme.preferredColorScheme)
+        .tint(theme.accentColor)
+        .sheet(isPresented: $isSettingsPresented) {
+            ReaderSettingsView(title: "阅读设置")
+                .readerSettingsSheetPresentation()
+        }
+        .sheet(item: $aiTargetArticle) { article in
+            RSSArticleAIQASheet(
+                feedTitle: feed?.title ?? "RSS",
+                article: article,
+                theme: theme
+            )
+            #if os(macOS)
+            .frame(minWidth: 520, minHeight: 560)
+            #endif
+        }
+    }
+
+    // MARK: - Top Bar
+
+    private func topBar(isTwoPane: Bool) -> some View {
+        let isRefreshing = library.rssStore.isRefreshing(feedID)
+        let activeArticle = selectedArticle ?? (isTwoPane ? filteredArticles.first : nil)
+
+        return HStack(spacing: 10) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 6) {
+                    Button {
+                        if !isTwoPane && selectedArticleID != nil {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                selectedArticleID = nil
+                            }
+                        } else {
+                            dismiss()
+                        }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .frame(width: 36, height: 36)
+                            .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(!isTwoPane && selectedArticleID != nil ? "返回文章列表" : "返回书库")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.22)) {
+                            isLibrarySidebarPresented.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .frame(width: 36, height: 36)
+                            .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("打开书库列表")
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(feed?.title ?? "RSS 订阅")
+                    .font(.system(size: 16, weight: .semibold, design: .serif))
+                    .foregroundStyle(theme.inkColor)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    if unreadCount > 0 {
+                        Text("\(unreadCount) 篇未读")
+                            .foregroundStyle(theme.accentColor)
+                    } else {
+                        Text("全部已读")
+                            .foregroundStyle(theme.secondaryInkColor)
+                    }
+                    if let fetched = feed?.lastFetchedAt {
+                        Text("·")
+                            .foregroundStyle(theme.secondaryInkColor.opacity(0.6))
+                        Text("更新于 \(fetched, style: .relative)")
+                            .foregroundStyle(theme.secondaryInkColor)
+                    }
+                }
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 6) {
+                    Button {
+                        refreshNow(silentIfEmpty: false)
+                    } label: {
+                        Group {
+                            if isRefreshing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 36, height: 36)
+                        .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRefreshing)
+                    .accessibilityLabel("刷新订阅")
+
+                    if unreadCount > 0 {
+                        Button {
+                            library.rssStore.markAllRead(in: feedID)
+                            showToast("已全部标为已读")
+                        } label: {
+                            Image(systemName: "checkmark.circle")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.inkColor)
+                                .frame(width: 36, height: 36)
+                                .liquidGlassCircle(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("全部标为已读")
+                    }
+
+                    if let activeArticle {
+                        Button {
+                            aiTargetArticle = activeArticle
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(theme.accentColor)
+                                .frame(width: 36, height: 36)
+                                .liquidGlassCircle(interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("AI 解读当前文章")
+                    }
+
+                    Button {
+                        isSettingsPresented = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .frame(width: 36, height: 36)
+                            .liquidGlassCircle(interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("阅读设置")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(theme.pageColor.opacity(0.86))
+    }
+
+    // MARK: - Article List Pane
+
+    private func articleListPane(isTwoPane: Bool) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.secondaryInkColor)
+                    TextField("搜索文章标题或摘要…", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.inkColor)
+                        .autocorrectionDisabled()
+                    if !searchQuery.isEmpty {
+                        Button {
+                            searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 34)
+                .background(theme.inkColor.opacity(theme == .night ? 0.08 : 0.05), in: Capsule())
+
+                HStack(spacing: 6) {
+                    ForEach(ArticleFilter.allCases) { item in
+                        let selected = filter == item
+                        let badge: Int? = {
+                            switch item {
+                            case .all: return allArticles.count
+                            case .unread: return unreadCount
+                            case .starred: return starredCount
+                            }
+                        }()
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                filter = item
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(item.rawValue)
+                                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                                if let badge, badge > 0 {
+                                    Text("\(badge)")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .monospacedDigit()
+                                        .opacity(selected ? 0.8 : 0.65)
+                                }
+                            }
+                            .foregroundStyle(selected ? theme.pageColor : theme.inkColor.opacity(0.84))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 30)
+                            .background(
+                                selected ? theme.inkColor : theme.inkColor.opacity(0.055),
+                                in: Capsule()
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            if let errorText = library.rssStore.lastErrorByFeed[feedID] {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.orange)
+                    Text(errorText)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .lineLimit(2)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+            }
+
+            if filteredArticles.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: filter == .starred ? "star" : "newspaper")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(theme.secondaryInkColor.opacity(0.6))
+                    Text(emptyListTitle)
+                        .font(.system(size: 15, weight: .medium, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                    if allArticles.isEmpty {
+                        Button {
+                            refreshNow(silentIfEmpty: false)
+                        } label: {
+                            Text("立即拉取文章")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(theme.accentColor)
+                                .padding(.horizontal, 14)
+                                .frame(height: 32)
+                                .background(theme.accentColor.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(24)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(filteredArticles) { article in
+                            let isSelected = isTwoPane && (selectedArticleID ?? filteredArticles.first?.id) == article.id
+                            articleListRow(article, isSelected: isSelected)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 20)
+                }
+                .refreshable {
+                    await refreshAsync()
+                }
+            }
+        }
+        .background(theme.pageColor.opacity(theme == .night ? 0.5 : 0.45))
+    }
+
+    private var emptyListTitle: String {
+        switch filter {
+        case .all: return searchQuery.isEmpty ? "暂无文章" : "没有匹配的文章"
+        case .unread: return "所有文章都已读完"
+        case .starred: return "还没有收藏的文章"
+        }
+    }
+
+    private func articleListRow(_ article: RSSArticle, isSelected: Bool) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.18)) {
+                selectedArticleID = article.id
+            }
+            if !article.isRead {
+                library.rssStore.markArticleRead(article.id, in: feedID, isRead: true)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 7) {
+                    if !article.isRead {
+                        Circle()
+                            .fill(theme.accentColor)
+                            .frame(width: 7, height: 7)
+                            .padding(.top, 6)
+                    }
+
+                    Text(article.title)
+                        .font(.system(size: 14.5, weight: article.isRead ? .medium : .semibold, design: .serif))
+                        .foregroundStyle(article.isRead ? theme.inkColor.opacity(0.76) : theme.inkColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    Spacer(minLength: 4)
+
+                    if article.isStarred {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.orange)
+                            .padding(.top, 3)
+                    }
+                }
+
+                if !article.summary.isEmpty {
+                    Text(article.summary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+
+                HStack(spacing: 6) {
+                    if !article.author.isEmpty {
+                        Text(article.author)
+                            .lineLimit(1)
+                        Text("·")
+                    }
+                    if let date = article.publishedAt {
+                        Text(date, style: .date)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.secondaryInkColor.opacity(0.78))
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected
+                    ? theme.accentColor.opacity(theme == .night ? 0.18 : 0.12)
+                    : theme.pageColor.opacity(theme == .night ? 0.55 : 0.85),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? theme.accentColor.opacity(0.45) : theme.inkColor.opacity(0.07),
+                        lineWidth: isSelected ? 1.1 : 0.7
+                    )
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                library.rssStore.markArticleRead(article.id, in: feedID, isRead: !article.isRead)
+            } label: {
+                Label(article.isRead ? "标为未读" : "标为已读", systemImage: article.isRead ? "envelope.badge" : "checkmark.circle")
+            }
+
+            Button {
+                library.rssStore.toggleArticleStar(article.id, in: feedID)
+            } label: {
+                Label(article.isStarred ? "取消收藏" : "收藏文章", systemImage: article.isStarred ? "star.slash" : "star")
+            }
+
+            Button {
+                aiTargetArticle = article
+            } label: {
+                Label("AI 解读", systemImage: "sparkles")
+            }
+
+            if let url = URL(string: article.link), !article.link.isEmpty {
+                Button {
+                    openURL(url)
+                } label: {
+                    Label("在浏览器中打开", systemImage: "safari")
+                }
+
+                Button {
+                    copyToClipboard(article.link)
+                    showToast("已复制文章链接")
+                } label: {
+                    Label("复制链接", systemImage: "doc.on.doc")
+                }
+            }
+        }
+    }
+
+    // MARK: - Editorial Article Reading Pane
+
+    private func articleReadingPane(_ article: RSSArticle, showBackToList: Bool) -> some View {
+        let currentIndex = filteredArticles.firstIndex(where: { $0.id == article.id })
+        let prevArticle = currentIndex.flatMap { $0 > 0 ? filteredArticles[$0 - 1] : nil }
+        let nextArticle = currentIndex.flatMap { $0 + 1 < filteredArticles.count ? filteredArticles[$0 + 1] : nil }
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if showBackToList {
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            selectedArticleID = nil
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "list.bullet")
+                                .font(.system(size: 11.5, weight: .semibold))
+                            Text("返回文章列表")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.accentColor)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(theme.accentColor.opacity(0.11), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Editorial Header
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        if let feed {
+                            Text(feed.title)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color(hex: feed.accentHex))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: feed.accentHex).opacity(0.13), in: Capsule())
+                        }
+                        if let pubDate = article.publishedAt {
+                            Text(pubDate.formatted(date: .abbreviated, time: .shortened))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(theme.secondaryInkColor)
+                        }
+                    }
+
+                    Text(article.title)
+                        .font(.system(size: articleBodyFontSize + 9, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !article.author.isEmpty {
+                        Text("作者：\(article.author)")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(theme.secondaryInkColor)
+                    }
+
+                    // Quick Action Pills
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            articleActionPill(
+                                icon: article.isStarred ? "star.fill" : "star",
+                                title: article.isStarred ? "已收藏" : "收藏",
+                                tint: article.isStarred ? Color.orange : nil
+                            ) {
+                                library.rssStore.toggleArticleStar(article.id, in: feedID)
+                            }
+
+                            articleActionPill(
+                                icon: article.isRead ? "envelope.badge" : "checkmark.circle",
+                                title: article.isRead ? "标为未读" : "标为已读"
+                            ) {
+                                library.rssStore.markArticleRead(article.id, in: feedID, isRead: !article.isRead)
+                            }
+
+                            articleActionPill(
+                                icon: "sparkles",
+                                title: "AI 解读",
+                                tint: theme.accentColor
+                            ) {
+                                aiTargetArticle = article
+                            }
+
+                            if let url = URL(string: article.link), !article.link.isEmpty {
+                                articleActionPill(icon: "safari", title: "查看原文") {
+                                    openURL(url)
+                                }
+
+                                articleActionPill(icon: "doc.on.doc", title: "复制链接") {
+                                    copyToClipboard(article.link)
+                                    showToast("已复制原文链接")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.10))
+
+                // Optional Hero Image
+                if let imgStr = article.imageURL, let imgURL = URL(string: imgStr) {
+                    AsyncImage(url: imgURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 340)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .frame(maxWidth: .infinity)
+                        default:
+                            EmptyView()
+                        }
+                    }
+                }
+
+                // Body Content via OpenReader's Rich Markdown + LaTeX Renderer
+                let bodyText = article.readableBodyMarkdown
+                if bodyText.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("该订阅源仅提供标题与原文链接。")
+                            .font(.system(size: 14))
+                            .foregroundStyle(theme.secondaryInkColor)
+                        if let url = URL(string: article.link), !article.link.isEmpty {
+                            Button {
+                                openURL(url)
+                            } label: {
+                                Label("在浏览器中阅读全文", systemImage: "safari")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(theme.pageColor)
+                                    .padding(.horizontal, 16)
+                                    .frame(height: 38)
+                                    .background(theme.accentColor, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 16)
+                } else {
+                    MarkdownContentView(
+                        markdown: bodyText,
+                        theme: theme,
+                        baseFontSize: articleBodyFontSize
+                    )
+                }
+
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.10))
+                    .padding(.top, 12)
+
+                // Prev / Next Article Navigation
+                HStack(spacing: 12) {
+                    if let prevArticle {
+                        Button {
+                            selectArticle(prevArticle)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("上一篇")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(theme.secondaryInkColor)
+                                    Text(prevArticle.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(theme.inkColor)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if let nextArticle {
+                        Button {
+                            selectArticle(nextArticle)
+                        } label: {
+                            HStack(spacing: 6) {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text("下一篇")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(theme.secondaryInkColor)
+                                    Text(nextArticle.title)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(theme.inkColor)
+                                        .lineLimit(1)
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
+        }
+        .background(theme.pageColor)
+        .id(article.id)
+    }
+
+    private func articleActionPill(
+        icon: String,
+        title: String,
+        tint: Color? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundStyle(tint ?? theme.inkColor.opacity(0.84))
+            .padding(.horizontal, 10)
+            .frame(height: 29)
+            .background(
+                (tint ?? theme.inkColor).opacity(tint != nil ? 0.12 : 0.055),
+                in: Capsule()
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var emptyReadingPlaceholder: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "dot.radiowaves.up.forward")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(theme.secondaryInkColor.opacity(0.55))
+            Text("选择一篇文章开始阅读")
+                .font(.system(size: 16, weight: .medium, design: .serif))
+                .foregroundStyle(theme.secondaryInkColor)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.pageColor)
+    }
+
+    // MARK: - Actions
+
+    private func selectArticle(_ article: RSSArticle) {
+        withAnimation(.snappy(duration: 0.18)) {
+            selectedArticleID = article.id
+        }
+        if !article.isRead {
+            library.rssStore.markArticleRead(article.id, in: feedID, isRead: true)
+        }
+    }
+
+    private func refreshNow(silentIfEmpty: Bool) {
+        Task {
+            await refreshAsync(silentIfEmpty: silentIfEmpty)
+        }
+    }
+
+    private func refreshAsync(silentIfEmpty: Bool = false) async {
+        do {
+            let newCount = try await library.rssStore.refreshFeed(feedID)
+            if newCount > 0 {
+                showToast("已更新 \(newCount) 篇新文章")
+            } else if !silentIfEmpty {
+                showToast("已是最新内容")
+            }
+        } catch {
+            showToast("刷新失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func copyToClipboard(_ text: String) {
+        #if canImport(UIKit)
+        UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            toastMessage = message
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .milliseconds(1800))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                toastMessage = nil
+            }
+        }
+    }
+}
+
+// MARK: - RSS Article AI Q&A Sheet
+
+private struct RSSArticleAIQASheet: View {
+    let feedTitle: String
+    let article: RSSArticle
+    let theme: ReaderTheme
+
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var question = ""
+    @State private var answer = ""
+    @State private var thinking = ""
+    @State private var isStreaming = false
+    @State private var errorMessage: String?
+    @State private var streamTask: Task<Void, Never>?
+    @State private var isLLMSettingsPresented = false
+
+    private var activeProvider: LLMProviderConfig? {
+        library.aiStore.activeProvider
+    }
+
+    private let quickPrompts: [(title: String, prompt: String)] = [
+        ("总结核心要点", "请用清晰的条目总结这篇文章的核心观点、关键事实与结论。"),
+        ("翻译为中文", "请将这篇文章的标题与正文准确、流畅地翻译成中文。"),
+        ("深度点评与延伸", "请结合行业或学术背景，点评这篇文章的价值、局限与值得延伸思考的问题。")
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AI 文章解读")
+                        .font(.system(size: 17, weight: .medium, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                    Text(article.title)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 30, height: 30)
+                        .background(theme.inkColor.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+
+            Divider().overlay(theme.inkColor.opacity(0.08))
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(quickPrompts, id: \.title) { item in
+                                Button {
+                                    send(prompt: item.prompt)
+                                } label: {
+                                    Text(item.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(theme.accentColor)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(theme.accentColor.opacity(0.11), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isStreaming)
+                            }
+                        }
+                    }
+
+                    if activeProvider?.isReady != true {
+                        HStack(spacing: 10) {
+                            Text("尚未配置可用的 AI 模型（或当前模型尚未填写 API Key）。")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(theme.secondaryInkColor)
+                            Spacer()
+                            Button("去配置") {
+                                isLLMSettingsPresented = true
+                            }
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                        }
+                        .padding(12)
+                        .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Color.red)
+                            .padding(11)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+
+                    if isStreaming && answer.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在分析文章…")
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(theme.secondaryInkColor)
+                        }
+                        .padding(.vertical, 8)
+                    }
+
+                    if !answer.isEmpty {
+                        MarkdownContentView(markdown: answer, theme: theme, baseFontSize: 15)
+                    }
+                }
+                .padding(20)
+            }
+
+            Divider().overlay(theme.inkColor.opacity(0.08))
+
+            HStack(spacing: 8) {
+                TextField("针对这篇 RSS 文章提问…", text: $question)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.inkColor)
+                    .onSubmit {
+                        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !q.isEmpty else { return }
+                        question = ""
+                        send(prompt: q)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(theme.inkColor.opacity(0.05), in: Capsule())
+
+                Button {
+                    if isStreaming {
+                        streamTask?.cancel()
+                        isStreaming = false
+                    } else {
+                        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !q.isEmpty else { return }
+                        question = ""
+                        send(prompt: q)
+                    }
+                } label: {
+                    Image(systemName: isStreaming ? "stop.fill" : "arrow.up")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(isStreaming ? Color.red : theme.accentColor, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!isStreaming && question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .readerGlassSheetBackground(theme: theme)
+        .preferredColorScheme(theme.preferredColorScheme)
+        .tint(theme.accentColor)
+        .onDisappear {
+            streamTask?.cancel()
+        }
+        .sheet(isPresented: $isLLMSettingsPresented) {
+            LLMSettingsSheetView(theme: theme)
+        }
+    }
+
+    private func send(prompt: String) {
+        guard let provider = activeProvider, provider.isReady else {
+            isLLMSettingsPresented = true
+            return
+        }
+        streamTask?.cancel()
+        answer = ""
+        thinking = ""
+        errorMessage = nil
+        isStreaming = true
+
+        let baseSystem = provider.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? LLMProviderConfig.defaultSystemPrompt
+            : provider.systemPrompt
+        let articleBody = String(article.readableBodyMarkdown.prefix(32_000))
+        let systemPrompt = """
+        \(baseSystem)
+
+        以下是用户正在阅读的 RSS 订阅文章（来源：\(feedTitle)）：
+        标题：\(article.title)
+        作者：\(article.author.isEmpty ? "未知" : article.author)
+        链接：\(article.link)
+
+        正文内容：
+        \(articleBody)
+        """
+
+        streamTask = Task {
+            defer { isStreaming = false }
+            do {
+                _ = try await LLMClient.streamChat(
+                    provider: provider,
+                    systemPrompt: systemPrompt,
+                    messages: [LLMRequestMessage(role: .user, content: prompt)],
+                    thinkingLevel: .off,
+                    onThinkingDelta: { chunk in
+                        await MainActor.run { thinking += chunk }
+                    },
+                    onDelta: { chunk in
+                        await MainActor.run { answer += chunk }
+                    }
+                )
+            } catch LLMClientError.cancelled {
+                // Stopped by user
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+}

@@ -6,34 +6,6 @@ import UIKit
 import AppKit
 #endif
 
-private enum LibraryViewMode: String, CaseIterable, Identifiable {
-    case compact
-    case detailed
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .compact: "简洁版"
-        case .detailed: "详细版"
-        }
-    }
-
-    var shortTitle: String {
-        switch self {
-        case .compact: "简洁"
-        case .detailed: "详细"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .compact: "square.grid.2x2"
-        case .detailed: "list.bullet.rectangle"
-        }
-    }
-}
-
 struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -45,6 +17,8 @@ struct LibraryView: View {
     @State private var path: [LibraryDestination] = []
     @State private var isImporterPresented = false
     @State private var isCreateNotebookPresented = false
+    @State private var isAddRSSPresented = false
+    @State private var isRefreshingAllRSS = false
     @State private var isImporting = false
     @State private var isSettingsPresented = false
     @State private var isICloudSyncPresented = false
@@ -52,6 +26,7 @@ struct LibraryView: View {
     @State private var activeAlert: LibraryAlert?
     @State private var renameBookTarget: ReaderBook?
     @State private var renameNotebookTarget: ReaderNotebook?
+    @State private var renameFeedTarget: RSSFeed?
     @State private var renameDraftTitle: String = ""
     @State private var bibSheetBook: ReaderBook?
     @State private var categorySheetBook: ReaderBook?
@@ -114,14 +89,60 @@ struct LibraryView: View {
     var body: some View {
         GeometryReader { screen in
             NavigationStack(path: $path) {
-                ZStack {
-                    LibraryBackground(palette: palette)
+                Group {
+                    if viewMode == .detailed {
+                        ZoteroLibraryWorkspaceView(
+                            theme: activeTheme,
+                            books: filteredBooks,
+                            notebooks: filteredNotebooks,
+                            feeds: filteredFeeds,
+                            selectedCategoryKey: $selectedCategoryKey,
+                            searchQuery: $searchQuery,
+                            isRefreshingAllRSS: isRefreshingAllRSS,
+                            onOpenBook: { book in path.append(.book(book)) },
+                            onOpenNotebook: { id in path.append(.notebook(id)) },
+                            onOpenFeed: { id in path.append(.rssFeed(id)) },
+                            onOpenAbout: { isAboutInfoPresented = true },
+                            onOpenICloudSync: { isICloudSyncPresented = true },
+                            onOpenSettings: { isSettingsPresented = true },
+                            onOpenAddRSS: { isAddRSSPresented = true },
+                            onOpenCreateNotebook: { isCreateNotebookPresented = true },
+                            onOpenImportFile: { isImporterPresented = true },
+                            onOpenManageCategories: { isManageCategoriesPresented = true },
+                            onExportAllBibTeX: { exportAllBibTeX() },
+                            onRefreshAllRSS: { refreshAllRSSFeeds() },
+                            onBibTeXBook: { book in bibSheetBook = book },
+                            onCopyBibTeXBook: { book in copyBibTeX(for: book) },
+                            onCategoryBook: { book in categorySheetBook = book },
+                            onRenameBook: { book in beginRename(for: book) },
+                            onDeleteBook: { book in activeAlert = .delete(book) },
+                            onRenameNotebook: { note in
+                                renameDraftTitle = note.title
+                                renameNotebookTarget = note
+                            },
+                            onDeleteNotebook: { note in activeAlert = .deleteNotebook(note) },
+                            onRefreshFeed: { feed in refreshSingleFeed(feed) },
+                            onRenameFeed: { feed in
+                                renameDraftTitle = feed.title
+                                renameFeedTarget = feed
+                            },
+                            onCopyFeedURL: { feed in
+                                copyToClipboard(feed.feedURL)
+                                showToast("已复制 RSS 订阅地址")
+                            },
+                            onDeleteFeed: { feed in activeAlert = .deleteRSSFeed(feed) }
+                        )
+                    } else {
+                        ZStack {
+                            LibraryBackground(palette: palette)
 
-                    ScrollView {
-                        libraryPage(width: screen.size.width)
+                            ScrollView {
+                                libraryPage(width: screen.size.width)
+                            }
+                            .scrollIndicators(.hidden)
+                            .frame(width: screen.size.width)
+                        }
                     }
-                    .scrollIndicators(.hidden)
-                    .frame(width: screen.size.width)
                 }
                 .readerHiddenNavigationBar()
                 .navigationDestination(for: LibraryDestination.self) { destination in
@@ -135,6 +156,9 @@ struct LibraryView: View {
                             },
                             onSelectNotebook: { notebookID in
                                 path = [.notebook(notebookID)]
+                            },
+                            onSelectFeed: { feedID in
+                                path = [.rssFeed(feedID)]
                             }
                         )
                         .id(book.id)
@@ -147,9 +171,27 @@ struct LibraryView: View {
                             onSelectNotebook: { nextID in
                                 guard nextID != notebookID else { return }
                                 path = [.notebook(nextID)]
+                            },
+                            onSelectFeed: { feedID in
+                                path = [.rssFeed(feedID)]
                             }
                         )
                         .id(notebookID)
+                    case .rssFeed(let feedID):
+                        RSSReaderView(
+                            feedID: feedID,
+                            onSelectBook: { nextBook in
+                                path = [.book(nextBook)]
+                            },
+                            onSelectNotebook: { nextID in
+                                path = [.notebook(nextID)]
+                            },
+                            onSelectFeed: { nextFeedID in
+                                guard nextFeedID != feedID else { return }
+                                path = [.rssFeed(nextFeedID)]
+                            }
+                        )
+                        .id(feedID)
                     }
                 }
                 .fileImporter(
@@ -164,11 +206,12 @@ struct LibraryView: View {
                 .alert(
                     "重命名",
                     isPresented: Binding(
-                        get: { renameBookTarget != nil || renameNotebookTarget != nil },
+                        get: { renameBookTarget != nil || renameNotebookTarget != nil || renameFeedTarget != nil },
                         set: { presented in
                             if !presented {
                                 renameBookTarget = nil
                                 renameNotebookTarget = nil
+                                renameFeedTarget = nil
                             }
                         }
                     )
@@ -177,6 +220,7 @@ struct LibraryView: View {
                     Button("取消", role: .cancel) {
                         renameBookTarget = nil
                         renameNotebookTarget = nil
+                        renameFeedTarget = nil
                     }
                     Button("保存") {
                         commitRename()
@@ -186,6 +230,8 @@ struct LibraryView: View {
                         Text("修改「\(target.title)」在书库中的显示名称。")
                     } else if let noteTarget = renameNotebookTarget {
                         Text("修改笔记「\(noteTarget.title)」的名称。")
+                    } else if let feedTarget = renameFeedTarget {
+                        Text("修改 RSS 订阅「\(feedTarget.title)」的显示名称。")
                     }
                 }
                 .overlay {
@@ -267,6 +313,28 @@ struct LibraryView: View {
                         path.append(.notebook(created.id))
                     }
                 }
+                .sheet(isPresented: $isAddRSSPresented) {
+                    let preselectedCategory: UUID? = {
+                        if case .category(let activeCatID) = activeCategoryFilter {
+                            return activeCatID
+                        }
+                        return nil
+                    }()
+                    AddRSSFeedSheetView(
+                        theme: activeTheme,
+                        initialCategoryID: preselectedCategory,
+                        onSubscribed: { feed in
+                            showToast("已订阅「\(feed.title)」")
+                            path.append(.rssFeed(feed.id))
+                        },
+                        onImportedOPML: { count in
+                            showToast("已导入 \(count) 个 RSS 订阅")
+                        }
+                    )
+                    #if os(macOS)
+                    .frame(minWidth: 520, minHeight: 580)
+                    #endif
+                }
                 .task(id: library.books.map(\.id)) {
                     for item in library.books where item.format == .pdf {
                         _ = await library.bibTeXStore.loadIfNeeded(for: item.id)
@@ -296,19 +364,16 @@ struct LibraryView: View {
             masthead
                 .padding(.bottom, 42)
 
-            if library.books.isEmpty && library.notebookStore.notebooks.isEmpty {
+            if library.books.isEmpty && library.notebookStore.notebooks.isEmpty && library.rssStore.feeds.isEmpty {
                 emptyState
             } else {
                 libraryContent
             }
-
-            footer
-                .padding(.top, 38)
         }
         .frame(width: contentWidth, alignment: .leading)
         .frame(maxWidth: .infinity)
         .padding(.top, 14)
-        .padding(.bottom, 24)
+        .padding(.bottom, 28)
     }
 
     private var masthead: some View {
@@ -387,6 +452,24 @@ struct LibraryView: View {
                         .accessibilityHint("调整背景主题、排版档位与 AI 模型")
 
                         Button {
+                            isAddRSSPresented = true
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "dot.radiowaves.up.forward")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("RSS")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(height: 38)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(palette.ink)
+                            .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("添加 RSS 订阅")
+
+                        Button {
                             isCreateNotebookPresented = true
                         } label: {
                             HStack(spacing: 6) {
@@ -441,16 +524,15 @@ struct LibraryView: View {
     private var heroSubtitle: String {
         let bookCount = library.books.count
         let noteCount = library.notebookStore.notebooks.count
-        if bookCount == 0 && noteCount == 0 {
-            return "把想读的、想写的，留在这里。"
+        let feedCount = library.rssStore.feeds.count
+        var parts: [String] = []
+        if bookCount > 0 { parts.append("\(bookCount) 本书") }
+        if noteCount > 0 { parts.append("\(noteCount) 篇笔记") }
+        if feedCount > 0 { parts.append("\(feedCount) 个订阅") }
+        if parts.isEmpty {
+            return "把想读的、想写的、想追的，留在这里。"
         }
-        if noteCount == 0 {
-            return "共 \(bookCount) 本 · 在字里行间，慢慢读。"
-        }
-        if bookCount == 0 {
-            return "共 \(noteCount) 篇笔记 · 落笔成章，随时查阅。"
-        }
-        return "共 \(bookCount) 本书、\(noteCount) 篇笔记 · 在字里行间，慢慢读。"
+        return "共 \(parts.joined(separator: "、")) · 在字里行间，慢慢读。"
     }
 
     private var trimmedSearchQuery: String {
@@ -543,6 +625,35 @@ struct LibraryView: View {
         }
     }
 
+    private var categoryFilteredFeeds: [RSSFeed] {
+        let _ = library.rssStore.revision
+        switch activeCategoryFilter {
+        case .all:
+            return library.rssStore.feeds
+        case .uncategorized:
+            let validIDs = Set(library.categories.map(\.id))
+            return library.rssStore.feeds.filter { feed in
+                !feed.categoryIDs.contains(where: { validIDs.contains($0) })
+            }
+        case .category(let id):
+            return library.rssStore.feeds.filter { $0.categoryIDs.contains(id) }
+        }
+    }
+
+    private var filteredFeeds: [RSSFeed] {
+        let base = categoryFilteredFeeds
+        let query = trimmedSearchQuery
+        guard !query.isEmpty else { return base }
+        let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return base }
+        return base.filter { feed in
+            let cats = library.categories(for: feed).map(\.name).joined(separator: " ")
+            let recentTitles = library.rssStore.articles(for: feed.id).prefix(12).map(\.title).joined(separator: " ")
+            let haystack = "\(feed.title) \(feed.hostDisplay) \(feed.summary) rss 订阅 \(cats) \(recentTitles)".lowercased()
+            return tokens.allSatisfy { haystack.contains($0) }
+        }
+    }
+
     private var libraryContent: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 10) {
@@ -571,8 +682,6 @@ struct LibraryView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("导出当前视图 PDF 的 BibTeX")
                     }
-
-                    viewModeSwitcher
                 }
             }
 
@@ -580,13 +689,13 @@ struct LibraryView: View {
 
             categoryFilterStrip
 
-            if filteredBooks.isEmpty && filteredNotebooks.isEmpty {
+            if filteredBooks.isEmpty && filteredNotebooks.isEmpty && filteredFeeds.isEmpty {
                 if !trimmedSearchQuery.isEmpty {
                     emptySearchState
                 } else {
                     emptyCategoryState
                 }
-            } else if viewMode == .compact {
+            } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
                     ForEach(filteredBooks) { book in
                         bookButton(book)
@@ -594,9 +703,10 @@ struct LibraryView: View {
                     ForEach(filteredNotebooks) { notebook in
                         notebookCardButton(notebook)
                     }
+                    ForEach(filteredFeeds) { feed in
+                        rssFeedCardButton(feed)
+                    }
                 }
-            } else {
-                detailedListContent
             }
         }
     }
@@ -607,7 +717,7 @@ struct LibraryView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isSearchFieldFocused ? palette.accent : palette.secondaryInk)
 
-            TextField("搜索书名、作者、分类、年份、BibTeX…", text: $searchQuery)
+            TextField("搜索书名、作者、笔记、RSS 订阅、BibTeX…", text: $searchQuery)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
                 .foregroundStyle(palette.ink)
@@ -619,7 +729,7 @@ struct LibraryView: View {
                 .autocorrectionDisabled()
 
             if !trimmedSearchQuery.isEmpty {
-                Text("\(filteredBooks.count + filteredNotebooks.count) 项")
+                Text("\(filteredBooks.count + filteredNotebooks.count + filteredFeeds.count) 项")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(palette.secondaryInk)
@@ -706,7 +816,7 @@ struct LibraryView: View {
                 HStack(spacing: 8) {
                 categoryFilterPill(
                     title: "全部",
-                    count: library.books.count + library.notebookStore.notebooks.count,
+                    count: library.books.count + library.notebookStore.notebooks.count + library.rssStore.feeds.count,
                     dotHex: nil,
                     isSelected: activeCategoryFilter == .all
                 ) {
@@ -927,6 +1037,46 @@ struct LibraryView: View {
                     LazyVStack(spacing: 10) {
                         ForEach(filteredNotebooks) { notebook in
                             detailedNotebookRow(notebook)
+                        }
+                    }
+                }
+            }
+
+            if !filteredFeeds.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        sectionHeader(
+                            title: "RSS 订阅",
+                            countText: "\(filteredFeeds.count) 个",
+                            systemImage: "dot.radiowaves.up.forward"
+                        )
+
+                        Button {
+                            refreshAllRSSFeeds()
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isRefreshingAllRSS {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                                Text(isRefreshingAllRSS ? "刷新中…" : "全部刷新")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(palette.accent)
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(palette.accent.opacity(0.11), in: Capsule())
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .disabled(isRefreshingAllRSS)
+                    }
+
+                    LazyVStack(spacing: 10) {
+                        ForEach(filteredFeeds) { feed in
+                            detailedRSSFeedRow(feed)
                         }
                     }
                 }
@@ -1656,6 +1806,363 @@ struct LibraryView: View {
         }
     }
 
+    private func rssFeedCardButton(_ feed: RSSFeed) -> some View {
+        let feedCats = library.categories(for: feed)
+        let unread = library.rssStore.unreadCount(for: feed.id)
+        let total = library.rssStore.articles(for: feed.id).count
+        let latest = library.rssStore.latestHeadline(for: feed.id)
+        let isRefreshing = library.rssStore.isRefreshing(feed.id)
+        let accent = Color(hex: feed.accentHex)
+
+        return Button {
+            path.append(.rssFeed(feed.id))
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                ZStack(alignment: .topLeading) {
+                    LinearGradient(
+                        colors: [
+                            accent.opacity(activeTheme == .night ? 0.34 : 0.17),
+                            activeTheme == .night ? Color(hex: 0x1D201D) : Color(hex: 0xFBF6EC)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+
+                    Rectangle()
+                        .fill(accent.opacity(0.85))
+                        .frame(width: 4.5)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Text("RSS")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(accent, in: Capsule())
+
+                            Spacer()
+
+                            if isRefreshing {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            } else if unread > 0 {
+                                Text("\(unread)")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(accent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(accent.opacity(0.14), in: Capsule())
+                            } else {
+                                Image(systemName: "dot.radiowaves.up.forward")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(accent.opacity(0.75))
+                            }
+                        }
+
+                        Spacer(minLength: 6)
+
+                        Text(feed.title)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+
+                        if let latest, !latest.isEmpty {
+                            Text(latest)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        } else if !feed.summary.isEmpty {
+                            Text(feed.summary)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+
+                        Spacer(minLength: 2)
+
+                        Text(feed.hostDisplay.uppercased())
+                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(palette.secondaryInk.opacity(0.75))
+                            .lineLimit(1)
+                    }
+                    .padding(12)
+                }
+                .aspectRatio(0.72, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 0.8)
+                }
+                .shadow(color: Color.black.opacity(activeTheme == .night ? 0.30 : 0.08), radius: 8, y: 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(feed.title)
+                        .font(.system(size: 14, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+
+                    if !feedCats.isEmpty {
+                        bookCategoryChipsRow(feedCats)
+                    }
+
+                    HStack(spacing: 6) {
+                        if unread > 0 {
+                            Text("\(unread) 篇未读")
+                                .foregroundStyle(palette.accent)
+                        } else if total > 0 {
+                            Text("已读完 · \(total) 篇")
+                                .foregroundStyle(palette.secondaryInk)
+                        } else {
+                            Text("点击拉取")
+                                .foregroundStyle(palette.secondaryInk)
+                        }
+                        Spacer(minLength: 4)
+                        Text("RSS")
+                            .foregroundStyle(palette.secondaryInk.opacity(0.72))
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                }
+                .padding(.horizontal, 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .contextMenu {
+            rssFeedContextMenu(feed)
+        }
+    }
+
+    private func detailedRSSFeedRow(_ feed: RSSFeed) -> some View {
+        let feedCats = library.categories(for: feed)
+        let unread = library.rssStore.unreadCount(for: feed.id)
+        let total = library.rssStore.articles(for: feed.id).count
+        let latest = library.rssStore.latestHeadline(for: feed.id)
+        let isRefreshing = library.rssStore.isRefreshing(feed.id)
+        let accent = Color(hex: feed.accentHex)
+
+        return HStack(alignment: .top, spacing: 14) {
+            Button {
+                path.append(.rssFeed(feed.id))
+            } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(accent.opacity(0.16))
+                        Image(systemName: "dot.radiowaves.up.forward")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(accent)
+                    }
+                    .frame(width: 48, height: 66)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(accent.opacity(0.28), lineWidth: 0.8)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(feed.title)
+                            .font(.system(size: 15, weight: .semibold, design: .serif))
+                            .foregroundStyle(palette.ink)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+
+                        if let latest, !latest.isEmpty {
+                            Text("最新：\(latest)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.secondaryInk)
+                                .lineLimit(1)
+                        }
+
+                        HStack(spacing: 6) {
+                            Text(unread > 0 ? "\(unread) 未读" : "全部已读")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(unread > 0 ? palette.accent : palette.secondaryInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(
+                                    unread > 0 ? palette.accent.opacity(0.11) : palette.chip,
+                                    in: Capsule()
+                                )
+
+                            Text(feed.hostDisplay)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(palette.secondaryInk)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(palette.chip, in: Capsule())
+                                .lineLimit(1)
+
+                            if total > 0 {
+                                Text("共 \(total) 篇")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(palette.secondaryInk.opacity(0.8))
+                            }
+                        }
+
+                        if !feedCats.isEmpty {
+                            bookCategoryChipsRow(feedCats)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .trailing, spacing: 5) {
+                Button {
+                    refreshSingleFeed(feed)
+                } label: {
+                    HStack(spacing: 3.5) {
+                        if isRefreshing {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        Text(isRefreshing ? "刷新中" : "刷新")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.accent.opacity(0.11), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(isRefreshing)
+
+                Button {
+                    renameDraftTitle = feed.title
+                    renameFeedTarget = feed
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("重命名")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.secondaryInk)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.chip, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+
+                Button(role: .destructive) {
+                    activeAlert = .deleteRSSFeed(feed)
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text("取消")
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(Color.red.opacity(0.82))
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(Color.red.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 0.7)
+        }
+        .contextMenu {
+            rssFeedContextMenu(feed)
+        }
+    }
+
+    @ViewBuilder
+    private func rssFeedContextMenu(_ feed: RSSFeed) -> some View {
+        Button {
+            path.append(.rssFeed(feed.id))
+        } label: {
+            Label("打开阅读", systemImage: "newspaper")
+        }
+
+        Button {
+            refreshSingleFeed(feed)
+        } label: {
+            Label("刷新订阅", systemImage: "arrow.clockwise")
+        }
+
+        Button {
+            renameDraftTitle = feed.title
+            renameFeedTarget = feed
+        } label: {
+            Label("重命名", systemImage: "pencil")
+        }
+
+        Button {
+            copyToClipboard(feed.feedURL)
+            showToast("已复制 RSS 订阅地址")
+        } label: {
+            Label("复制订阅地址", systemImage: "doc.on.doc")
+        }
+
+        if !library.categories.isEmpty {
+            Menu {
+                ForEach(library.categories) { cat in
+                    Button {
+                        library.rssStore.toggleCategory(cat.id, for: feed.id)
+                    } label: {
+                        if feed.categoryIDs.contains(cat.id) {
+                            Label(cat.name, systemImage: "checkmark")
+                        } else {
+                            Text(cat.name)
+                        }
+                    }
+                }
+            } label: {
+                Label("分类", systemImage: "folder")
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            activeAlert = .deleteRSSFeed(feed)
+        } label: {
+            Label("取消订阅", systemImage: "trash")
+        }
+    }
+
+    private func refreshSingleFeed(_ feed: RSSFeed) {
+        Task {
+            do {
+                let delta = try await library.rssStore.refreshFeed(feed.id)
+                showToast(delta > 0 ? "「\(feed.title)」更新了 \(delta) 篇新文章" : "「\(feed.title)」已是最新")
+            } catch {
+                showToast("刷新失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func refreshAllRSSFeeds() {
+        guard !isRefreshingAllRSS else { return }
+        isRefreshingAllRSS = true
+        Task {
+            defer { isRefreshingAllRSS = false }
+            let result = await library.rssStore.refreshAllFeeds()
+            if result.newArticles > 0 {
+                showToast("已刷新 \(result.refreshed) 个订阅，新增 \(result.newArticles) 篇文章")
+            } else if result.failed > 0 {
+                showToast("已刷新 \(result.refreshed) 个订阅，\(result.failed) 个失败")
+            } else {
+                showToast("全部订阅均已是最新")
+            }
+        }
+    }
+
     private func beginRename(for book: ReaderBook) {
         let currentTitle: String = {
             if book.format == .pdf,
@@ -1684,6 +2191,11 @@ struct LibraryView: View {
             renameNotebookTarget = nil
             guard !trimmed.isEmpty else { return }
             library.notebookStore.renameNotebook(noteTarget.id, title: trimmed)
+            showToast("已重命名")
+        } else if let feedTarget = renameFeedTarget {
+            renameFeedTarget = nil
+            guard !trimmed.isEmpty else { return }
+            library.rssStore.renameFeed(feedTarget.id, title: trimmed)
             showToast("已重命名")
         }
     }
@@ -1743,16 +2255,30 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("新建手写笔记")
+
+                Button {
+                    isAddRSSPresented = true
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "dot.radiowaves.up.forward")
+                            .font(.system(size: 13.5, weight: .semibold))
+                        Text("添加 RSS")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .padding(.horizontal, 20)
+                    .frame(height: 44)
+                    .foregroundStyle(palette.ink)
+                    .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.28), interactive: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("添加 RSS 订阅")
             }
 
             HStack(spacing: 10) {
                 FormatBadge(title: "TXT", palette: palette)
                 FormatBadge(title: "PDF", palette: palette)
                 FormatBadge(title: "笔记", palette: palette)
-                Text("文件仅保存在本机")
-                    .font(.system(size: 11))
-                    .foregroundStyle(palette.secondaryInk.opacity(0.82))
-                    .padding(.leading, 2)
+                FormatBadge(title: "RSS", palette: palette)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1766,18 +2292,6 @@ struct LibraryView: View {
                         .strokeBorder(palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [5, 6]))
                 }
         )
-    }
-
-    private var footer: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "lock")
-                .font(.system(size: 9, weight: .semibold))
-                .accessibilityHidden(true)
-            Text("所有文档都保存在本机，不会上传。")
-                .font(.system(size: 10.5))
-        }
-        .foregroundStyle(palette.secondaryInk.opacity(0.68))
-        .frame(maxWidth: .infinity)
     }
 
     private var importingOverlay: some View {
@@ -1918,6 +2432,15 @@ struct LibraryView: View {
                 },
                 secondaryButton: .cancel(Text("取消"))
             )
+        case .deleteRSSFeed(let feed):
+            return Alert(
+                title: Text("取消订阅「\(feed.title)」？"),
+                message: Text("该 RSS 订阅及本地缓存文章会从 OpenReader 中移除。"),
+                primaryButton: .destructive(Text("取消订阅")) {
+                    library.deleteRSSFeed(feed.id)
+                },
+                secondaryButton: .cancel(Text("保留"))
+            )
         case .storage(let message):
             return Alert(
                 title: Text("书库保存失败"),
@@ -1933,6 +2456,7 @@ private struct LibraryAlert: Identifiable {
         case importFailure(String)
         case delete(ReaderBook)
         case deleteNotebook(ReaderNotebook)
+        case deleteRSSFeed(RSSFeed)
         case storage(String)
     }
 
@@ -1949,6 +2473,10 @@ private struct LibraryAlert: Identifiable {
 
     static func deleteNotebook(_ notebook: ReaderNotebook) -> LibraryAlert {
         LibraryAlert(kind: .deleteNotebook(notebook))
+    }
+
+    static func deleteRSSFeed(_ feed: RSSFeed) -> LibraryAlert {
+        LibraryAlert(kind: .deleteRSSFeed(feed))
     }
 
     static func storage(_ message: String) -> LibraryAlert {

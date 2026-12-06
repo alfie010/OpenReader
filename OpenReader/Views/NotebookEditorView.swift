@@ -5,6 +5,7 @@ struct NotebookEditorView: View {
     let notebookID: UUID
     var onSelectBook: ((ReaderBook) -> Void)? = nil
     var onSelectNotebook: ((UUID) -> Void)? = nil
+    var onSelectFeed: ((UUID) -> Void)? = nil
 
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -58,6 +59,12 @@ struct NotebookEditorView: View {
                             withAnimation(.snappy(duration: 0.22)) {
                                 isShowingLibrarySidebar = false
                             }
+                        },
+                        onSelectFeed: { targetFeedID in
+                            withAnimation(.snappy(duration: 0.22)) {
+                                isShowingLibrarySidebar = false
+                            }
+                            onSelectFeed?(targetFeedID)
                         },
                         onClose: {
                             withAnimation(.snappy(duration: 0.22)) {
@@ -156,6 +163,10 @@ struct NotebookEditorView: View {
                                     if targetID != notebookID {
                                         onSelectNotebook?(targetID)
                                     }
+                                },
+                                onSelectFeed: { targetFeedID in
+                                    isShowingLibrarySidebar = false
+                                    onSelectFeed?(targetFeedID)
                                 },
                                 onClose: {
                                     withAnimation(.snappy(duration: 0.22)) {

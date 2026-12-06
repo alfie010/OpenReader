@@ -5,9 +5,11 @@ import SwiftUI
 struct ReaderLibrarySidebarView: View {
     let currentBookID: UUID?
     var currentNotebookID: UUID? = nil
+    var currentFeedID: UUID? = nil
     let theme: ReaderTheme
     let onSelectBook: (ReaderBook) -> Void
     var onSelectNotebook: ((UUID) -> Void)? = nil
+    var onSelectFeed: ((UUID) -> Void)? = nil
     let onClose: () -> Void
 
     @Environment(LibraryStore.self) private var library
@@ -82,6 +84,24 @@ struct ReaderLibrarySidebarView: View {
         return categoryFiltered.filter { $0.title.lowercased().contains(query) }
     }
 
+    private var filteredFeeds: [RSSFeed] {
+        let _ = library.rssStore.revision
+        let categoryFiltered: [RSSFeed] = switch activeCategoryFilter {
+        case .all:
+            library.rssStore.feeds
+        case .uncategorized:
+            library.rssStore.feeds.filter { $0.categoryIDs.isEmpty }
+        case .category(let id):
+            library.rssStore.feeds.filter { $0.categoryIDs.contains(id) }
+        }
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return categoryFiltered }
+        let query = trimmed.lowercased()
+        return categoryFiltered.filter {
+            $0.title.lowercased().contains(query) || $0.hostDisplay.lowercased().contains(query)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerBar
@@ -101,7 +121,7 @@ struct ReaderLibrarySidebarView: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
 
-            if filteredBooks.isEmpty && filteredNotebooks.isEmpty {
+            if filteredBooks.isEmpty && filteredNotebooks.isEmpty && filteredFeeds.isEmpty {
                 emptyState
             } else {
                 ScrollView {
@@ -127,6 +147,10 @@ struct ReaderLibrarySidebarView: View {
                         if !filteredNotebooks.isEmpty, onSelectNotebook != nil {
                             notebookSection(notebooks: filteredNotebooks)
                         }
+
+                        if !filteredFeeds.isEmpty, onSelectFeed != nil {
+                            rssFeedSection(feeds: filteredFeeds)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .padding(.top, 4)
@@ -148,7 +172,7 @@ struct ReaderLibrarySidebarView: View {
                 Text("书库")
                     .font(.system(size: 18, weight: .medium, design: .serif))
                     .foregroundStyle(theme.inkColor)
-                Text("共 \(library.books.count + library.notebookStore.notebooks.count) 项 · 点击快速切换")
+                Text("共 \(library.books.count + library.notebookStore.notebooks.count + library.rssStore.feeds.count) 项 · 点击快速切换")
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryInkColor)
             }
@@ -428,6 +452,102 @@ struct ReaderLibrarySidebarView: View {
 
                         if isCurrent {
                             Text("正在编辑")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(theme.accentColor)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isCurrent
+                    ? theme.accentColor.opacity(theme == .night ? 0.16 : 0.10)
+                    : theme.inkColor.opacity(theme == .night ? 0.05 : 0.03),
+                in: RoundedRectangle(cornerRadius: 13, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(
+                        isCurrent ? theme.accentColor.opacity(0.38) : theme.inkColor.opacity(0.06),
+                        lineWidth: isCurrent ? 1.0 : 0.6
+                    )
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func rssFeedSection(feeds: [RSSFeed]) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Image(systemName: "dot.radiowaves.up.forward")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                Text("RSS 订阅")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.secondaryInkColor)
+                Text("\(feeds.count)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(theme.secondaryInkColor.opacity(0.8))
+                Spacer()
+            }
+            .padding(.horizontal, 6)
+
+            LazyVStack(spacing: 6) {
+                ForEach(feeds) { feed in
+                    compactRSSFeedRow(feed)
+                }
+            }
+        }
+    }
+
+    private func compactRSSFeedRow(_ feed: RSSFeed) -> some View {
+        let isCurrent = feed.id == currentFeedID
+        let unread = library.rssStore.unreadCount(for: feed.id)
+        let accent = Color(hex: feed.accentHex)
+
+        return Button {
+            onSelectFeed?(feed.id)
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(accent.opacity(0.16))
+                    Image(systemName: "dot.radiowaves.up.forward")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(accent)
+                }
+                .frame(width: 34, height: 48)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(accent.opacity(0.28), lineWidth: 0.7)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(feed.title)
+                        .font(.system(size: 13, weight: isCurrent ? .semibold : .medium, design: .serif))
+                        .foregroundStyle(theme.inkColor)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    HStack(spacing: 6) {
+                        Text(unread > 0 ? "\(unread) 未读" : "已读完")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(unread > 0 ? theme.accentColor : theme.secondaryInkColor)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                unread > 0 ? theme.accentColor.opacity(0.14) : theme.inkColor.opacity(0.06),
+                                in: Capsule()
+                            )
+
+                        Spacer(minLength: 2)
+
+                        if isCurrent {
+                            Text("正在阅读")
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(theme.accentColor)
                         }

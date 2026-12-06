@@ -18,6 +18,7 @@ struct ICloudSyncSheetView: View {
         [
             ("doc.richtext", "PDF / TXT 书籍"),
             ("note.text", "手写笔记与纸张"),
+            ("dot.radiowaves.up.forward", "RSS 订阅与文章"),
             ("bookmark", "阅读进度"),
             ("highlighter", "标注与笔记"),
             ("pencil.tip", "手写批注"),
@@ -86,7 +87,7 @@ struct ICloudSyncSheetView: View {
                 Task { await sync.syncFullPull() }
             }
         } message: {
-            Text("将以云端最新提交为准重建本机书库、手写笔记、标注、批注和 AI 问答数据；未推送的本地改动会被云端版本覆盖。")
+            Text("将以云端最新提交为准重建本机书库、手写笔记、RSS 订阅、标注、批注和 AI 问答数据；未推送的本地改动会被云端版本覆盖。")
         }
     }
 

@@ -1068,6 +1068,71 @@ nonisolated private enum ICloudGitSyncWorker {
             return try? encoder.encode(merged)
         }
 
+        if relPath == "RSS/feeds.json",
+           let localFeeds = try? decoder.decode([RSSFeed].self, from: localData),
+           let remoteFeeds = try? decoder.decode([RSSFeed].self, from: remoteData) {
+            var map: [UUID: RSSFeed] = [:]
+            var urlToID: [String: UUID] = [:]
+            for rf in remoteFeeds {
+                map[rf.id] = rf
+                urlToID[rf.normalizedFeedURLKey] = rf.id
+            }
+            for lf in localFeeds {
+                let targetID = map[lf.id] != nil ? lf.id : (urlToID[lf.normalizedFeedURLKey] ?? lf.id)
+                if let rf = map[targetID] {
+                    var winner = lf.activityDate >= rf.activityDate ? lf : rf
+                    winner.categoryIDs = Array(Set(lf.categoryIDs).union(rf.categoryIDs))
+                    if let lFetch = lf.lastFetchedAt, let rFetch = rf.lastFetchedAt {
+                        winner.lastFetchedAt = max(lFetch, rFetch)
+                    } else {
+                        winner.lastFetchedAt = lf.lastFetchedAt ?? rf.lastFetchedAt
+                    }
+                    map[targetID] = winner
+                } else {
+                    map[lf.id] = lf
+                    urlToID[lf.normalizedFeedURLKey] = lf.id
+                }
+            }
+            let sorted = map.values.sorted {
+                if $0.activityDate != $1.activityDate { return $0.activityDate > $1.activityDate }
+                return $0.createdAt > $1.createdAt
+            }
+            return try? encoder.encode(sorted)
+        }
+
+        if relPath.hasPrefix("RSS/") && relPath.hasSuffix(".articles.json"),
+           let localPayload = try? decoder.decode(RSSFeedArticlesPayload.self, from: localData),
+           let remotePayload = try? decoder.decode(RSSFeedArticlesPayload.self, from: remoteData) {
+            var map: [String: RSSArticle] = [:]
+            for ra in remotePayload.articles { map[ra.id] = ra }
+            for la in localPayload.articles {
+                if let ra = map[la.id] {
+                    var winner = la.contentMarkdown.count >= ra.contentMarkdown.count ? la : ra
+                    if la.stateUpdatedAt > ra.stateUpdatedAt {
+                        winner.isRead = la.isRead
+                        winner.isStarred = la.isStarred
+                        winner.stateUpdatedAt = la.stateUpdatedAt
+                    } else if ra.stateUpdatedAt > la.stateUpdatedAt {
+                        winner.isRead = ra.isRead
+                        winner.isStarred = ra.isStarred
+                        winner.stateUpdatedAt = ra.stateUpdatedAt
+                    } else {
+                        winner.isRead = la.isRead || ra.isRead
+                        winner.isStarred = la.isStarred || ra.isStarred
+                    }
+                    map[la.id] = winner
+                } else {
+                    map[la.id] = la
+                }
+            }
+            let merged = RSSFeedArticlesPayload(
+                feedID: localPayload.feedID,
+                articles: RSSStore.trimmedSortedArticles(Array(map.values)),
+                updatedAt: max(localPayload.updatedAt, remotePayload.updatedAt)
+            )
+            return try? encoder.encode(merged)
+        }
+
         if relPath.hasPrefix("Annotations/") && relPath.hasSuffix(".json"),
            let localItems = try? decoder.decode([TextAnnotation].self, from: localData),
            let remoteItems = try? decoder.decode([TextAnnotation].self, from: remoteData) {

@@ -9,6 +9,7 @@ struct ReaderView: View {
     let book: ReaderBook
     let onSelectBook: ((ReaderBook) -> Void)?
     let onSelectNotebook: ((UUID) -> Void)?
+    let onSelectFeed: ((UUID) -> Void)?
 
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -76,11 +77,13 @@ struct ReaderView: View {
     init(
         book: ReaderBook,
         onSelectBook: ((ReaderBook) -> Void)? = nil,
-        onSelectNotebook: ((UUID) -> Void)? = nil
+        onSelectNotebook: ((UUID) -> Void)? = nil,
+        onSelectFeed: ((UUID) -> Void)? = nil
     ) {
         self.book = book
         self.onSelectBook = onSelectBook
         self.onSelectNotebook = onSelectNotebook
+        self.onSelectFeed = onSelectFeed
         _model = State(initialValue: ReaderModel(book: book))
     }
 
@@ -731,6 +734,14 @@ struct ReaderView: View {
                 saveTask?.cancel()
                 saveProgress()
                 onSelectNotebook?(notebookID)
+            },
+            onSelectFeed: { feedID in
+                withAnimation(.snappy(duration: 0.22)) {
+                    isLeftLibrarySidebarPresented = false
+                }
+                saveTask?.cancel()
+                saveProgress()
+                onSelectFeed?(feedID)
             },
             onClose: {
                 withAnimation(.snappy(duration: 0.24)) {

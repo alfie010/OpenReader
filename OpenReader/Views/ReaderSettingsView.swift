@@ -1,5 +1,40 @@
 import SwiftUI
 
+enum LibraryViewMode: String, CaseIterable, Identifiable {
+    case compact
+    case detailed
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .compact: "简洁封面"
+        case .detailed: "详细列表"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .compact: "简洁"
+        case .detailed: "详细"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .compact: "书架卡片视图"
+        case .detailed: "Zotero 紧凑文献表"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .compact: "square.grid.2x2"
+        case .detailed: "tablecells"
+        }
+    }
+}
+
 struct ReaderSettingsView: View {
     var title: String = "阅读设置"
 
@@ -8,6 +43,7 @@ struct ReaderSettingsView: View {
 
     @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
     @AppStorage(ReaderSettingsKeys.typographyPreset) private var typographyPresetRawValue: String = ReaderTypographyPreset.normal.rawValue
+    @AppStorage("library.viewMode") private var libraryViewModeRawValue: String = LibraryViewMode.compact.rawValue
     @State private var isLLMSettingsPresented = false
     @State private var isICloudSyncPresented = false
 
@@ -19,8 +55,12 @@ struct ReaderSettingsView: View {
         ReaderTypographyPreset(rawValue: typographyPresetRawValue) ?? .normal
     }
 
+    private var libraryViewMode: LibraryViewMode {
+        LibraryViewMode(rawValue: libraryViewModeRawValue) ?? .compact
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title)
                     .font(.system(size: 23, weight: .medium, design: .serif))
@@ -40,20 +80,28 @@ struct ReaderSettingsView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭")
             }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 14)
 
-            typographySection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    libraryViewModeSection
 
-            themeSection
+                    typographySection
 
-            aiModelSection
+                    themeSection
 
-            iCloudSyncSection
+                    aiModelSection
 
-            Spacer(minLength: 0)
+                    iCloudSyncSection
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 4)
+                .padding(.bottom, 20)
+            }
+            .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 24)
-        .padding(.bottom, 18)
         .frame(maxWidth: 480, maxHeight: .infinity, alignment: .top)
         .frame(maxWidth: .infinity)
         .readerGlassSheetBackground(theme: theme)
@@ -70,6 +118,56 @@ struct ReaderSettingsView: View {
                 #if os(macOS)
                 .frame(minWidth: 500, minHeight: 560)
                 #endif
+        }
+    }
+
+    private var libraryViewModeSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("书库布局")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+
+                Spacer()
+
+                Text(libraryViewMode.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(LibraryViewMode.allCases) { mode in
+                        let isSelected = libraryViewMode == mode
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                libraryViewModeRawValue = mode.rawValue
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: mode.systemImage)
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(mode.title)
+                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                            }
+                            .foregroundStyle(
+                                isSelected
+                                    ? theme.pageColor
+                                    : theme.secondaryInkColor
+                            )
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                            .liquidGlassCapsule(
+                                tint: isSelected ? theme.inkColor : nil,
+                                interactive: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(mode.title)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
         }
     }
 
