@@ -555,12 +555,25 @@ struct RSSReaderView: View {
         var title: String { L10n.tr(rawValue) }
     }
 
+    private enum ReadingViewMode: String, CaseIterable, Identifiable {
+        case reader
+        case web
+        var id: String { rawValue }
+    }
+
     @State private var filter: ArticleFilter = .all
     @State private var searchQuery = ""
     @State private var selectedArticleID: String?
+    @State private var readingMode: ReadingViewMode = .reader
+    @State private var webController = RSSWebViewController()
+    @State private var isImportingPDF = false
+    @State private var importedBooksByURL: [String: ReaderBook] = [:]
+    @State private var importedBannerBook: ReaderBook?
+    @State private var importedBannerTask: Task<Void, Never>?
     @State private var isLibrarySidebarPresented = false
     @State private var isSettingsPresented = false
-    @State private var aiTargetArticle: RSSArticle?
+    @State private var isAIQAPresented = false
+    @State private var isRightSidebarEligible = false
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -627,39 +640,55 @@ struct RSSReaderView: View {
     var body: some View {
         GeometryReader { geo in
             let isTwoPane = geo.size.width >= 780
+            let canDockAISidebar = geo.size.width >= 1020
+            let activeArticle = selectedArticle ?? (isTwoPane ? filteredArticles.first : nil)
+            let showDockedAISidebar = canDockAISidebar && isAIQAPresented && activeArticle != nil
+            let aiSidebarWidth = min(max(geo.size.width * 0.34, 340), 420)
 
             ZStack(alignment: .leading) {
                 theme.backgroundColor.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    topBar(isTwoPane: isTwoPane)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        topBar(isTwoPane: isTwoPane, canDockAISidebar: canDockAISidebar)
 
-                    Divider()
-                        .overlay(theme.inkColor.opacity(0.08))
+                        Divider()
+                            .overlay(theme.inkColor.opacity(0.08))
 
-                    if isTwoPane {
-                        HStack(spacing: 0) {
-                            articleListPane(isTwoPane: true)
-                                .frame(width: min(350, max(285, geo.size.width * 0.34)))
+                        if isTwoPane {
+                            HStack(spacing: 0) {
+                                articleListPane(isTwoPane: true)
+                                    .frame(width: min(showDockedAISidebar ? 290 : 350, max(265, geo.size.width * 0.28)))
 
-                            Divider()
-                                .overlay(theme.inkColor.opacity(0.08))
+                                Divider()
+                                    .overlay(theme.inkColor.opacity(0.08))
 
-                            if let article = selectedArticle ?? filteredArticles.first {
-                                articleReadingPane(article, showBackToList: false)
+                                if let article = activeArticle {
+                                    articleReadingPane(article, showBackToList: false)
+                                } else {
+                                    emptyReadingPlaceholder
+                                }
+                            }
+                        } else {
+                            if let article = selectedArticle {
+                                articleReadingPane(article, showBackToList: true)
                             } else {
-                                emptyReadingPlaceholder
+                                articleListPane(isTwoPane: false)
                             }
                         }
-                    } else {
-                        if let article = selectedArticle {
-                            articleReadingPane(article, showBackToList: true)
-                        } else {
-                            articleListPane(isTwoPane: false)
-                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if showDockedAISidebar, let article = activeArticle {
+                        rssAIQAPanelView(for: article, isSidebar: true)
+                            .frame(width: aiSidebarWidth)
+                            .padding(.top, 10)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 10)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.snappy(duration: 0.26, extraBounce: 0.02), value: showDockedAISidebar)
 
                 if isLibrarySidebarPresented {
                     Color.black.opacity(0.24)
@@ -705,24 +734,68 @@ struct RSSReaderView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let toastMessage {
-                    Text(toastMessage)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.inkColor)
-                        .padding(.horizontal, 16)
+                VStack(spacing: 8) {
+                    if let importedBook = importedBannerBook {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.green)
+                            Text(L10n.fmt("已导入书库：%@", importedBook.title))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(theme.inkColor)
+                                .lineLimit(1)
+                            if let onSelectBook {
+                                Button {
+                                    dismissImportedBanner()
+                                    onSelectBook(importedBook)
+                                } label: {
+                                    Text("立即阅读")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(theme.pageColor)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(theme.accentColor, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.32))
-                        .padding(.top, 64)
+                        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.38))
                         .transition(.opacity.combined(with: .move(edge: .top)))
-                        .allowsHitTesting(false)
+                    }
+
+                    if let toastMessage {
+                        Text(toastMessage)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.32))
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .allowsHitTesting(false)
+                    }
                 }
+                .padding(.top, 64)
             }
             .onChange(of: isTwoPane) { _, wide in
                 if wide, selectedArticleID == nil, let first = filteredArticles.first {
                     selectedArticleID = first.id
                 }
             }
+            .onChange(of: canDockAISidebar) { _, eligible in
+                isRightSidebarEligible = eligible
+            }
+            .onChange(of: selectedArticleID) { _, _ in
+                if let article = selectedArticle, !hasWebURL(for: article) {
+                    readingMode = .reader
+                }
+            }
             .onAppear {
+                isRightSidebarEligible = canDockAISidebar
+                webController.onDownloadedPDF = { tempURL, suggestedTitle in
+                    importDownloadedPDFFile(at: tempURL, suggestedTitle: suggestedTitle, sourceKey: webController.currentURL?.absoluteString)
+                }
                 library.rssStore.markOpened(feedID)
                 if isTwoPane, selectedArticleID == nil, let first = filteredArticles.first {
                     selectedArticleID = first.id
@@ -741,21 +814,46 @@ struct RSSReaderView: View {
             ReaderSettingsView(title: "阅读设置")
                 .readerSettingsSheetPresentation()
         }
-        .sheet(item: $aiTargetArticle) { article in
-            RSSArticleAIQASheet(
-                feedTitle: feed?.title ?? "RSS",
-                article: article,
-                theme: theme
-            )
-            #if os(macOS)
-            .frame(minWidth: 520, minHeight: 560)
-            #endif
+        .sheet(isPresented: compactAISheetBinding) {
+            if let article = selectedArticle ?? filteredArticles.first {
+                rssAIQAPanelView(for: article, isSidebar: false)
+                    #if os(macOS)
+                    .frame(minWidth: 520, minHeight: 580)
+                    #endif
+            }
         }
+    }
+
+    private var compactAISheetBinding: Binding<Bool> {
+        Binding(
+            get: { isAIQAPresented && !isRightSidebarEligible },
+            set: { newValue in
+                if !newValue {
+                    isAIQAPresented = false
+                }
+            }
+        )
+    }
+
+    private func rssAIQAPanelView(for article: RSSArticle, isSidebar: Bool) -> some View {
+        BookAIQASheetView(
+            rssArticle: article,
+            feedTitle: feed?.title ?? "RSS",
+            theme: theme,
+            buildContext: { _ in
+                await buildArticleAIContext(for: article)
+            },
+            onClose: isSidebar ? {
+                withAnimation(.snappy(duration: 0.24)) {
+                    isAIQAPresented = false
+                }
+            } : nil
+        )
     }
 
     // MARK: - Top Bar
 
-    private func topBar(isTwoPane: Bool) -> some View {
+    private func topBar(isTwoPane: Bool, canDockAISidebar: Bool) -> some View {
         let isRefreshing = library.rssStore.isRefreshing(feedID)
         let activeArticle = selectedArticle ?? (isTwoPane ? filteredArticles.first : nil)
 
@@ -860,15 +958,25 @@ struct RSSReaderView: View {
                         .accessibilityLabel("全部标为已读")
                     }
 
-                    if let activeArticle {
+                    if activeArticle != nil {
+                        let isAISidebarActive = canDockAISidebar && isAIQAPresented
                         Button {
-                            aiTargetArticle = activeArticle
+                            if canDockAISidebar {
+                                withAnimation(.snappy(duration: 0.24)) {
+                                    isAIQAPresented.toggle()
+                                }
+                            } else {
+                                isAIQAPresented = true
+                            }
                         } label: {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(theme.accentColor)
+                                .foregroundStyle(isAISidebarActive ? theme.pageColor : theme.accentColor)
                                 .frame(width: 36, height: 36)
-                                .liquidGlassCircle(interactive: true)
+                                .liquidGlassCircle(
+                                    tint: isAISidebarActive ? theme.accentColor : nil,
+                                    interactive: true
+                                )
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("AI 解读当前文章")
@@ -1116,12 +1224,22 @@ struct RSSReaderView: View {
             }
 
             Button {
-                aiTargetArticle = article
+                selectArticle(article)
+                isAIQAPresented = true
             } label: {
                 Label("AI 解读", systemImage: "sparkles")
             }
 
-            if let url = URL(string: article.link), !article.link.isEmpty {
+            if let url = webURL(for: article) {
+                Button {
+                    selectArticle(article)
+                    withAnimation(.snappy(duration: 0.18)) {
+                        readingMode = .web
+                    }
+                } label: {
+                    Label("应用内网页查看", systemImage: "globe")
+                }
+
                 Button {
                     openURL(url)
                 } label: {
@@ -1138,35 +1256,340 @@ struct RSSReaderView: View {
         }
     }
 
-    // MARK: - Editorial Article Reading Pane
+    // MARK: - Editorial Article Reading Pane + In-App WebView
 
     private func articleReadingPane(_ article: RSSArticle, showBackToList: Bool) -> some View {
+        let articleWebURL = webURL(for: article)
+        let effectiveWebMode = (readingMode == .web && articleWebURL != nil)
+        let detectedPDFURL: URL? = effectiveWebMode
+            ? (webController.activePDFURL ?? articleWebURL.flatMap { RSSPDFURLResolver.inferredPDFURL(from: $0) })
+            : articleWebURL.flatMap { RSSPDFURLResolver.inferredPDFURL(from: $0) }
+
+        return VStack(spacing: 0) {
+            if showBackToList || articleWebURL != nil || detectedPDFURL != nil {
+                articleModeBar(
+                    article: article,
+                    showBackToList: showBackToList,
+                    articleWebURL: articleWebURL,
+                    effectiveWebMode: effectiveWebMode,
+                    detectedPDFURL: detectedPDFURL
+                )
+
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.08))
+            }
+
+            if effectiveWebMode, let articleWebURL {
+                articleWebViewPane(
+                    article: article,
+                    initialURL: articleWebURL,
+                    detectedPDFURL: detectedPDFURL
+                )
+            } else {
+                articleEditorialScrollPane(
+                    article: article,
+                    articleWebURL: articleWebURL,
+                    detectedPDFURL: detectedPDFURL
+                )
+            }
+        }
+        .background(theme.pageColor)
+    }
+
+    private func articleModeBar(
+        article: RSSArticle,
+        showBackToList: Bool,
+        articleWebURL: URL?,
+        effectiveWebMode: Bool,
+        detectedPDFURL: URL?
+    ) -> some View {
+        HStack(spacing: 8) {
+            if showBackToList {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        selectedArticleID = nil
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text("列表")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(theme.accentColor)
+                    .padding(.horizontal, 10)
+                    .frame(height: 29)
+                    .background(theme.accentColor.opacity(0.11), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if articleWebURL != nil {
+                HStack(spacing: 2) {
+                    modeSegmentButton(
+                        title: L10n.tr("正文"),
+                        icon: "doc.plaintext",
+                        selected: !effectiveWebMode
+                    ) {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            readingMode = .reader
+                        }
+                    }
+
+                    modeSegmentButton(
+                        title: L10n.tr("网页"),
+                        icon: "globe",
+                        selected: effectiveWebMode
+                    ) {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            readingMode = .web
+                        }
+                    }
+                }
+                .padding(2)
+                .background(theme.inkColor.opacity(0.06), in: Capsule())
+            }
+
+            if effectiveWebMode {
+                HStack(spacing: 2) {
+                    Button {
+                        webController.goBack()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(webController.canGoBack ? theme.inkColor : theme.secondaryInkColor.opacity(0.35))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!webController.canGoBack)
+                    .accessibilityLabel("后退")
+
+                    Button {
+                        webController.goForward()
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(webController.canGoForward ? theme.inkColor : theme.secondaryInkColor.opacity(0.35))
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!webController.canGoForward)
+                    .accessibilityLabel("前进")
+
+                    Button {
+                        webController.reloadOrStop()
+                    } label: {
+                        Image(systemName: webController.isLoading ? "xmark" : "arrow.clockwise")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(webController.isLoading ? "停止加载" : "重新加载")
+                }
+
+                Text(webController.hostDisplay)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 4)
+
+            if let pdfURL = detectedPDFURL {
+                let importedBook = importedBooksByURL[pdfURL.absoluteString]
+                Button {
+                    if let importedBook {
+                        onSelectBook?(importedBook)
+                    } else {
+                        downloadAndImportPDF(from: pdfURL, fallbackTitle: article.title)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if isImportingPDF {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(theme.pageColor)
+                        } else {
+                            Image(systemName: importedBook != nil ? "book.closed.fill" : "arrow.down.doc.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(
+                            isImportingPDF
+                                ? L10n.tr("导入中…")
+                                : (importedBook != nil ? L10n.tr("打开 PDF") : L10n.tr("导入 PDF"))
+                        )
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                    }
+                    .foregroundStyle(theme.pageColor)
+                    .padding(.horizontal, 11)
+                    .frame(height: 29)
+                    .background(importedBook != nil ? Color.green : theme.accentColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isImportingPDF)
+            }
+
+            if let externalURL = (effectiveWebMode ? (webController.currentURL ?? articleWebURL) : articleWebURL) {
+                Button {
+                    openURL(externalURL)
+                } label: {
+                    Image(systemName: "safari")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 29, height: 29)
+                        .background(theme.inkColor.opacity(0.055), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("在外部浏览器中打开")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(theme.pageColor.opacity(0.95))
+    }
+
+    private func modeSegmentButton(
+        title: String,
+        icon: String,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+            }
+            .foregroundStyle(selected ? theme.pageColor : theme.secondaryInkColor)
+            .padding(.horizontal, 10)
+            .frame(height: 25)
+            .background(selected ? theme.inkColor : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func articleWebViewPane(
+        article: RSSArticle,
+        initialURL: URL,
+        detectedPDFURL: URL?
+    ) -> some View {
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if webController.isLoading && webController.estimatedProgress > 0 && webController.estimatedProgress < 1 {
+                    GeometryReader { barGeo in
+                        Rectangle()
+                            .fill(theme.accentColor)
+                            .frame(width: barGeo.size.width * webController.estimatedProgress, height: 2)
+                            .animation(.easeOut(duration: 0.16), value: webController.estimatedProgress)
+                    }
+                    .frame(height: 2)
+                }
+
+                if let loadError = webController.loadErrorMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.orange)
+                        Text(loadError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.inkColor)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("重试") {
+                            webController.reloadOrStop()
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.10))
+                }
+
+                RSSWebViewRepresentable(
+                    url: initialURL,
+                    theme: theme,
+                    controller: webController
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            if webController.isCurrentPageDirectPDF, let pdfURL = detectedPDFURL {
+                let importedBook = importedBooksByURL[pdfURL.absoluteString]
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.richtext.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(importedBook != nil ? "该 PDF 已导入书库" : "检测到 PDF 文档")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                        Text(importedBook != nil ? "可直接切换至 OpenReader 精读与批注" : "下载后自动导入书库并匹配 BibTeX 文献信息")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.secondaryInkColor)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        if let importedBook {
+                            onSelectBook?(importedBook)
+                        } else {
+                            downloadAndImportPDF(from: pdfURL, fallbackTitle: article.title)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isImportingPDF {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(theme.pageColor)
+                            } else {
+                                Image(systemName: importedBook != nil ? "book.closed" : "arrow.down.circle.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            Text(
+                                isImportingPDF
+                                    ? L10n.tr("下载导入中…")
+                                    : (importedBook != nil ? L10n.tr("立即阅读") : L10n.tr("下载并导入"))
+                            )
+                            .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.pageColor)
+                        .padding(.horizontal, 13)
+                        .frame(height: 32)
+                        .background(importedBook != nil ? Color.green : theme.accentColor, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isImportingPDF)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .liquidGlassCard(cornerRadius: 16, tint: theme.pageColor.opacity(0.45))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+
+    private func articleEditorialScrollPane(
+        article: RSSArticle,
+        articleWebURL: URL?,
+        detectedPDFURL: URL?
+    ) -> some View {
         let currentIndex = filteredArticles.firstIndex(where: { $0.id == article.id })
         let prevArticle = currentIndex.flatMap { $0 > 0 ? filteredArticles[$0 - 1] : nil }
         let nextArticle = currentIndex.flatMap { $0 + 1 < filteredArticles.count ? filteredArticles[$0 + 1] : nil }
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if showBackToList {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            selectedArticleID = nil
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "list.bullet")
-                                .font(.system(size: 11.5, weight: .semibold))
-                            Text("返回文章列表")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundStyle(theme.accentColor)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(theme.accentColor.opacity(0.11), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-
                 // Editorial Header
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
@@ -1221,11 +1644,34 @@ struct RSSReaderView: View {
                                 title: L10n.tr("AI 解读"),
                                 tint: theme.accentColor
                             ) {
-                                aiTargetArticle = article
+                                isAIQAPresented = true
                             }
 
-                            if let url = URL(string: article.link), !article.link.isEmpty {
-                                articleActionPill(icon: "safari", title: L10n.tr("查看原文")) {
+                            if articleWebURL != nil {
+                                articleActionPill(icon: "globe", title: L10n.tr("网页全文")) {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        readingMode = .web
+                                    }
+                                }
+                            }
+
+                            if let pdfURL = detectedPDFURL {
+                                let importedBook = importedBooksByURL[pdfURL.absoluteString]
+                                articleActionPill(
+                                    icon: importedBook != nil ? "book.closed" : "arrow.down.doc",
+                                    title: importedBook != nil ? L10n.tr("打开 PDF") : L10n.tr("导入 PDF"),
+                                    tint: importedBook != nil ? Color.green : theme.accentColor
+                                ) {
+                                    if let importedBook {
+                                        onSelectBook?(importedBook)
+                                    } else {
+                                        downloadAndImportPDF(from: pdfURL, fallbackTitle: article.title)
+                                    }
+                                }
+                            }
+
+                            if let url = articleWebURL {
+                                articleActionPill(icon: "safari", title: L10n.tr("外部浏览器")) {
                                     openURL(url)
                                 }
 
@@ -1261,22 +1707,38 @@ struct RSSReaderView: View {
                 // Body Content via OpenReader's Rich Markdown + LaTeX Renderer
                 let bodyText = article.readableBodyMarkdown
                 if bodyText.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Text("该订阅源仅提供标题与原文链接。")
                             .font(.system(size: 14))
                             .foregroundStyle(theme.secondaryInkColor)
-                        if let url = URL(string: article.link), !article.link.isEmpty {
-                            Button {
-                                openURL(url)
-                            } label: {
-                                Label("在浏览器中阅读全文", systemImage: "safari")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(theme.pageColor)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 38)
-                                    .background(theme.accentColor, in: Capsule())
+                        if let url = articleWebURL {
+                            HStack(spacing: 10) {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        readingMode = .web
+                                    }
+                                } label: {
+                                    Label("在应用内网页阅读全文", systemImage: "globe")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(theme.pageColor)
+                                        .padding(.horizontal, 16)
+                                        .frame(height: 38)
+                                        .background(theme.accentColor, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    openURL(url)
+                                } label: {
+                                    Label("外部浏览器", systemImage: "safari")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(theme.inkColor)
+                                        .padding(.horizontal, 14)
+                                        .frame(height: 38)
+                                        .background(theme.inkColor.opacity(0.07), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.vertical, 16)
@@ -1421,6 +1883,119 @@ struct RSSReaderView: View {
         }
     }
 
+    private func webURL(for article: RSSArticle) -> URL? {
+        let trimmed = article.link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else {
+            return nil
+        }
+        return url
+    }
+
+    private func hasWebURL(for article: RSSArticle) -> Bool {
+        webURL(for: article) != nil
+    }
+
+    private func buildArticleAIContext(for article: RSSArticle) async -> String {
+        var sections: [String] = []
+        sections.append("标题：\(article.title)")
+        if !article.author.isEmpty {
+            sections.append("作者：\(article.author)")
+        }
+        if let pubDate = article.publishedAt {
+            sections.append("发布时间：\(pubDate.formatted(date: .abbreviated, time: .shortened))")
+        }
+        if !article.link.isEmpty {
+            sections.append("链接：\(article.link)")
+        }
+
+        let rssBody = String(article.readableBodyMarkdown.prefix(32_000))
+        if !rssBody.isEmpty {
+            sections.append("RSS 正文/摘要：\n\(rssBody)")
+        }
+
+        if readingMode == .web,
+           let pageText = await webController.extractReadablePageText(maxCharacters: 28_000),
+           !pageText.isEmpty,
+           pageText.count > rssBody.count + 120 {
+            sections.append("应用内网页全文：\n\(pageText)")
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+
+    private func downloadAndImportPDF(from pdfURL: URL, fallbackTitle: String) {
+        guard !isImportingPDF else { return }
+        isImportingPDF = true
+        showToast(L10n.tr("正在下载 PDF…"))
+
+        Task {
+            defer { isImportingPDF = false }
+            do {
+                let tempURL = try await RSSPDFDownloader.downloadToTemporaryFile(
+                    from: pdfURL,
+                    suggestedTitle: fallbackTitle,
+                    cookieStore: webController.cookieStore()
+                )
+                defer {
+                    try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+                }
+                let imported = try await library.importFile(from: tempURL)
+                importedBooksByURL[pdfURL.absoluteString] = imported
+                showImportedBanner(book: imported)
+            } catch {
+                showToast(L10n.fmt("导入 PDF 失败：%@", error.localizedDescription))
+            }
+        }
+    }
+
+    private func importDownloadedPDFFile(at tempURL: URL, suggestedTitle: String?, sourceKey: String?) {
+        guard !isImportingPDF else {
+            try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+            return
+        }
+        isImportingPDF = true
+        Task {
+            defer {
+                isImportingPDF = false
+                try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+            }
+            do {
+                let imported = try await library.importFile(from: tempURL)
+                if let sourceKey, !sourceKey.isEmpty {
+                    importedBooksByURL[sourceKey] = imported
+                }
+                showImportedBanner(book: imported)
+            } catch {
+                showToast(L10n.fmt("导入 PDF 失败：%@", error.localizedDescription))
+            }
+        }
+    }
+
+    private func showImportedBanner(book: ReaderBook) {
+        importedBannerTask?.cancel()
+        toastTask?.cancel()
+        withAnimation(.snappy(duration: 0.22)) {
+            toastMessage = nil
+            importedBannerBook = book
+        }
+        importedBannerTask = Task {
+            try? await Task.sleep(for: .seconds(5.5))
+            guard !Task.isCancelled else { return }
+            dismissImportedBanner()
+        }
+    }
+
+    private func dismissImportedBanner() {
+        importedBannerTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            importedBannerBook = nil
+        }
+    }
+
     private func copyToClipboard(_ text: String) {
         #if canImport(UIKit)
         UIPasteboard.general.string = text
@@ -1440,232 +2015,6 @@ struct RSSReaderView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) {
                 toastMessage = nil
-            }
-        }
-    }
-}
-
-// MARK: - RSS Article AI Q&A Sheet
-
-private struct RSSArticleAIQASheet: View {
-    let feedTitle: String
-    let article: RSSArticle
-    let theme: ReaderTheme
-
-    @Environment(LibraryStore.self) private var library
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var question = ""
-    @State private var answer = ""
-    @State private var thinking = ""
-    @State private var isStreaming = false
-    @State private var errorMessage: String?
-    @State private var streamTask: Task<Void, Never>?
-    @State private var isLLMSettingsPresented = false
-
-    private var activeProvider: LLMProviderConfig? {
-        library.aiStore.activeProvider
-    }
-
-    private let quickPrompts: [(title: String, prompt: String)] = [
-        ("总结核心要点", "请用清晰的条目总结这篇文章的核心观点、关键事实与结论。"),
-        ("翻译为中文", "请将这篇文章的标题与正文准确、流畅地翻译成中文。"),
-        ("深度点评与延伸", "请结合行业或学术背景，点评这篇文章的价值、局限与值得延伸思考的问题。")
-    ]
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("AI 文章解读")
-                        .font(.system(size: 17, weight: .medium, design: .serif))
-                        .foregroundStyle(theme.inkColor)
-                    Text(article.title)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(theme.secondaryInkColor)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(theme.secondaryInkColor)
-                        .frame(width: 30, height: 30)
-                        .background(theme.inkColor.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-
-            Divider().overlay(theme.inkColor.opacity(0.08))
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(quickPrompts, id: \.title) { item in
-                                Button {
-                                    send(prompt: item.prompt)
-                                } label: {
-                                    Text(item.title)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(theme.accentColor)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(theme.accentColor.opacity(0.11), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isStreaming)
-                            }
-                        }
-                    }
-
-                    if activeProvider?.isReady != true {
-                        HStack(spacing: 10) {
-                            Text("尚未配置可用的 AI 模型（或当前模型尚未填写 API Key）。")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(theme.secondaryInkColor)
-                            Spacer()
-                            Button("去配置") {
-                                isLLMSettingsPresented = true
-                            }
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(theme.accentColor)
-                        }
-                        .padding(12)
-                        .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color.red)
-                            .padding(11)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    }
-
-                    if isStreaming && answer.isEmpty {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("正在分析文章…")
-                                .font(.system(size: 13.5))
-                                .foregroundStyle(theme.secondaryInkColor)
-                        }
-                        .padding(.vertical, 8)
-                    }
-
-                    if !answer.isEmpty {
-                        MarkdownContentView(markdown: answer, theme: theme, baseFontSize: 15)
-                    }
-                }
-                .padding(20)
-            }
-
-            Divider().overlay(theme.inkColor.opacity(0.08))
-
-            HStack(spacing: 8) {
-                TextField("针对这篇 RSS 文章提问…", text: $question)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14))
-                    .foregroundStyle(theme.inkColor)
-                    .onSubmit {
-                        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !q.isEmpty else { return }
-                        question = ""
-                        send(prompt: q)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(theme.inkColor.opacity(0.05), in: Capsule())
-
-                Button {
-                    if isStreaming {
-                        streamTask?.cancel()
-                        isStreaming = false
-                    } else {
-                        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !q.isEmpty else { return }
-                        question = ""
-                        send(prompt: q)
-                    }
-                } label: {
-                    Image(systemName: isStreaming ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(isStreaming ? Color.red : theme.accentColor, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isStreaming && question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .readerGlassSheetBackground(theme: theme)
-        .preferredColorScheme(theme.preferredColorScheme)
-        .tint(theme.accentColor)
-        .onDisappear {
-            streamTask?.cancel()
-        }
-        .sheet(isPresented: $isLLMSettingsPresented) {
-            LLMSettingsSheetView(theme: theme)
-        }
-    }
-
-    private func send(prompt: String) {
-        guard let provider = activeProvider, provider.isReady else {
-            isLLMSettingsPresented = true
-            return
-        }
-        streamTask?.cancel()
-        answer = ""
-        thinking = ""
-        errorMessage = nil
-        isStreaming = true
-
-        let baseSystem = provider.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? LLMProviderConfig.defaultSystemPrompt
-            : provider.systemPrompt
-        let articleBody = String(article.readableBodyMarkdown.prefix(32_000))
-        let systemPrompt = """
-        \(baseSystem)
-
-        以下是用户正在阅读的 RSS 订阅文章（来源：\(feedTitle)）：
-        标题：\(article.title)
-        作者：\(article.author.isEmpty ? "未知" : article.author)
-        链接：\(article.link)
-
-        正文内容：
-        \(articleBody)
-        """
-
-        streamTask = Task {
-            defer { isStreaming = false }
-            do {
-                _ = try await LLMClient.streamChat(
-                    provider: provider,
-                    systemPrompt: systemPrompt,
-                    messages: [LLMRequestMessage(role: .user, content: prompt)],
-                    thinkingLevel: .off,
-                    onThinkingDelta: { chunk in
-                        await MainActor.run { thinking += chunk }
-                    },
-                    onDelta: { chunk in
-                        await MainActor.run { answer += chunk }
-                    }
-                )
-            } catch LLMClientError.cancelled {
-                // Stopped by user
-            } catch {
-                errorMessage = error.localizedDescription
             }
         }
     }

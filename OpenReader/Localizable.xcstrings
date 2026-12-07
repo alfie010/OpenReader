@@ -1,8 +1,12 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "" : {},
-    "#%@" : {},
+    "" : {
+
+    },
+    "#%@" : {
+
+    },
     "%@ · %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -123,7 +127,9 @@
         }
       }
     },
-    "%lld" : {},
+    "%lld" : {
+
+    },
     "%lld / %lld" : {
       "localizations" : {
         "zh-Hans" : {
@@ -437,7 +443,9 @@
         }
       }
     },
-    "%lld%%" : {},
+    "%lld%%" : {
+
+    },
     "%lld/%lld" : {
       "localizations" : {
         "zh-Hans" : {
@@ -482,7 +490,9 @@
         }
       }
     },
-    "+%lld" : {},
+    "+%lld" : {
+
+    },
     "+%lld 新增" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -517,11 +527,21 @@
         }
       }
     },
-    "1 – %lld" : {},
-    "1--12" : {},
-    "10.xxxx/..." : {},
-    "2025" : {},
-    "2504.16054" : {},
+    "1 – %lld" : {
+
+    },
+    "1--12" : {
+
+    },
+    "10.xxxx/..." : {
+
+    },
+    "2025" : {
+
+    },
+    "2504.16054" : {
+
+    },
     "AI 提问" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -540,6 +560,7 @@
       }
     },
     "AI 文章解读" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -701,7 +722,9 @@
         }
       }
     },
-    "Aa" : {},
+    "Aa" : {
+
+    },
     "Apple 原生系统框架" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -719,7 +742,9 @@
         }
       }
     },
-    "BibTeX" : {},
+    "BibTeX" : {
+
+    },
     "BibTeX 文献信息" : {
       "localizations" : {
         "en" : {
@@ -770,7 +795,9 @@
         }
       }
     },
-    "Citation Key" : {},
+    "Citation Key" : {
+
+    },
     "Core Text 精准分页与章节自动识别，横屏双栏排版与多主题护眼体验。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -788,7 +815,9 @@
         }
       }
     },
-    "DOI" : {},
+    "DOI" : {
+
+    },
     "DOI 文献标识与期刊/会议出版信息检索服务" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -806,7 +835,9 @@
         }
       }
     },
-    "DOI:%@" : {},
+    "DOI:%@" : {
+
+    },
     "Git 式 iCloud 多端同步" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -856,7 +887,9 @@
         }
       }
     },
-    "Kevin Black, Noah Brown, ..." : {},
+    "Kevin Black, Noah Brown, ..." : {
+
+    },
     "LLM 工程实践与开源动态" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -874,7 +907,9 @@
         }
       }
     },
-    "MD" : {},
+    "MD" : {
+
+    },
     "Made with care by alfie · 所有本地文档默认仅保存于设备中，仅在启用 iCloud 同步或主动调用外部 AI / 文献查询时产生网络请求。" : {
       "localizations" : {
         "en" : {
@@ -891,8 +926,12 @@
         }
       }
     },
-    "NOTE" : {},
-    "OPENREADER" : {},
+    "NOTE" : {
+
+    },
+    "OPENREADER" : {
+
+    },
     "OpenAI 兼容" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -910,7 +949,9 @@
         }
       }
     },
-    "OpenReader" : {},
+    "OpenReader" : {
+
+    },
     "OpenReader 致力于在 iPad 与 Mac 上提供纸质书般沉静的阅读与批注体验：支持 TXT / PDF 深度阅读、多纸张材质手写笔记、整书与标注悬浮关联、多协议 AI 辅助理解，以及基于 Git 思想的 iCloud 增量同步。" : {
       "localizations" : {
         "en" : {
@@ -927,8 +968,12 @@
         }
       }
     },
-    "P.%lld" : {},
-    "PDF" : {},
+    "P.%lld" : {
+
+    },
+    "PDF" : {
+
+    },
     "PDF / TXT 书籍" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -942,6 +987,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PDF / TXT 书籍"
+          }
+        }
+      }
+    },
+    "PDF 下载失败（HTTP %lld）。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF download failed (HTTP %lld)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF 下载失败（HTTP %lld）。"
           }
         }
       }
@@ -1011,7 +1073,9 @@
         }
       }
     },
-    "RSS" : {},
+    "RSS" : {
+
+    },
     "RSS 订阅" : {
       "localizations" : {
         "en" : {
@@ -1062,7 +1126,9 @@
         }
       }
     },
-    "TXT" : {},
+    "TXT" : {
+
+    },
     "TXT / PDF 深度阅读" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1114,11 +1180,21 @@
         }
       }
     },
-    "arXiv ID" : {},
-    "arXiv:%@" : {},
-    "github.com/alfie010/OpenReader" : {},
-    "https://..." : {},
-    "https://rss.arxiv.org/rss/cs.AI" : {},
+    "arXiv ID" : {
+
+    },
+    "arXiv:%@" : {
+
+    },
+    "github.com/alfie010/OpenReader" : {
+
+    },
+    "https://..." : {
+
+    },
+    "https://rss.arxiv.org/rss/cs.AI" : {
+
+    },
     "iCloud 云盘 · %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1203,9 +1279,15 @@
         }
       }
     },
-    "·" : {},
-    "· %@" : {},
-    "•" : {},
+    "·" : {
+
+    },
+    "· %@" : {
+
+    },
+    "•" : {
+
+    },
     "、" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1416,6 +1498,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载 %lld 块"
+          }
+        }
+      }
+    },
+    "下载后自动导入书库并匹配 BibTeX 文献信息" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download into your library with automatic BibTeX metadata"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载后自动导入书库并匹配 BibTeX 文献信息"
+          }
+        }
+      }
+    },
+    "下载导入中…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载导入中…"
+          }
+        }
+      }
+    },
+    "下载并导入" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download & Import"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载并导入"
           }
         }
       }
@@ -2043,6 +2176,23 @@
         }
       }
     },
+    "停止加载" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Loading"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止加载"
+          }
+        }
+      }
+    },
     "停止生成" : {
       "localizations" : {
         "en" : {
@@ -2105,6 +2255,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全书核心速览"
+          }
+        }
+      }
+    },
+    "全文流畅翻译" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate Article"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全文流畅翻译"
           }
         }
       }
@@ -2473,6 +2640,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关联 %lld"
+          }
+        }
+      }
+    },
+    "关键概念拆解" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explain Key Concepts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关键概念拆解"
           }
         }
       }
@@ -3335,6 +3519,23 @@
         }
       }
     },
+    "前进" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forward"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前进"
+          }
+        }
+      }
+    },
     "加入分类（可选）" : {
       "localizations" : {
         "en" : {
@@ -3417,6 +3618,7 @@
       }
     },
     "去配置" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3528,6 +3730,23 @@
         }
       }
     },
+    "可直接切换至 OpenReader 精读与批注" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in OpenReader for deep reading and annotations"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可直接切换至 OpenReader 精读与批注"
+          }
+        }
+      }
+    },
     "可直接粘贴或编辑标准 BibTeX，点击「解析应用」同步到字段。" : {
       "localizations" : {
         "en" : {
@@ -3605,6 +3824,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同步读写失败：%@"
+          }
+        }
+      }
+    },
+    "后退" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后退"
           }
         }
       }
@@ -3753,6 +3989,40 @@
         }
       }
     },
+    "在外部浏览器中打开" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in External Browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在外部浏览器中打开"
+          }
+        }
+      }
+    },
+    "在应用内网页阅读全文" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read Full Article in WebView"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在应用内网页阅读全文"
+          }
+        }
+      }
+    },
     "在正文中长按文字即可划词高亮、下划线与记录笔记。" : {
       "localizations" : {
         "en" : {
@@ -3786,6 +4056,7 @@
       }
     },
     "在浏览器中阅读全文" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4047,6 +4318,23 @@
         }
       }
     },
+    "外部浏览器" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外部浏览器"
+          }
+        }
+      }
+    },
     "多纸张手写与 Markdown 笔记" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4276,6 +4564,40 @@
         }
       }
     },
+    "导入 PDF" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import PDF"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入 PDF"
+          }
+        }
+      }
+    },
+    "导入 PDF 失败：%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to import PDF: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入 PDF 失败：%@"
+          }
+        }
+      }
+    },
     "导入一本 TXT 或 PDF，开始安静地读一会儿。" : {
       "localizations" : {
         "en" : {
@@ -4288,6 +4610,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "导入一本 TXT 或 PDF，开始安静地读一会儿。"
+          }
+        }
+      }
+    },
+    "导入中…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "导入中…"
           }
         }
       }
@@ -4455,6 +4794,7 @@
       }
     },
     "尚未配置可用的 AI 模型（或当前模型尚未填写 API Key）。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4802,6 +5142,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已导入 %lld 个 RSS 订阅"
+          }
+        }
+      }
+    },
+    "已导入书库：%@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported to Library: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已导入书库：%@"
           }
         }
       }
@@ -5170,6 +5527,23 @@
         }
       }
     },
+    "应用内网页查看" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View in In-App Web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用内网页查看"
+          }
+        }
+      }
+    },
     "康奈尔" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5478,6 +5852,23 @@
         }
       }
     },
+    "总结核心要点" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key Takeaways"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "总结核心要点"
+          }
+        }
+      }
+    },
     "总结目前读到的主要情节与脉络" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5606,6 +5997,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "手动输入 arXiv ID、DOI 或论文标题检索…"
+          }
+        }
+      }
+    },
+    "打开 PDF" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open PDF"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 PDF"
           }
         }
       }
@@ -5867,6 +6275,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提交历史（Git Log）"
+          }
+        }
+      }
+    },
+    "提取并通俗解释这篇文章中出现的关键概念、方法或专有名词。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extract and clearly explain the key concepts, methods, and technical terms in this article."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提取并通俗解释这篇文章中出现的关键概念、方法或专有名词。"
           }
         }
       }
@@ -7656,6 +8081,23 @@
         }
       }
     },
+    "检测到 PDF 文档" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF Document Detected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检测到 PDF 文档"
+          }
+        }
+      }
+    },
     "检索中…" : {
       "localizations" : {
         "en" : {
@@ -7788,6 +8230,23 @@
         }
       }
     },
+    "正在下载 PDF…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading PDF…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载 PDF…"
+          }
+        }
+      }
+    },
     "正在免费翻译为中文…" : {
       "localizations" : {
         "en" : {
@@ -7821,6 +8280,7 @@
       }
     },
     "正在分析文章…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7964,6 +8424,23 @@
         }
       }
     },
+    "正在整理文章内容…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing article context…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在整理文章内容…"
+          }
+        }
+      }
+    },
     "正在检索 BibTeX…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8073,6 +8550,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在阅读"
+          }
+        }
+      }
+    },
+    "正文" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reader"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正文"
           }
         }
       }
@@ -8205,6 +8699,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "深度思考"
+          }
+        }
+      }
+    },
+    "深度点评与延伸" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In-Depth Critique"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深度点评与延伸"
           }
         }
       }
@@ -8631,6 +9142,23 @@
         }
       }
     },
+    "目标链接返回的内容不是有效的 PDF 文件。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The target link did not return a valid PDF document."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标链接返回的内容不是有效的 PDF 文件。"
+          }
+        }
+      }
+    },
     "直出" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8856,6 +9384,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "立即配置"
+          }
+        }
+      }
+    },
+    "立即阅读" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read Now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即阅读"
           }
         }
       }
@@ -9580,6 +10125,40 @@
         }
       }
     },
+    "网页" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页"
+          }
+        }
+      }
+    },
+    "网页全文" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页全文"
+          }
+        }
+      }
+    },
     "翻译为中文" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9973,6 +10552,23 @@
         }
       }
     },
+    "解读这篇文章" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Explore This Article"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解读这篇文章"
+          }
+        }
+      }
+    },
     "解释第 %lld 页的重点内容" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10136,6 +10732,23 @@
         }
       }
     },
+    "该 PDF 已导入书库" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF Imported to Library"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该 PDF 已导入书库"
+          }
+        }
+      }
+    },
     "该 RSS 订阅及本地缓存文章会从 OpenReader 中移除。" : {
       "localizations" : {
         "en" : {
@@ -10250,6 +10863,23 @@
         }
       }
     },
+    "请将这篇文章的标题与正文准确、流畅地翻译成中文。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translate the title and body of this article accurately and naturally into Chinese."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请将这篇文章的标题与正文准确、流畅地翻译成中文。"
+          }
+        }
+      }
+    },
     "请求失败（HTTP %lld）%@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10280,6 +10910,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请求失败（HTTP %lld）%@：%@"
+          }
+        }
+      }
+    },
+    "请用清晰的条目总结这篇文章的核心观点、关键事实与结论。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize the core arguments, key facts, and conclusions of this article in clear bullet points."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请用清晰的条目总结这篇文章的核心观点、关键事实与结论。"
+          }
+        }
+      }
+    },
+    "请结合行业或学术背景，点评这篇文章的价值、局限与值得延伸思考的问题。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evaluate this article's contributions, limitations, and open questions in its broader academic or industry context."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请结合行业或学术背景，点评这篇文章的价值、局限与值得延伸思考的问题。"
           }
         }
       }
@@ -11161,6 +11825,23 @@
         }
       }
     },
+    "重新加载" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加载"
+          }
+        }
+      }
+    },
     "重置缩放到 100%" : {
       "localizations" : {
         "en" : {
@@ -11210,6 +11891,7 @@
       }
     },
     "针对这篇 RSS 文章提问…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11290,6 +11972,23 @@
         }
       }
     },
+    "问任何关于这篇文章的问题…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask anything about this article…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问任何关于这篇文章的问题…"
+          }
+        }
+      }
+    },
     "问答已自动保存为标注，后续追问会同步更新" : {
       "localizations" : {
         "en" : {
@@ -11318,6 +12017,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "问答记录自动按书保存 · 可选指定页码或框选图表提问"
+          }
+        }
+      }
+    },
+    "问答记录自动按文章保存 · 支持切换模型、思考强度与附带图片" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats are saved per article · Switch models, reasoning effort, or attach images"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问答记录自动按文章保存 · 支持切换模型、思考强度与附带图片"
           }
         }
       }

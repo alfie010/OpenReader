@@ -179,6 +179,18 @@ nonisolated struct RSSArticle: Codable, Hashable, Identifiable, Sendable {
     var sortDate: Date {
         publishedAt ?? .distantPast
     }
+
+    /// Deterministic UUID for persisting per-article AI Q&A conversations in `AIStore` (and syncing via iCloud).
+    var aiConversationID: UUID {
+        let digest = Array(SHA256.hash(data: Data("rss-article-ai:\(id)".utf8)))
+        let bytes: uuid_t = (
+            digest[0], digest[1], digest[2], digest[3],
+            digest[4], digest[5], (digest[6] & 0x0F) | 0x50, digest[7],
+            (digest[8] & 0x3F) | 0x80, digest[9], digest[10], digest[11],
+            digest[12], digest[13], digest[14], digest[15]
+        )
+        return UUID(uuid: bytes)
+    }
 }
 
 nonisolated struct RSSFeedArticlesPayload: Codable, Hashable, Sendable {

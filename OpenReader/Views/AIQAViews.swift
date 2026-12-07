@@ -7,18 +7,79 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Whole-Book / Whole-PDF Persistent AI Q&A Sheet
+// MARK: - Whole-Book / Whole-PDF / RSS Article Persistent AI Q&A Sheet
+
+enum AIQADocumentKind: Equatable {
+    case pdf
+    case text
+    case rss(feedTitle: String)
+
+    var isPDF: Bool {
+        if case .pdf = self { return true }
+        return false
+    }
+
+    var isRSS: Bool {
+        if case .rss = self { return true }
+        return false
+    }
+}
 
 struct BookAIQASheetView: View {
-    let book: ReaderBook
+    let conversationID: UUID
     let bookTitle: String
-    let isPDF: Bool
+    let documentKind: AIQADocumentKind
     let pdfFileURL: URL?
     let pageCount: Int
     let currentPage: Int
     let theme: ReaderTheme
     let buildContext: (String, AIPageScope) async -> String
     var onClose: (() -> Void)? = nil
+
+    private var isPDF: Bool { documentKind.isPDF }
+    private var isRSS: Bool { documentKind.isRSS }
+
+    init(
+        book: ReaderBook,
+        bookTitle: String,
+        isPDF: Bool,
+        pdfFileURL: URL?,
+        pageCount: Int,
+        currentPage: Int,
+        theme: ReaderTheme,
+        buildContext: @escaping (String, AIPageScope) async -> String,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.conversationID = book.id
+        self.bookTitle = bookTitle
+        self.documentKind = isPDF ? .pdf : .text
+        self.pdfFileURL = pdfFileURL
+        self.pageCount = pageCount
+        self.currentPage = currentPage
+        self.theme = theme
+        self.buildContext = buildContext
+        self.onClose = onClose
+    }
+
+    init(
+        rssArticle: RSSArticle,
+        feedTitle: String,
+        theme: ReaderTheme,
+        buildContext: @escaping (String) async -> String,
+        onClose: (() -> Void)? = nil
+    ) {
+        self.conversationID = rssArticle.aiConversationID
+        self.bookTitle = rssArticle.title
+        self.documentKind = .rss(feedTitle: feedTitle)
+        self.pdfFileURL = nil
+        self.pageCount = 1
+        self.currentPage = 0
+        self.theme = theme
+        self.buildContext = { question, _ in
+            await buildContext(question)
+        }
+        self.onClose = onClose
+    }
 
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -51,7 +112,7 @@ struct BookAIQASheetView: View {
     @FocusState private var isInputFocused: Bool
 
     private var aiStore: AIStore { library.aiStore }
-    private var messages: [AIChatMessage] { aiStore.messages(for: book.id) }
+    private var messages: [AIChatMessage] { aiStore.messages(for: conversationID) }
     private var activeProvider: LLMProviderConfig? { aiStore.activeProvider }
 
     private var thinkingLevel: AIThinkingLevel {
@@ -66,19 +127,27 @@ struct BookAIQASheetView: View {
     }
 
     private var starterCards: [(icon: String, title: String, prompt: String)] {
-        if isPDF {
+        switch documentKind {
+        case .pdf:
             return [
                 ("lightbulb", L10n.tr("核心贡献与创新"), L10n.tr("总结这篇论文的核心贡献与创新点")),
                 ("list.bullet.rectangle.portrait", L10n.tr("方法与实验结论"), L10n.tr("梳理文章的研究方法与实验结论")),
                 ("doc.text.magnifyingglass", L10n.fmt("精读第 %lld 页", currentPage + 1), L10n.fmt("解释第 %lld 页的重点内容", currentPage + 1)),
                 ("arrow.triangle.branch", L10n.tr("局限与未来方向"), L10n.tr("这篇文章有哪些局限性或未来方向？"))
             ]
-        } else {
+        case .text:
             return [
                 ("book.pages", L10n.tr("情节与脉络梳理"), L10n.tr("总结目前读到的主要情节与脉络")),
                 ("person.2", L10n.tr("人物关系图谱"), L10n.tr("梳理书中的主要人物及其关系")),
                 ("sparkles", L10n.tr("主题与伏笔分析"), L10n.tr("分析当前章节的核心主题与伏笔")),
                 ("text.alignleft", L10n.tr("全书核心速览"), L10n.tr("用简洁要点概括这本书的核心内容"))
+            ]
+        case .rss:
+            return [
+                ("lightbulb", L10n.tr("总结核心要点"), L10n.tr("请用清晰的条目总结这篇文章的核心观点、关键事实与结论。")),
+                ("character.book.closed", L10n.tr("全文流畅翻译"), L10n.tr("请将这篇文章的标题与正文准确、流畅地翻译成中文。")),
+                ("sparkles", L10n.tr("深度点评与延伸"), L10n.tr("请结合行业或学术背景，点评这篇文章的价值、局限与值得延伸思考的问题。")),
+                ("text.magnifyingglass", L10n.tr("关键概念拆解"), L10n.tr("提取并通俗解释这篇文章中出现的关键概念、方法或专有名词。"))
             ]
         }
     }
@@ -103,12 +172,12 @@ struct BookAIQASheetView: View {
         .adaptiveDockedKeyboardAvoidance()
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
-        .task(id: book.id) {
-            await aiStore.loadConversationIfNeeded(for: book.id)
+        .task(id: conversationID) {
+            await aiStore.loadConversationIfNeeded(for: conversationID)
         }
         .onDisappear {
             generationTask?.cancel()
-            aiStore.persistConversation(for: book.id)
+            aiStore.persistConversation(for: conversationID)
         }
         .sheet(isPresented: $isLLMSettingsPresented) {
             LLMSettingsSheetView(theme: theme, openAddImmediately: aiStore.providers.isEmpty)
@@ -210,7 +279,7 @@ struct BookAIQASheetView: View {
                             generationTask?.cancel()
                             isGenerating = false
                             errorMessage = nil
-                            aiStore.clearConversation(for: book.id)
+                            aiStore.clearConversation(for: conversationID)
                         } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 12.5, weight: .medium))
@@ -342,7 +411,7 @@ struct BookAIQASheetView: View {
                                 isCopied: copiedMessageID == message.id,
                                 onCopy: { copyText(message.content, id: message.id) },
                                 onDelete: {
-                                    aiStore.deleteMessage(id: message.id, in: book.id)
+                                    aiStore.deleteMessage(id: message.id, in: conversationID)
                                 }
                             )
                             .id(message.id)
@@ -388,12 +457,12 @@ struct BookAIQASheetView: View {
                     Circle()
                         .fill(theme.accentColor.opacity(theme == .night ? 0.16 : 0.10))
                         .frame(width: 54, height: 54)
-                    Image(systemName: isPDF ? "doc.text.magnifyingglass" : "book.pages")
+                    Image(systemName: isRSS ? "dot.radiowaves.up.forward" : (isPDF ? "doc.text.magnifyingglass" : "book.pages"))
                         .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(theme.accentColor)
                 }
 
-                Text(isPDF ? "研读这篇文档" : "与本书对话")
+                Text(isRSS ? "解读这篇文章" : (isPDF ? "研读这篇文档" : "与本书对话"))
                     .font(.system(size: 22, weight: .medium, design: .serif))
                     .foregroundStyle(theme.inkColor)
 
@@ -404,7 +473,7 @@ struct BookAIQASheetView: View {
                     .lineLimit(2)
                     .frame(maxWidth: 380)
 
-                Text("问答记录自动按书保存 · 可选指定页码或框选图表提问")
+                Text(isRSS ? "问答记录自动按文章保存 · 支持切换模型、思考强度与附带图片" : "问答记录自动按书保存 · 可选指定页码或框选图表提问")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
             }
@@ -474,7 +543,7 @@ struct BookAIQASheetView: View {
                     Text(
                         isAttachingImages
                             ? "正在处理图片…"
-                            : (isPDF ? "正在读取所选 PDF 页面内容…" : "正在整理所选书籍内容…")
+                            : (isRSS ? "正在整理文章内容…" : (isPDF ? "正在读取所选 PDF 页面内容…" : "正在整理所选书籍内容…"))
                     )
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.secondaryInkColor)
@@ -529,7 +598,9 @@ struct BookAIQASheetView: View {
 
             // Clean borderless multi-line text input
             TextField(
-                pendingImages.isEmpty ? "问任何关于本书或所选页面的问题…" : "输入关于图片的问题（留空默认解读图片）…",
+                pendingImages.isEmpty
+                    ? (isRSS ? "问任何关于这篇文章的问题…" : "问任何关于本书或所选页面的问题…")
+                    : "输入关于图片的问题（留空默认解读图片）…",
                 text: $inputText,
                 axis: .vertical
             )
@@ -552,24 +623,26 @@ struct BookAIQASheetView: View {
                     HStack(spacing: 5) {
                         AIThinkingLevelChip(selection: thinkingLevelBinding, theme: theme)
 
-                        Button {
-                            isPageScopePickerPresented = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text(pageScope == .all ? "全部 \(pageCount) 页" : pageScope.summaryLabel(totalPages: pageCount, isPDF: isPDF))
-                                    .font(.system(size: 11.5, weight: .medium))
+                        if !isRSS {
+                            Button {
+                                isPageScopePickerPresented = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "doc.on.doc")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                    Text(pageScope == .all ? "全部 \(pageCount) 页" : pageScope.summaryLabel(totalPages: pageCount, isPDF: isPDF))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                }
+                                .foregroundStyle(pageScope == .all ? theme.secondaryInkColor : theme.accentColor)
+                                .padding(.horizontal, 9)
+                                .frame(height: 29)
+                                .background(
+                                    pageScope == .all ? theme.inkColor.opacity(0.06) : theme.accentColor.opacity(0.14),
+                                    in: Capsule()
+                                )
                             }
-                            .foregroundStyle(pageScope == .all ? theme.secondaryInkColor : theme.accentColor)
-                            .padding(.horizontal, 9)
-                            .frame(height: 29)
-                            .background(
-                                pageScope == .all ? theme.inkColor.opacity(0.06) : theme.accentColor.opacity(0.14),
-                                in: Capsule()
-                            )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         if isPDF, pdfFileURL != nil {
                             Button {
@@ -702,7 +775,7 @@ struct BookAIQASheetView: View {
             role: .user,
             content: question,
             images: attachedImages.isEmpty ? nil : attachedImages,
-            to: book.id,
+            to: conversationID,
             persistImmediately: true
         )
         let assistantMsg = aiStore.appendMessage(
@@ -710,7 +783,7 @@ struct BookAIQASheetView: View {
             content: "",
             thinkingLevel: chosenThinkingLevel,
             modelName: provider.displayName,
-            to: book.id,
+            to: conversationID,
             persistImmediately: false
         )
 
@@ -725,10 +798,17 @@ struct BookAIQASheetView: View {
             let baseSystem = provider.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? LLMProviderConfig.defaultSystemPrompt
                 : provider.systemPrompt
+            let contextLead: String
+            switch documentKind {
+            case .rss(let feedTitle):
+                contextLead = "以下是用户当前正在阅读的 RSS 订阅文章（来源：\(feedTitle)），请严格基于文章内容（及附带图片）作答："
+            case .pdf, .text:
+                contextLead = "以下是用户当前正在阅读的文档内容，请严格基于文档内容（及附带图片）作答："
+            }
             let fullSystemPrompt = """
             \(baseSystem)
 
-            以下是用户当前正在阅读的文档内容，请严格基于文档内容（及附带图片）作答：
+            \(contextLead)
             \(docContext)
             """
 
@@ -762,7 +842,7 @@ struct BookAIQASheetView: View {
                                 id: assistantMsg.id,
                                 content: streamed,
                                 thinkingContent: streamedThinking,
-                                in: book.id,
+                                in: conversationID,
                                 persistImmediately: false
                             )
                         }
@@ -774,21 +854,21 @@ struct BookAIQASheetView: View {
                                 id: assistantMsg.id,
                                 content: streamed,
                                 thinkingContent: streamedThinking.isEmpty ? nil : streamedThinking,
-                                in: book.id,
+                                in: conversationID,
                                 persistImmediately: false
                             )
                         }
                     }
                 )
-                aiStore.persistConversation(for: book.id)
+                aiStore.persistConversation(for: conversationID)
                 finishGeneration(assistantID: assistantMsg.id, wasCancelled: false)
             } catch LLMClientError.cancelled {
                 finishGeneration(assistantID: assistantMsg.id, wasCancelled: true)
             } catch {
                 if streamed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    aiStore.deleteMessage(id: assistantMsg.id, in: book.id)
+                    aiStore.deleteMessage(id: assistantMsg.id, in: conversationID)
                 } else {
-                    aiStore.persistConversation(for: book.id)
+                    aiStore.persistConversation(for: conversationID)
                 }
                 errorMessage = error.localizedDescription
                 isGenerating = false
@@ -868,9 +948,9 @@ struct BookAIQASheetView: View {
         if wasCancelled {
             if let current = messages.first(where: { $0.id == assistantID }),
                current.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                aiStore.deleteMessage(id: assistantID, in: book.id)
+                aiStore.deleteMessage(id: assistantID, in: conversationID)
             } else {
-                aiStore.persistConversation(for: book.id)
+                aiStore.persistConversation(for: conversationID)
             }
         }
         isGenerating = false

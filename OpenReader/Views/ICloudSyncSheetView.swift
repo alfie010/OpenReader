@@ -43,8 +43,8 @@ struct ICloudSyncSheetView: View {
                     syncedScopeSection
                     commitHistorySection
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
             }
             .scrollIndicators(.hidden)
         }
@@ -129,7 +129,7 @@ struct ICloudSyncSheetView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("关闭")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 14)
     }
 

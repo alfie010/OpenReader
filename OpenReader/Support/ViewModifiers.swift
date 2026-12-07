@@ -155,10 +155,11 @@ extension View {
     func readerSettingsSheetPresentation() -> some View {
         #if os(iOS)
         self
-            .presentationDetents([.height(600), .large])
+            .presentationDetents([.height(640), .large])
             .presentationDragIndicator(.visible)
         #else
         self
+            .frame(minWidth: 460, idealWidth: 500, minHeight: 600, idealHeight: 630)
         #endif
     }
 

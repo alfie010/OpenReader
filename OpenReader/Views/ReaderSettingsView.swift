@@ -97,26 +97,25 @@ struct ReaderSettingsView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭")
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 11) {
                     appearanceCard
 
                     aiModelCard
 
                     iCloudSyncCard
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.top, 2)
-                .padding(.bottom, 22)
+                .padding(.bottom, 18)
             }
             .scrollIndicators(.hidden)
         }
-        .frame(maxWidth: 480, maxHeight: .infinity, alignment: .top)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .readerGlassSheetBackground(theme: theme)
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
@@ -137,7 +136,7 @@ struct ReaderSettingsView: View {
     // MARK: - Grouped Appearance & Reading Card
 
     private var appearanceCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 11) {
             libraryViewModeSection
 
             Rectangle().fill(cardDividerColor).frame(height: 0.6)
@@ -152,7 +151,7 @@ struct ReaderSettingsView: View {
 
             languageSection
         }
-        .padding(14)
+        .padding(12)
         .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -161,7 +160,7 @@ struct ReaderSettingsView: View {
     }
 
     private var libraryViewModeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text("书库布局")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -212,7 +211,7 @@ struct ReaderSettingsView: View {
     }
 
     private var themeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("主题背景")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(theme.inkColor)
@@ -247,7 +246,7 @@ struct ReaderSettingsView: View {
                         }
                         .padding(.horizontal, 11)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .frame(height: 39)
                         .background(option.pageColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay {
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
@@ -266,7 +265,7 @@ struct ReaderSettingsView: View {
     }
 
     private var typographySection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text("排版")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -312,7 +311,7 @@ struct ReaderSettingsView: View {
     }
 
     private var languageSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("语言")
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(theme.inkColor)
@@ -356,7 +355,7 @@ struct ReaderSettingsView: View {
         let providers = library.aiStore.providers
         let activeID = library.aiStore.activeProvider?.id
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(spacing: 5) {
                     Image(systemName: "sparkles")
@@ -456,7 +455,7 @@ struct ReaderSettingsView: View {
                 }
             }
         }
-        .padding(14)
+        .padding(12)
         .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -468,7 +467,7 @@ struct ReaderSettingsView: View {
 
     private var iCloudSyncCard: some View {
         let sync = library.syncEngine
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 HStack(spacing: 5) {
                     Image(systemName: "icloud")
@@ -535,7 +534,7 @@ struct ReaderSettingsView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(14)
+        .padding(12)
         .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
