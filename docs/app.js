@@ -1,0 +1,314 @@
+(() => {
+  const I18N = {
+    en: {
+      "nav.features": "Features",
+      "nav.sync": "Sync & Privacy",
+      "nav.build": "Build",
+      "hero.badge": "Pure SwiftUI · Zero Dependencies · MIT Open Source",
+      "hero.title1": "Read deeply.",
+      "hero.title2": "Think on paper.",
+      "hero.subtitle": "A calm, local-first reading and research workspace for macOS, iPadOS, iOS, and visionOS. Unite PDF papers, TXT books, handwriting + Markdown notebooks, RSS feeds, BYOK AI Q&A, and Git-like iCloud sync in one native Liquid Glass app.",
+      "hero.ctaPrimary": "Build from Source",
+      "hero.ctaSecondary": "Star on GitHub",
+      "hero.liquidGlass": "Liquid Glass UI",
+      "stage.tabLibrary": "Zotero Library",
+      "stage.tabNotebook": "Draw + Markdown",
+      "stage.tabReader": "Reader + AI Q&A",
+      "stage.tabSync": "Git iCloud Sync",
+      "stage.tryThemes": "Try Paper · Sage · Night ↑",
+      "mock.searchPlaceholder": "Search books, notes, RSS…",
+      "mock.notes": "Notes",
+      "mock.import": "+ Import",
+      "mock.all4": "All 4",
+      "mock.notes1": "Notes 1",
+      "mock.colTitle": "Title",
+      "mock.colAuthor": "Author / Source",
+      "mock.colYear": "Year",
+      "mock.colStatus": "Status",
+      "mock.noteTitle": "VLA Architecture & Policy Notes",
+      "mock.noteSub": "Cornell · Handwriting + Markdown",
+      "mock.linked2": "Linked 2",
+      "mock.bookTitle": "The Three-Body Problem",
+      "mock.bookSub": "Core Text Dual-Column · UTF-8 / GB18030",
+      "mock.nbDraw": "Draw",
+      "mock.nbEdit": "Edit",
+      "mock.nbSplit": "Split",
+      "mock.nbPreview": "Preview",
+      "mock.aiTitle": "AI Q&A · Gemini",
+      "mock.aiThinking": "Balanced",
+      "mock.aiQ": "Why does heterogeneous co-training matter here?",
+      "mock.aiA1": "<strong>Two-level decomposition</strong> lets semantic reasoning generalize from web data while flow-matching handles smooth control:",
+      "mock.aiSaved": "✦ Auto-saved as Page 7 annotation · Local API key only",
+      "mock.syncMerge": "3-Way Semantic Merge",
+      "mock.syncShield": "API keys (ai_secrets.local.json), layout, theme, and language stay strictly local on each device.",
+      "metrics.deps": "Third-Party Dependencies",
+      "metrics.formats": "First-Class Formats (PDF · TXT · Notes · RSS)",
+      "metrics.papers": "Vector Paper Templates & Tones",
+      "metrics.sync": "Deduplicated Git-like iCloud Sync",
+      "features.eyebrow": "Crafted for Deep Focus",
+      "features.title": "Everything you read, annotate, and write — unified natively.",
+      "features.desc": "Built purely on SwiftUI, PDFKit, PencilKit, CoreText, and CryptoKit for effortless speed across every Apple screen.",
+      "bento.nbTag": "Hybrid Notebooks",
+      "bento.nbTitle": "Apple Pencil handwriting meets live Markdown & LaTeX.",
+      "bento.nbDesc": "Type structured Markdown with split-pane preview and native math rendering, then switch to handwriting mode to circle and annotate directly over your typed notes. Open full-screen, float edge-docked, or dock into a right sidebar.",
+      "bento.paperTones": "Paper Tone",
+      "bento.libTag": "Dual Layouts",
+      "bento.libTitle": "Compact shelf or Zotero-style table.",
+      "bento.libDesc": "Keep a dense Liquid Glass metadata table on Mac and spacious cover cards on iPad — layout, theme, and language stay tailored per device.",
+      "bento.gridBtn": "Covers",
+      "bento.tableBtn": "Zotero Table",
+      "bento.pdfTag": "Academic PDF",
+      "bento.pdfTitle": "Direct PDF ink & instant BibTeX lookup.",
+      "bento.pdfDesc": "Annotate PDFs directly with PencilKit or macOS vector ink, highlight passages, and auto-fetch citations from arXiv, Crossref, and DBLP with one-click batch .bib export.",
+      "bento.txtTag": "TXT Engine",
+      "bento.txtTitle": "Core Text pagination that never loses your place.",
+      "bento.txtDesc": "Auto-detects UTF-8, UTF-16/32, GB18030, and Big5. Smooth continuous 3D page turns that never bounce back, rotation-stable landscape dual columns, and auto chapter parsing.",
+      "bento.aiTag": "RSS & BYOK AI",
+      "bento.aiTitle": "Native RSS feeds paired with private, multi-protocol AI.",
+      "bento.aiDesc": "Subscribe to RSS 2.0, Atom, or JSON Feeds with auto-discovery and OPML import. Ask streaming, context-aware questions on any book, paper, figure crop, or article using your own keys — or run 100% offline with local Ollama.",
+      "sync.eyebrow": "Architecture & Privacy",
+      "sync.title": "Git-like iCloud sync. Strict local boundaries.",
+      "sync.desc": "Point OpenReader at any folder in iCloud Drive via Security-Scoped Bookmarks — no paid Apple Developer CloudKit entitlement required.",
+      "sync.syncedTitle": "Synced Incrementally (SHA-256)",
+      "sync.s1": "PDF & TXT documents (content-deduplicated blobs)",
+      "sync.s2": "Reading progress, highlights, underlines & PDF ink",
+      "sync.s3": "Notebooks (.pkdrawing, portable vector strokes & page_*.md)",
+      "sync.s4": "Academic BibTeX metadata & custom categories",
+      "sync.s5": "RSS subscriptions, articles & read/starred state",
+      "sync.s6": "Per-book AI chat histories & model endpoint configs",
+      "sync.localTitle": "Strictly Local on Each Device",
+      "sync.l1": "<strong>LLM API Keys</strong> — isolated in <code>SyncState/ai_secrets.local.json</code>, never uploaded",
+      "sync.l2": "<strong>Library Layout</strong> — Compact Covers vs. Zotero Detailed Table per device",
+      "sync.l3": "<strong>Reading Theme</strong> — Paper, Sage, or Night tailored to each screen",
+      "sync.l4": "<strong>Interface Language</strong> — System, English, or Simplified Chinese",
+      "sync.l5": "<strong>Rebuildable Caches</strong> — pagination & thumbnail caches excluded from sync",
+      "build.eyebrow": "Open Source · MIT License",
+      "build.title": "Build OpenReader in seconds.",
+      "build.desc": "Zero Swift packages to resolve. Zero paid entitlements needed. Clone, open in Xcode 27.2+, select your Apple ID, and press ⌘R.",
+      "build.repoBtn": "View on GitHub",
+      "build.docsBtn": "Read Documentation",
+      "build.copy": "Copy",
+      "build.copied": "Copied!"
+    },
+    zh: {
+      "nav.features": "核心功能",
+      "nav.sync": "同步与隐私",
+      "nav.build": "源码构建",
+      "hero.badge": "纯原生 SwiftUI · 零第三方依赖 · MIT 开源",
+      "hero.title1": "沉静阅读，",
+      "hero.title2": "落笔成思。",
+      "hero.subtitle": "原生、本地优先的 Apple 生态深度阅读与研究工作台。在一个精致的 Liquid Glass 应用中统一管理 PDF 论文、TXT 电子书、手写 + Markdown 笔记、RSS 订阅、BYOK AI 问答与 Git 式 iCloud 增量同步。",
+      "hero.ctaPrimary": "从源码构建",
+      "hero.ctaSecondary": "前往 GitHub 点亮 Star",
+      "hero.liquidGlass": "Liquid Glass 视觉",
+      "stage.tabLibrary": "Zotero 文献库",
+      "stage.tabNotebook": "手写 + Markdown",
+      "stage.tabReader": "阅读 + AI 问答",
+      "stage.tabSync": "Git 式 iCloud 同步",
+      "stage.tryThemes": "点击右上角切换 纸张 · 青笺 · 夜色 ↑",
+      "mock.searchPlaceholder": "搜索书库、笔记、RSS…",
+      "mock.notes": "笔记",
+      "mock.import": "+ 导入",
+      "mock.all4": "全部 4",
+      "mock.notes1": "笔记 1",
+      "mock.colTitle": "标题",
+      "mock.colAuthor": "作者 / 来源",
+      "mock.colYear": "年份",
+      "mock.colStatus": "状态",
+      "mock.noteTitle": "VLA 架构与策略推导笔记",
+      "mock.noteSub": "康奈尔纸 · 手写 + Markdown 同页共存",
+      "mock.linked2": "已关联 2 本",
+      "mock.bookTitle": "《三体》作者：刘慈欣",
+      "mock.bookSub": "Core Text 横屏双栏 · UTF-8 / GB18030",
+      "mock.nbDraw": "手写",
+      "mock.nbEdit": "编辑",
+      "mock.nbSplit": "分栏",
+      "mock.nbPreview": "预览",
+      "mock.aiTitle": "AI 问答 · Gemini",
+      "mock.aiThinking": "均衡思考",
+      "mock.aiQ": "为什么异构数据联合训练在这里至关重要？",
+      "mock.aiA1": "<strong>双层分解架构</strong>让语义推理从海量图文泛化，同时由流匹配动作专家生成平滑控制：",
+      "mock.aiSaved": "✦ 已自动存为第 7 页标注 · API Key 仅存本机",
+      "mock.syncMerge": "三路语义合并",
+      "mock.syncShield": "API Key（ai_secrets.local.json）、书库布局、主题背景与语言严格仅存本机，互不覆盖。",
+      "metrics.deps": "第三方二进制依赖",
+      "metrics.formats": "四大同级形态（PDF · TXT · 笔记 · RSS）",
+      "metrics.papers": "矢量纸张材质与护眼色调",
+      "metrics.sync": "内容寻址去重 Git 式同步",
+      "features.eyebrow": "为深度思考而打造",
+      "features.title": "你读过的、批注的、写下的，原生汇聚于一处。",
+      "features.desc": "100% 基于 SwiftUI、PDFKit、PencilKit、CoreText 与 CryptoKit 构建，在每一块 Apple 屏幕上轻快顺滑。",
+      "bento.nbTag": "混合笔记",
+      "bento.nbTitle": "Apple Pencil 手写与 Markdown / LaTeX 同页共生。",
+      "bento.nbDesc": "支持编辑、分栏、预览三态与原生数学公式渲染；切回手写模式时，已输入的 Markdown 作为只读底层呈现，可直接用笔圈画批注。支持全屏、悬浮贴边与右侧栏停靠。",
+      "bento.paperTones": "纸张色调",
+      "bento.libTag": "双书库视图",
+      "bento.libTitle": "简洁书架，或 Zotero 紧凑文献表。",
+      "bento.libDesc": "Mac 端用高密度 Liquid Glass 文献表高效检索，iPad 端用大封面书架惬意翻阅——布局、主题与语言均按设备独立保存。",
+      "bento.gridBtn": "简洁封面",
+      "bento.tableBtn": "详细列表",
+      "bento.pdfTag": "学术 PDF",
+      "bento.pdfTitle": "PDF 原位手写与一键 BibTeX 补全。",
+      "bento.pdfDesc": "在 PDF 页面直接落笔批注与高亮划线，自动对接 arXiv、Crossref 与 DBLP 检索论文元数据，支持一键复制与整库批量导出 .bib。",
+      "bento.txtTag": "TXT 排版引擎",
+      "bento.txtTitle": "Core Text 精准分页，丝滑续翻不回弹。",
+      "bento.txtDesc": "自动识别 UTF-8、UTF-16/32、GB18030 与 Big5 编码；连续 3D 翻页停顿松手直接衔接下一页，横屏双栏保持页码恒定，自动识别中英文章节目录。",
+      "bento.aiTag": "RSS 与自备密钥 AI",
+      "bento.aiTitle": "一等公民 RSS 订阅，融合隐私优先的多协议 AI。",
+      "bento.aiDesc": "原生支持 RSS 2.0、Atom、JSON Feed 自动发现与 OPML 导入。使用自有密钥对整书、论文框选图表或文章流式提问，也支持本地 Ollama 完全离线运行。",
+      "sync.eyebrow": "架构与隐私",
+      "sync.title": "Git 式 iCloud 同步，清晰的本地边界。",
+      "sync.desc": "基于 Security-Scoped Bookmarks 直接绑定任意 iCloud 云盘目录，无需付费开发者 CloudKit 权限，个人免费签名即可多端同步。",
+      "sync.syncedTitle": "SHA-256 增量同步至 iCloud",
+      "sync.s1": "PDF / TXT 原文文档（按内容哈希自动去重，不重复上传）",
+      "sync.s2": "阅读进度、文本高亮、下划线与 PDF 原位手写墨迹",
+      "sync.s3": "笔记本数据（.pkdrawing、跨平台矢量墨迹与每页 page_*.md）",
+      "sync.s4": "学术 BibTeX 文献条目与自定义分类标签",
+      "sync.s5": "RSS 订阅列表、文章内容与已读/收藏状态",
+      "sync.s6": "按书归档的 AI 问答记录与模型接口配置",
+      "sync.localTitle": "严格留存本机，绝不上传",
+      "sync.l1": "<strong>大模型 API Key</strong> — 隔离于 <code>SyncState/ai_secrets.local.json</code>，永不上传云端",
+      "sync.l2": "<strong>书库布局</strong> — 简洁封面 / Zotero 详细列表按设备独立保存",
+      "sync.l3": "<strong>主题背景</strong> — 纸张、青笺、夜色按设备独立适配",
+      "sync.l4": "<strong>界面语言</strong> — 跟随系统 / 简体中文 / English 实时切换",
+      "sync.l5": "<strong>可重建缓存</strong> — 文本分页与封面缩略图自动排除同步",
+      "build.eyebrow": "开源发布 · MIT 协议",
+      "build.title": "几秒钟即可从源码构建。",
+      "build.desc": "零第三方包拉取，零付费权限配置。克隆仓库后用 Xcode 27.2+ 打开，选好你的 Apple ID 按 ⌘R 即可运行。",
+      "build.repoBtn": "访问 GitHub 仓库",
+      "build.docsBtn": "阅读中文文档",
+      "build.copy": "复制",
+      "build.copied": "已复制!"
+    }
+  };
+
+  let currentLang = (navigator.language || "en").toLowerCase().startsWith("zh") ? "zh" : "en";
+
+  function applyLanguage(lang) {
+    currentLang = lang;
+    document.documentElement.lang = lang === "zh" ? "zh-Hans" : "en";
+    const dict = I18N[lang];
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.getAttribute("data-i18n");
+      if (!dict[key]) return;
+      if (dict[key].includes("<")) {
+        el.innerHTML = dict[key];
+      } else {
+        el.textContent = dict[key];
+      }
+    });
+    document.querySelectorAll(".lang-opt").forEach((el) => {
+      el.classList.toggle("is-current", el.dataset.lang === lang);
+    });
+    const docsBtn = document.querySelector('[data-i18n="build.docsBtn"]');
+    if (docsBtn) {
+      docsBtn.href = lang === "zh"
+        ? "https://github.com/alfie010/OpenReader/blob/main/README_CN.md"
+        : "https://github.com/alfie010/OpenReader/blob/main/README.md";
+    }
+  }
+
+  // Language Toggle
+  document.getElementById("langToggle")?.addEventListener("click", () => {
+    applyLanguage(currentLang === "en" ? "zh" : "en");
+  });
+
+  // Theme Switcher (Paper / Sage / Night)
+  document.querySelectorAll("[data-theme-set]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const theme = btn.dataset.themeSet;
+      document.documentElement.setAttribute("data-theme", theme);
+      document.querySelectorAll("[data-theme-set]").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+      });
+    });
+  });
+
+  // Hero Interactive Stage Tabs
+  document.querySelectorAll(".stage-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.stage;
+      document.querySelectorAll(".stage-tab").forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      document.querySelectorAll(".stage-panel").forEach((panel) => {
+        panel.classList.toggle("is-active", panel.dataset.panel === target);
+      });
+    });
+  });
+
+  // Interactive Paper Tone Demo inside Bento Card
+  document.querySelectorAll("[data-tone-set]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const demo = document.getElementById("paperDemo");
+      if (demo) demo.setAttribute("data-tone", btn.dataset.toneSet);
+      document.querySelectorAll("[data-tone-set]").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+      });
+    });
+  });
+
+  // Mini Layout Switcher inside Bento Card
+  document.querySelectorAll("[data-mini-layout]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const stage = document.getElementById("miniLayoutStage");
+      if (stage) stage.setAttribute("data-mode", btn.dataset.miniLayout);
+      document.querySelectorAll("[data-mini-layout]").forEach((b) => {
+        b.classList.toggle("is-active", b === btn);
+      });
+    });
+  });
+
+  // Copy Clone Command
+  const copyBtn = document.getElementById("copyCloneBtn");
+  copyBtn?.addEventListener("click", async () => {
+    const code = document.getElementById("cloneCmd")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(code);
+      copyBtn.textContent = I18N[currentLang]["build.copied"];
+      setTimeout(() => {
+        copyBtn.textContent = I18N[currentLang]["build.copy"];
+      }, 1600);
+    } catch {
+      // Fallback ignored
+    }
+  });
+
+  // Subtle 3D Tilt on Desktop Hero Window
+  const appWindow = document.getElementById("appWindow");
+  const heroWrap = document.getElementById("heroStageWrap");
+  if (appWindow && heroWrap && window.matchMedia("(pointer: fine)").matches) {
+    let rafId = null;
+    heroWrap.addEventListener("mousemove", (e) => {
+      const rect = appWindow.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width - 0.5;
+      const y = (e.clientY - rect.top) / rect.height - 0.5;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        appWindow.style.transform = `rotateX(${(-y * 4.2).toFixed(2)}deg) rotateY(${(x * 5.2).toFixed(2)}deg)`;
+      });
+    });
+    heroWrap.addEventListener("mouseleave", () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      appWindow.style.transform = "rotateX(0deg) rotateY(0deg)";
+    });
+  }
+
+  // Choreographed Scroll Reveal
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
+  );
+  document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
+
+  applyLanguage(currentLang);
+})();

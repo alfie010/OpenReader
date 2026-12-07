@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="paper">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenReader — Native Reading &amp; Research Workspace for Apple Platforms</title>
+  <meta name="description" content="A native, local-first reading and research workspace for macOS, iPadOS, iOS, and visionOS. PDF, TXT, Hybrid Handwriting + Markdown Notebooks, RSS, BYOK AI Q&A, BibTeX, and Git-like iCloud sync." />
+  <meta property="og:title" content="OpenReader — Native Reading & Research Workspace" />
+  <meta property="og:description" content="Read PDF, TXT, Hybrid Notebooks, and RSS in one pure-SwiftUI Liquid Glass workspace. Zero third-party dependencies. MIT Licensed." />
+  <meta property="og:image" content="assets/app-icon.png" />
+  <link rel="icon" type="image/png" href="assets/app-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Ambient Background Layers -->
+  <div class="ambient-stage" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="paper-grain"></div>
+  </div>
+
+  <!-- Floating Liquid Glass Navbar -->
+  <header class="nav-wrap">
+    <nav class="navbar glass-pill" aria-label="Primary Navigation">
+      <a class="brand" href="#top">
+        <img src="assets/app-icon.png" alt="OpenReader" class="brand-icon" />
+        <span class="brand-name">OpenReader</span>
+      </a>
+
+      <div class="nav-links">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#sync" data-i18n="nav.sync">Sync &amp; Privacy</a>
+        <a href="#build" data-i18n="nav.build">Build</a>
+      </div>
+
+      <div class="nav-controls">
+        <!-- Live Theme Switcher (Paper / Sage / Night) -->
+        <div class="theme-switcher" role="group" aria-label="Theme">
+          <button type="button" class="theme-dot is-active" data-theme-set="paper" title="Paper" aria-label="Paper theme"></button>
+          <button type="button" class="theme-dot" data-theme-set="sage" title="Sage" aria-label="Sage theme"></button>
+          <button type="button" class="theme-dot" data-theme-set="night" title="Night" aria-label="Night theme"></button>
+        </div>
+
+        <!-- Live Language Toggle -->
+        <button type="button" class="lang-toggle" id="langToggle" aria-label="Switch Language">
+          <span class="lang-opt" data-lang="en">EN</span>
+          <span class="lang-sep">/</span>
+          <span class="lang-opt" data-lang="zh">中文</span>
+        </button>
+
+        <a class="nav-github" href="https://github.com/alfie010/OpenReader" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero container">
+      <div class="hero-copy reveal">
+        <div class="hero-badge glass-chip">
+          <span class="pulse-dot"></span>
+          <span data-i18n="hero.badge">Pure SwiftUI · Zero Dependencies · MIT Open Source</span>
+        </div>
+
+        <h1 class="hero-title">
+          <span data-i18n="hero.title1">Read deeply.</span><br />
+          <span class="hero-accent" data-i18n="hero.title2">Think on paper.</span>
+        </h1>
+
+        <p class="hero-subtitle" data-i18n="hero.subtitle">
+          A calm, local-first reading and research workspace for macOS, iPadOS, iOS, and visionOS.
+          Unite PDF papers, TXT books, handwriting + Markdown notebooks, RSS feeds, BYOK AI Q&amp;A, and Git-like iCloud sync in one native Liquid Glass app.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn-primary" href="#build">
+            <span data-i18n="hero.ctaPrimary">Build from Source</span>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg>
+          </a>
+          <a class="btn-glass" href="https://github.com/alfie010/OpenReader" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5Z"/></svg>
+            <span data-i18n="hero.ctaSecondary">Star on GitHub</span>
+          </a>
+        </div>
+
+        <div class="platform-strip">
+          <span class="plat-pill">macOS</span>
+          <span class="plat-pill">iPadOS</span>
+          <span class="plat-pill">iOS</span>
+          <span class="plat-pill">visionOS</span>
+          <span class="plat-pill plat-pill-accent" data-i18n="hero.liquidGlass">Liquid Glass UI</span>
+        </div>
+      </div>
+
+      <!-- Interactive 3D Liquid Glass App Window Mockup -->
+      <div class="hero-stage-wrap reveal" id="heroStageWrap">
+        <div class="stage-tabs glass-pill" role="tablist" aria-label="Workspace Preview">
+          <button class="stage-tab is-active" role="tab" aria-selected="true" data-stage="library" data-i18n="stage.tabLibrary">Zotero Library</button>
+          <button class="stage-tab" role="tab" aria-selected="false" data-stage="notebook" data-i18n="stage.tabNotebook">Draw + Markdown</button>
+          <button class="stage-tab" role="tab" aria-selected="false" data-stage="reader" data-i18n="stage.tabReader">Reader + AI Q&amp;A</button>
+          <button class="stage-tab" role="tab" aria-selected="false" data-stage="sync" data-i18n="stage.tabSync">Git iCloud Sync</button>
+        </div>
+
+        <div class="app-window glass-surface" id="appWindow">
+          <div class="window-chrome">
+            <div class="traffic-lights" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="window-title">OpenReader</div>
+            <div class="window-theme-hint" data-i18n="stage.tryThemes">Try Paper · Sage · Night ↑</div>
+          </div>
+
+          <!-- Panel 1: Zotero Library -->
+          <div class="stage-panel is-active" data-panel="library">
+            <div class="mock-toolbar">
+              <div class="mock-search">
+                <span class="mock-search-ico">⌕</span>
+                <span data-i18n="mock.searchPlaceholder">Search books, notes, RSS…</span>
+              </div>
+              <div class="mock-pills">
+                <span class="mpill">RSS</span>
+                <span class="mpill" data-i18n="mock.notes">Notes</span>
+                <span class="mpill mpill-accent" data-i18n="mock.import">+ Import</span>
+              </div>
+            </div>
+            <div class="mock-filter-row">
+              <span class="mf-chip is-selected" data-i18n="mock.all4">All 4</span>
+              <span class="mf-chip">PDF 1</span>
+              <span class="mf-chip">TXT 1</span>
+              <span class="mf-chip" data-i18n="mock.notes1">Notes 1</span>
+              <span class="mf-chip">RSS 1</span>
+              <span class="mf-chip mf-tag">● VLA Papers</span>
+              <span class="mf-chip mf-tag">● Sci-Fi</span>
+            </div>
+            <div class="mock-table">
+              <div class="mt-head">
+                <span data-i18n="mock.colTitle">Title</span>
+                <span data-i18n="mock.colAuthor">Author / Source</span>
+                <span data-i18n="mock.colYear">Year</span>
+                <span data-i18n="mock.colStatus">Status</span>
+              </div>
+              <div class="mt-row">
+                <div class="mt-title-cell">
+                  <span class="type-dot type-pdf">PDF</span>
+                  <div>
+                    <div class="mt-title">π₀.₅: a Vision-Language-Action Model with Open-World Generalization</div>
+                    <div class="mt-sub">arXiv:2504.16054 · <code class="cite-key">intelligence2025vision</code></div>
+                  </div>
+                </div>
+                <span class="mt-muted">Physical Intelligence et al.</span>
+                <span class="mt-mono">2025</span>
+                <span class="mt-status accent">78%</span>
+              </div>
+              <div class="mt-row">
+                <div class="mt-title-cell">
+                  <span class="type-dot type-note">MD</span>
+                  <div>
+                    <div class="mt-title" data-i18n="mock.noteTitle">VLA Architecture &amp; Policy Notes</div>
+                    <div class="mt-sub" data-i18n="mock.noteSub">Cornell · Handwriting + Markdown</div>
+                  </div>
+                </div>
+                <span class="mt-muted" data-i18n="mock.linked2">Linked 2</span>
+                <span class="mt-mono">2026</span>
+                <span class="mt-status">3 pages</span>
+              </div>
+              <div class="mt-row">
+                <div class="mt-title-cell">
+                  <span class="type-dot type-rss">RSS</span>
+                  <div>
+                    <div class="mt-title">Simon Willison's Weblog</div>
+                    <div class="mt-sub">Building local-first Swift &amp; LLM tooling in 2026</div>
+                  </div>
+                </div>
+                <span class="mt-muted">simonwillison.net</span>
+                <span class="mt-mono">2026</span>
+                <span class="mt-status accent">2 unread</span>
+              </div>
+              <div class="mt-row">
+                <div class="mt-title-cell">
+                  <span class="type-dot type-txt">TXT</span>
+                  <div>
+                    <div class="mt-title" data-i18n="mock.bookTitle">The Three-Body Problem</div>
+                    <div class="mt-sub" data-i18n="mock.bookSub">Core Text Dual-Column · UTF-8 / GB18030</div>
+                  </div>
+                </div>
+                <span class="mt-muted">Liu Cixin</span>
+                <span class="mt-mono">2026</span>
+                <span class="mt-status">42%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 2: Hybrid Draw + Markdown Notebook -->
+          <div class="stage-panel" data-panel="notebook">
+            <div class="nb-topbar">
+              <div class="nb-seg">
+                <span data-i18n="mock.nbDraw">Draw</span>
+                <span class="is-on">MD</span>
+              </div>
+              <div class="nb-seg">
+                <span data-i18n="mock.nbEdit">Edit</span>
+                <span class="is-on" data-i18n="mock.nbSplit">Split</span>
+                <span data-i18n="mock.nbPreview">Preview</span>
+              </div>
+              <div class="nb-chips">
+                <span>H1</span><span>H2</span><span><strong>B</strong></span><span><code>&lt;/&gt;</code></span><span>Σ Math</span>
+              </div>
+            </div>
+            <div class="nb-split">
+              <div class="nb-editor">
+                <pre><code>## **Policy Objective**
+
+Key insight from **$\pi_{0.5}$** co-training:
+- [x] High-level semantic planning
+- [x] Low-level continuous action chunking
+
+$$
+\pi_0 = \arg\max_{\pi} \mathbb{E}_{\tau \sim \pi}[R(\tau)]
+$$
+
+> Handwrite directly over rendered notes with Apple Pencil.</code></pre>
+              </div>
+              <div class="nb-preview">
+                <h4>Policy Objective</h4>
+                <p>Key insight from <strong>π<sub>0.5</sub></strong> co-training:</p>
+                <ul class="nb-tasks">
+                  <li><span class="chk">✓</span> High-level semantic planning</li>
+                  <li><span class="chk">✓</span> Low-level continuous action chunking</li>
+                </ul>
+                <div class="math-box">
+                  <em>π</em><sub>0</sub> = argmax<sub><em>π</em></sub> 𝔼<sub><em>τ</em>∼<em>π</em></sub>[<em>R</em>(<em>τ</em>)]
+                </div>
+                <blockquote>Handwrite directly over rendered notes with Apple Pencil.</blockquote>
+                <!-- Animated Apple Pencil Ink Overlay -->
+                <svg class="pencil-ink" viewBox="0 0 320 120" fill="none" aria-hidden="true">
+                  <path class="ink-path" d="M22 68 C 78 52, 212 52, 274 64 C 296 68, 286 92, 224 94 C 122 97, 36 92, 18 76" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                  <path class="ink-path ink-path-2" d="M266 56 L 296 34 M 284 32 L 298 33 L 292 46" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 3: Reader + Streaming AI Q&A -->
+          <div class="stage-panel" data-panel="reader">
+            <div class="reader-mock">
+              <div class="reader-paper">
+                <div class="rp-header">
+                  <span>Section 3 · Co-Training Across Heterogeneous Data</span>
+                  <span>P. 7 / 19</span>
+                </div>
+                <p>To achieve open-world generalization in novel homes, the model jointly trains on web-scale vision-language corpora, cross-embodiment robot trajectories, and verbal subtask instructions.</p>
+                <p><mark class="hl-amber">High-level semantic inference predicts structured language subtasks before low-level flow-matching action experts emit motor commands.</mark></p>
+                <p>Empirically, removing heterogeneous co-training degrades zero-shot task completion in unseen kitchens by more than 40 percentage points.</p>
+              </div>
+              <aside class="reader-ai">
+                <div class="ai-head">
+                  <span class="ai-spark">✦</span>
+                  <span data-i18n="mock.aiTitle">AI Q&amp;A · Gemini</span>
+                  <span class="ai-badge" data-i18n="mock.aiThinking">Balanced</span>
+                </div>
+                <div class="ai-q" data-i18n="mock.aiQ">Why does heterogeneous co-training matter here?</div>
+                <div class="ai-a">
+                  <p data-i18n="mock.aiA1"><strong>Two-level decomposition</strong> lets semantic reasoning generalize from web data while flow-matching handles smooth control:</p>
+                  <div class="math-box math-box-sm"><em>p</em>(<em>a</em><sub><em>t</em>:<em>t</em>+<em>H</em></sub> | <em>o</em><sub><em>t</em></sub>, ℓ) = ∫ <em>p</em>(<em>a</em> | <em>s</em>)<em>p</em>(<em>s</em> | <em>o</em><sub><em>t</em></sub>, ℓ) d<em>s</em></div>
+                  <p class="ai-foot" data-i18n="mock.aiSaved">✦ Auto-saved as Page 7 annotation · Local API key only</p>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <!-- Panel 4: Git-like iCloud Sync -->
+          <div class="stage-panel" data-panel="sync">
+            <div class="sync-stage">
+              <div class="sync-node">
+                <div class="sn-icon">💻</div>
+                <div class="sn-title">MacBook</div>
+                <div class="sn-meta">Detailed Table · Paper</div>
+              </div>
+
+              <div class="sync-pipe">
+                <div class="sync-line"><span class="sync-packet p1"></span></div>
+                <div class="sync-cloud">
+                  <div class="sc-title">iCloud Drive · Git CAS</div>
+                  <div class="sc-commits">
+                    <code>HEAD #942748c</code>
+                    <code>objects/a4/8f9c…</code>
+                    <span class="sc-merge" data-i18n="mock.syncMerge">3-Way Semantic Merge</span>
+                  </div>
+                </div>
+                <div class="sync-line"><span class="sync-packet p2"></span></div>
+              </div>
+
+              <div class="sync-node">
+                <div class="sn-icon">📱</div>
+                <div class="sn-title">iPad mini</div>
+                <div class="sn-meta">Compact Shelf · Night</div>
+              </div>
+            </div>
+            <div class="sync-shield">
+              <span class="shield-dot"></span>
+              <span data-i18n="mock.syncShield">API keys (ai_secrets.local.json), layout, theme, and language stay strictly local on each device.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editorial Metrics Bar -->
+    <section class="metrics-strip container reveal">
+      <div class="metric-item">
+        <div class="metric-val">0</div>
+        <div class="metric-label" data-i18n="metrics.deps">Third-Party Dependencies</div>
+      </div>
+      <div class="metric-div"></div>
+      <div class="metric-item">
+        <div class="metric-val">4</div>
+        <div class="metric-label" data-i18n="metrics.formats">First-Class Formats (PDF · TXT · Notes · RSS)</div>
+      </div>
+      <div class="metric-div"></div>
+      <div class="metric-item">
+        <div class="metric-val">5 × 5</div>
+        <div class="metric-label" data-i18n="metrics.papers">Vector Paper Templates &amp; Tones</div>
+      </div>
+      <div class="metric-div"></div>
+      <div class="metric-item">
+        <div class="metric-val">SHA-256</div>
+        <div class="metric-label" data-i18n="metrics.sync">Deduplicated Git-like iCloud Sync</div>
+      </div>
+    </section>
+
+    <!-- Bento Feature Grid -->
+    <section class="features container" id="features">
+      <div class="section-head reveal">
+        <span class="eyebrow" data-i18n="features.eyebrow">Crafted for Deep Focus</span>
+        <h2 data-i18n="features.title">Everything you read, annotate, and write — unified natively.</h2>
+        <p data-i18n="features.desc">Built purely on SwiftUI, PDFKit, PencilKit, CoreText, and CryptoKit for effortless speed across every Apple screen.</p>
+      </div>
+
+      <div class="bento-grid">
+        <!-- Bento 1: Wide Card — Hybrid Notebooks with Interactive Paper Tone Switcher -->
+        <article class="bento-card bento-wide glass-surface reveal">
+          <div class="bento-top">
+            <span class="bento-tag" data-i18n="bento.nbTag">Hybrid Notebooks</span>
+            <h3 data-i18n="bento.nbTitle">Apple Pencil handwriting meets live Markdown &amp; LaTeX.</h3>
+            <p data-i18n="bento.nbDesc">Type structured Markdown with split-pane preview and native math rendering, then switch to handwriting mode to circle and annotate directly over your typed notes. Open full-screen, float edge-docked, or dock into a right sidebar.</p>
+          </div>
+          <div class="paper-demo" id="paperDemo" data-tone="warmCream">
+            <div class="paper-demo-bar">
+              <span class="pd-label" data-i18n="bento.paperTones">Paper Tone</span>
+              <div class="tone-swatches">
+                <button type="button" class="tone-btn" data-tone-set="ivory" title="Ivory"></button>
+                <button type="button" class="tone-btn is-active" data-tone-set="warmCream" title="Warm Cream"></button>
+                <button type="button" class="tone-btn" data-tone-set="kraft" title="Kraft"></button>
+                <button type="button" class="tone-btn" data-tone-set="sage" title="Sage"></button>
+                <button type="button" class="tone-btn" data-tone-set="nightSlate" title="Night Slate"></button>
+              </div>
+            </div>
+            <div class="paper-sheet">
+              <div class="ps-cornell-cue">
+                <span>Key Formula</span>
+                <span>Proof Idea</span>
+              </div>
+              <div class="ps-cornell-body">
+                <strong>Theorem 1.</strong> Convergence under flow-matching:<br />
+                <span class="ps-math">ℒ(θ) = 𝔼<sub>t, x₀, x₁</sub> ‖ v<sub>θ</sub>(x<sub>t</sub>, t) − (x₁ − x₀) ‖²</span>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Bento 2: Dual Library Views -->
+        <article class="bento-card glass-surface reveal">
+          <div class="bento-top">
+            <span class="bento-tag" data-i18n="bento.libTag">Dual Layouts</span>
+            <h3 data-i18n="bento.libTitle">Compact shelf or Zotero-style table.</h3>
+            <p data-i18n="bento.libDesc">Keep a dense Liquid Glass metadata table on Mac and spacious cover cards on iPad — layout, theme, and language stay tailored per device.</p>
+          </div>
+          <div class="mini-layout-toggle">
+            <button type="button" class="mlt-btn" data-mini-layout="grid" data-i18n="bento.gridBtn">Covers</button>
+            <button type="button" class="mlt-btn is-active" data-mini-layout="table" data-i18n="bento.tableBtn">Zotero Table</button>
+          </div>
+          <div class="mini-layout-stage" id="miniLayoutStage" data-mode="table">
+            <div class="ml-grid">
+              <div class="ml-book b1"><span>PDF</span></div>
+              <div class="ml-book b2"><span>TXT</span></div>
+              <div class="ml-book b3"><span>MD</span></div>
+              <div class="ml-book b4"><span>RSS</span></div>
+            </div>
+            <div class="ml-table">
+              <div class="ml-tr"><i></i><span></span><em>78%</em></div>
+              <div class="ml-tr"><i></i><span></span><em>3p</em></div>
+              <div class="ml-tr"><i></i><span></span><em>2 new</em></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Bento 3: PDF & BibTeX -->
+        <article class="bento-card glass-surface reveal">
+          <div class="bento-top">
+            <span class="bento-tag" data-i18n="bento.pdfTag">Academic PDF</span>
+            <h3 data-i18n="bento.pdfTitle">Direct PDF ink &amp; instant BibTeX lookup.</h3>
+            <p data-i18n="bento.pdfDesc">Annotate PDFs directly with PencilKit or macOS vector ink, highlight passages, and auto-fetch citations from arXiv, Crossref, and DBLP with one-click batch .bib export.</p>
+          </div>
+          <div class="bib-snippet">
+            <div class="bib-sources">
+              <span>arXiv</span><span>Crossref DOI</span><span>DBLP</span>
+            </div>
+            <pre><code>@article{black2025pi05,
+  title  = {pi0.5: Open-World VLA},
+  author = {Physical Intelligence},
+  year   = {2025}
+}</code></pre>
+          </div>
+        </article>
+
+        <!-- Bento 4: TXT Core Text Engine -->
+        <article class="bento-card glass-surface reveal">
+          <div class="bento-top">
+            <span class="bento-tag" data-i18n="bento.txtTag">TXT Engine</span>
+            <h3 data-i18n="bento.txtTitle">Core Text pagination that never loses your place.</h3>
+            <p data-i18n="bento.txtDesc">Auto-detects UTF-8, UTF-16/32, GB18030, and Big5. Smooth continuous 3D page turns that never bounce back, rotation-stable landscape dual columns, and auto chapter parsing.</p>
+          </div>
+          <div class="encoding-pills">
+            <span>UTF-8</span><span>UTF-16</span><span>GB18030</span><span>Big5</span><span>Core Text</span>
+          </div>
+        </article>
+
+        <!-- Bento 5: RSS + BYOK AI -->
+        <article class="bento-card bento-wide glass-surface reveal">
+          <div class="bento-top">
+            <span class="bento-tag" data-i18n="bento.aiTag">RSS &amp; BYOK AI</span>
+            <h3 data-i18n="bento.aiTitle">Native RSS feeds paired with private, multi-protocol AI.</h3>
+            <p data-i18n="bento.aiDesc">Subscribe to RSS 2.0, Atom, or JSON Feeds with auto-discovery and OPML import. Ask streaming, context-aware questions on any book, paper, figure crop, or article using your own keys — or run 100% offline with local Ollama.</p>
+          </div>
+          <div class="protocol-grid">
+            <div class="proto-chip"><strong>OpenAI</strong><span>GPT · DeepSeek · Qwen · Kimi</span></div>
+            <div class="proto-chip"><strong>Anthropic</strong><span>Claude SSE · Thinking Budget</span></div>
+            <div class="proto-chip"><strong>Google Gemini</strong><span>x-goog-api-key · Thinking Level</span></div>
+            <div class="proto-chip"><strong>Local Ollama</strong><span>100% Offline · Zero Key</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Sync & Privacy Section -->
+    <section class="sync-section container" id="sync">
+      <div class="section-head reveal">
+        <span class="eyebrow" data-i18n="sync.eyebrow">Architecture &amp; Privacy</span>
+        <h2 data-i18n="sync.title">Git-like iCloud sync. Strict local boundaries.</h2>
+        <p data-i18n="sync.desc">Point OpenReader at any folder in iCloud Drive via Security-Scoped Bookmarks — no paid Apple Developer CloudKit entitlement required.</p>
+      </div>
+
+      <div class="privacy-grid reveal">
+        <div class="priv-card glass-surface">
+          <div class="priv-head">
+            <span class="priv-dot synced"></span>
+            <h3 data-i18n="sync.syncedTitle">Synced Incrementally (SHA-256)</h3>
+          </div>
+          <ul class="priv-list">
+            <li data-i18n="sync.s1">PDF &amp; TXT documents (content-deduplicated blobs)</li>
+            <li data-i18n="sync.s2">Reading progress, highlights, underlines &amp; PDF ink</li>
+            <li data-i18n="sync.s3">Notebooks (.pkdrawing, portable vector strokes &amp; page_*.md)</li>
+            <li data-i18n="sync.s4">Academic BibTeX metadata &amp; custom categories</li>
+            <li data-i18n="sync.s5">RSS subscriptions, articles &amp; read/starred state</li>
+            <li data-i18n="sync.s6">Per-book AI chat histories &amp; model endpoint configs</li>
+          </ul>
+        </div>
+
+        <div class="priv-card glass-surface">
+          <div class="priv-head">
+            <span class="priv-dot local"></span>
+            <h3 data-i18n="sync.localTitle">Strictly Local on Each Device</h3>
+          </div>
+          <ul class="priv-list">
+            <li data-i18n="sync.l1"><strong>LLM API Keys</strong> — isolated in <code>SyncState/ai_secrets.local.json</code>, never uploaded</li>
+            <li data-i18n="sync.l2"><strong>Library Layout</strong> — Compact Covers vs. Zotero Detailed Table per device</li>
+            <li data-i18n="sync.l3"><strong>Reading Theme</strong> — Paper, Sage, or Night tailored to each screen</li>
+            <li data-i18n="sync.l4"><strong>Interface Language</strong> — System, English, or Simplified Chinese</li>
+            <li data-i18n="sync.l5"><strong>Rebuildable Caches</strong> — pagination &amp; thumbnail caches excluded from sync</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Build from Source CTA -->
+    <section class="build-section container" id="build">
+      <div class="build-card glass-surface reveal">
+        <div class="build-left">
+          <span class="eyebrow" data-i18n="build.eyebrow">Open Source · MIT License</span>
+          <h2 data-i18n="build.title">Build OpenReader in seconds.</h2>
+          <p data-i18n="build.desc">Zero Swift packages to resolve. Zero paid entitlements needed. Clone, open in Xcode 27.2+, select your Apple ID, and press ⌘R.</p>
+          <div class="build-links">
+            <a class="btn-primary" href="https://github.com/alfie010/OpenReader" target="_blank" rel="noopener" data-i18n="build.repoBtn">View on GitHub</a>
+            <a class="btn-glass" href="https://github.com/alfie010/OpenReader/blob/main/README.md" target="_blank" rel="noopener" data-i18n="build.docsBtn">Read Documentation</a>
+          </div>
+        </div>
+
+        <div class="build-code">
+          <div class="code-top">
+            <span>Terminal</span>
+            <button type="button" class="copy-btn" id="copyCloneBtn" data-i18n="build.copy">Copy</button>
+          </div>
+          <pre><code id="cloneCmd">git clone https://github.com/alfie010/OpenReader.git
+cd OpenReader
+open OpenReader.xcodeproj</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <div class="footer-left">
+      <img src="assets/app-icon.png" alt="OpenReader" class="footer-icon" />
+      <span>OpenReader · MIT License</span>
+    </div>
+    <div class="footer-right">
+      <a href="https://github.com/alfie010/OpenReader" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/alfie010/OpenReader/blob/main/README.md" target="_blank" rel="noopener">README (EN)</a>
+      <a href="https://github.com/alfie010/OpenReader/blob/main/README_CN.md" target="_blank" rel="noopener">中文文档</a>
+      <a href="https://github.com/alfie010/OpenReader/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

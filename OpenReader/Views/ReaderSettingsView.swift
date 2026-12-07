@@ -48,10 +48,6 @@ struct ReaderSettingsView: View {
     @State private var isLLMSettingsPresented = false
     @State private var isICloudSyncPresented = false
 
-    private var appLanguage: AppLanguage {
-        AppLanguage(rawValue: appLanguageRawValue) ?? .system
-    }
-
     private var theme: ReaderTheme {
         ReaderTheme(rawValue: themeRawValue) ?? .paper
     }
@@ -64,11 +60,27 @@ struct ReaderSettingsView: View {
         LibraryViewMode(rawValue: libraryViewModeRawValue) ?? .compact
     }
 
+    private var appLanguage: AppLanguage {
+        AppLanguage(rawValue: appLanguageRawValue) ?? .system
+    }
+
+    private var cardSurfaceFill: Color {
+        theme == .night ? Color.white.opacity(0.05) : theme.inkColor.opacity(0.038)
+    }
+
+    private var cardSurfaceBorder: Color {
+        theme == .night ? Color.white.opacity(0.09) : theme.inkColor.opacity(0.075)
+    }
+
+    private var cardDividerColor: Color {
+        theme.inkColor.opacity(theme == .night ? 0.11 : 0.075)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(LocalizedStringKey(title))
-                    .font(.system(size: 23, weight: .medium, design: .serif))
+                    .font(.system(size: 21, weight: .semibold, design: .serif))
                     .foregroundStyle(theme.inkColor)
 
                 Spacer()
@@ -77,35 +89,29 @@ struct ReaderSettingsView: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(theme.secondaryInkColor)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 30, height: 30)
                         .liquidGlassCircle(interactive: true)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭")
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
-            .padding(.bottom, 14)
+            .padding(.horizontal, 22)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    libraryViewModeSection
+                VStack(alignment: .leading, spacing: 14) {
+                    appearanceCard
 
-                    typographySection
+                    aiModelCard
 
-                    themeSection
-
-                    languageSection
-
-                    aiModelSection
-
-                    iCloudSyncSection
+                    iCloudSyncCard
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 4)
-                .padding(.bottom, 20)
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
+                .padding(.bottom, 22)
             }
             .scrollIndicators(.hidden)
         }
@@ -128,22 +134,48 @@ struct ReaderSettingsView: View {
         }
     }
 
+    // MARK: - Grouped Appearance & Reading Card
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            libraryViewModeSection
+
+            Rectangle().fill(cardDividerColor).frame(height: 0.6)
+
+            themeSection
+
+            Rectangle().fill(cardDividerColor).frame(height: 0.6)
+
+            typographySection
+
+            Rectangle().fill(cardDividerColor).frame(height: 0.6)
+
+            languageSection
+        }
+        .padding(14)
+        .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(cardSurfaceBorder, lineWidth: 0.75)
+        }
+    }
+
     private var libraryViewModeSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("书库布局")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(theme.inkColor)
 
                 Spacer()
 
-                Text("仅本机 · \(libraryViewMode.subtitle)")
+                Text(libraryViewMode.subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryInkColor)
             }
 
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
+            GlassEffectContainer(spacing: 7) {
+                HStack(spacing: 7) {
                     ForEach(LibraryViewMode.allCases) { mode in
                         let isSelected = libraryViewMode == mode
                         Button {
@@ -153,9 +185,10 @@ struct ReaderSettingsView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: mode.systemImage)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                 Text(mode.title)
-                                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
                             }
                             .foregroundStyle(
                                 isSelected
@@ -163,7 +196,7 @@ struct ReaderSettingsView: View {
                                     : theme.secondaryInkColor
                             )
                             .frame(maxWidth: .infinity)
-                            .frame(height: 36)
+                            .frame(height: 33)
                             .liquidGlassCapsule(
                                 tint: isSelected ? theme.inkColor : nil,
                                 interactive: true
@@ -178,57 +211,65 @@ struct ReaderSettingsView: View {
         }
     }
 
-    private var languageSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("语言")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.inkColor)
+    private var themeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("主题背景")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(theme.inkColor)
 
-                Spacer()
+            HStack(spacing: 8) {
+                ForEach(ReaderTheme.allCases) { option in
+                    let isSelected = themeRawValue == option.rawValue
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            themeRawValue = option.rawValue
+                        }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Text("Aa")
+                                .font(.system(size: 15, weight: .semibold, design: .serif))
+                                .foregroundStyle(option.inkColor)
 
-                Text("仅本机 · 实时切换")
-                    .font(.system(size: 11))
-                    .foregroundStyle(theme.secondaryInkColor)
-            }
+                            Text(option.title)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(option.inkColor.opacity(0.88))
+                                .lineLimit(1)
 
-            GlassEffectContainer(spacing: 7) {
-                HStack(spacing: 7) {
-                    ForEach(AppLanguage.allCases) { option in
-                        let isSelected = appLanguage == option
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                appLanguageRawValue = option.rawValue
+                            Spacer(minLength: 0)
+
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 16, height: 16)
+                                    .background(option.accentColor, in: Circle())
                             }
-                        } label: {
-                            Text(option.displayTitle)
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                                .foregroundStyle(
-                                    isSelected
-                                        ? theme.pageColor
-                                        : theme.secondaryInkColor
-                                )
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 36)
-                                .liquidGlassCapsule(
-                                    tint: isSelected ? theme.inkColor : nil,
-                                    interactive: true
+                        }
+                        .padding(.horizontal, 11)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(option.pageColor, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? option.accentColor : option.inkColor.opacity(0.11),
+                                    lineWidth: isSelected ? 1.8 : 0.75
                                 )
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(option.displayTitle)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(option.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
         }
     }
 
     private var typographySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("排版")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(theme.inkColor)
 
                 Spacer()
@@ -238,22 +279,24 @@ struct ReaderSettingsView: View {
                     .foregroundStyle(theme.secondaryInkColor)
             }
 
-            GlassEffectContainer(spacing: 7) {
-                HStack(spacing: 7) {
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
                     ForEach(ReaderTypographyPreset.allCases) { preset in
                         let isSelected = typographyPreset == preset
                         Button {
                             typographyPresetRawValue = preset.rawValue
                         } label: {
                             Text(preset.title)
-                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                                 .foregroundStyle(
                                     isSelected
                                         ? theme.pageColor
                                         : theme.secondaryInkColor
                                 )
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 36)
+                                .frame(height: 32)
                                 .liquidGlassCapsule(
                                     tint: isSelected ? theme.inkColor : nil,
                                     interactive: true
@@ -268,72 +311,48 @@ struct ReaderSettingsView: View {
         }
     }
 
-    private var themeSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("主题背景")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.inkColor)
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("语言")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(theme.inkColor)
 
-                Spacer()
-
-                Text("书库与阅读页同步")
-                    .font(.system(size: 11))
-                    .foregroundStyle(theme.secondaryInkColor)
-            }
-
-            HStack(spacing: 10) {
-                ForEach(ReaderTheme.allCases) { option in
-                    Button {
-                        themeRawValue = option.rawValue
-                    } label: {
-                        VStack(spacing: 7) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(option.pageColor)
-
-                                Text("Aa")
-                                    .font(.system(size: 18, weight: .medium, design: .serif))
-                                    .foregroundStyle(option.inkColor)
-
-                                if themeRawValue == option.rawValue {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(option.accentColor, lineWidth: 1.8)
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 17, height: 17)
-                                        .background(option.accentColor, in: Circle())
-                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                                        .padding(6)
-                                }
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(AppLanguage.allCases) { option in
+                        let isSelected = appLanguage == option
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                appLanguageRawValue = option.rawValue
                             }
-                            .frame(height: 64)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(option.inkColor.opacity(0.08), lineWidth: 0.7)
-                            }
-
-                            Text(option.title)
-                                .font(.system(size: 11, weight: .medium))
+                        } label: {
+                            Text(option.displayTitle)
+                                .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
                                 .foregroundStyle(
-                                    themeRawValue == option.rawValue
-                                        ? theme.inkColor
+                                    isSelected
+                                        ? theme.pageColor
                                         : theme.secondaryInkColor
                                 )
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 32)
+                                .liquidGlassCapsule(
+                                    tint: isSelected ? theme.inkColor : nil,
+                                    interactive: true
+                                )
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(option.displayTitle)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(option.title)
-                    .accessibilityAddTraits(
-                        themeRawValue == option.rawValue ? .isSelected : []
-                    )
                 }
             }
         }
     }
 
-    private var aiModelSection: some View {
+    // MARK: - AI Model Card
+
+    private var aiModelCard: some View {
         let providers = library.aiStore.providers
         let activeID = library.aiStore.activeProvider?.id
 
@@ -344,7 +363,7 @@ struct ReaderSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(theme.accentColor)
                     Text("AI 问答模型")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(theme.inkColor)
                 }
 
@@ -375,7 +394,7 @@ struct ReaderSettingsView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("添加 LLM 模型")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(theme.inkColor)
                             Text("支持 DeepSeek、OpenAI、Claude、Gemini 等多个模型")
                                 .font(.system(size: 11))
@@ -385,19 +404,15 @@ struct ReaderSettingsView: View {
 
                         Spacer()
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(theme.inkColor.opacity(0.08), lineWidth: 0.7)
-                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 9)
+                    .background(theme.inkColor.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(.plain)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
+                    GlassEffectContainer(spacing: 7) {
+                        HStack(spacing: 7) {
                             ForEach(providers) { provider in
                                 let isSelected = provider.id == activeID
                                 Button {
@@ -413,8 +428,8 @@ struct ReaderSettingsView: View {
                                             .lineLimit(1)
                                     }
                                     .foregroundStyle(isSelected ? theme.pageColor : theme.inkColor)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 34)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 32)
                                     .liquidGlassCapsule(
                                         tint: isSelected ? theme.inkColor : nil,
                                         interactive: true
@@ -428,22 +443,30 @@ struct ReaderSettingsView: View {
                                 isLLMSettingsPresented = true
                             } label: {
                                 Image(systemName: "plus")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(theme.secondaryInkColor)
-                                    .frame(width: 34, height: 34)
+                                    .frame(width: 32, height: 32)
                                     .liquidGlassCircle(interactive: true)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("添加更多 LLM 模型")
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 1)
                     }
                 }
             }
         }
+        .padding(14)
+        .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(cardSurfaceBorder, lineWidth: 0.75)
+        }
     }
 
-    private var iCloudSyncSection: some View {
+    // MARK: - iCloud Sync Card
+
+    private var iCloudSyncCard: some View {
         let sync = library.syncEngine
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
@@ -452,7 +475,7 @@ struct ReaderSettingsView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(theme.accentColor)
                     Text("iCloud 同步")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(theme.inkColor)
                 }
 
@@ -482,7 +505,7 @@ struct ReaderSettingsView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(sync.backend.title)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(theme.inkColor)
                             .lineLimit(1)
                         Text(
@@ -495,7 +518,7 @@ struct ReaderSettingsView: View {
                         .lineLimit(1)
                     }
 
-                    Spacer(minLength: 4)
+                    Spacer()
 
                     if sync.status.isSyncing {
                         ProgressView()
@@ -503,18 +526,20 @@ struct ReaderSettingsView: View {
                     } else {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(theme.secondaryInkColor)
+                            .foregroundStyle(theme.accentColor)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(theme.inkColor.opacity(0.08), lineWidth: 0.7)
-                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+                .background(theme.inkColor.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             }
             .buttonStyle(.plain)
+        }
+        .padding(14)
+        .background(cardSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(cardSurfaceBorder, lineWidth: 0.75)
         }
     }
 }

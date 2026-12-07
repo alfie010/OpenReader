@@ -78,7 +78,8 @@ nonisolated struct LocalSyncIndex: Codable, Hashable, Sendable {
 }
 
 nonisolated struct SyncedPreferences: Codable, Hashable, Sendable {
-    var theme: String
+    /// Legacy optional field kept for decoding older snapshots; theme stays device-local.
+    var theme: String?
     var typographyPreset: String
     var annotationColor: String
     var annotationStyle: String
@@ -424,7 +425,7 @@ final class ICloudGitSyncEngine {
     private func exportPreferencesSnapshotIfChanged() {
         let defaults = UserDefaults.standard
         let current = SyncedPreferences(
-            theme: defaults.string(forKey: ReaderSettingsKeys.theme) ?? ReaderTheme.paper.rawValue,
+            theme: nil,
             typographyPreset: defaults.string(forKey: ReaderSettingsKeys.typographyPreset) ?? ReaderTypographyPreset.normal.rawValue,
             annotationColor: defaults.string(forKey: "reader.annotationColor") ?? AnnotationColor.amber.rawValue,
             annotationStyle: defaults.string(forKey: "reader.annotationStyle") ?? AnnotationStyle.highlight.rawValue,
@@ -438,7 +439,6 @@ final class ICloudGitSyncEngine {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             if let existing = try? decoder.decode(SyncedPreferences.self, from: existingData),
-               existing.theme == current.theme,
                existing.typographyPreset == current.typographyPreset,
                existing.annotationColor == current.annotationColor,
                existing.annotationStyle == current.annotationStyle,
@@ -462,12 +462,11 @@ final class ICloudGitSyncEngine {
         decoder.dateDecodingStrategy = .iso8601
         guard let prefs = try? decoder.decode(SyncedPreferences.self, from: data) else { return }
         let defaults = UserDefaults.standard
-        defaults.set(prefs.theme, forKey: ReaderSettingsKeys.theme)
+        // Intentionally do NOT sync `reader.theme` or `library.viewMode` so each device keeps its own look.
         defaults.set(prefs.typographyPreset, forKey: ReaderSettingsKeys.typographyPreset)
         defaults.set(prefs.annotationColor, forKey: "reader.annotationColor")
         defaults.set(prefs.annotationStyle, forKey: "reader.annotationStyle")
         defaults.set(prefs.thinkingLevel, forKey: "reader.ai.thinkingLevel")
-        // Intentionally do NOT sync `library.viewMode` so Mac and iPad can each keep their preferred layout.
         defaults.set(prefs.selectedCategory, forKey: "library.selectedCategory")
     }
 }

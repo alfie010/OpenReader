@@ -377,10 +377,10 @@ struct ZoteroLibraryWorkspaceView: View {
     // MARK: - Compact Single-Row Liquid Glass Zotero Toolbar (No Hero Banner!)
 
     private func compactTopToolbar(width: CGFloat) -> some View {
-        let isCompactWidth = width < 820
+        let isCompactWidth = width < 860
 
-        return GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
+        return GlassEffectContainer(spacing: 7) {
+            HStack(spacing: isCompactWidth ? 7 : 9) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(theme.accentColor)
@@ -398,7 +398,7 @@ struct ZoteroLibraryWorkspaceView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(isSearchFocused ? theme.accentColor : theme.secondaryInkColor)
 
-                    TextField("筛选标题、作者、年份、BibTeX、笔记、RSS…", text: $searchQuery)
+                    TextField("搜索书库、笔记、RSS…", text: $searchQuery)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
                         .foregroundStyle(theme.inkColor)
@@ -422,7 +422,8 @@ struct ZoteroLibraryWorkspaceView: View {
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .frame(maxWidth: 360)
+                .frame(minWidth: 160, maxWidth: 420)
+                .layoutPriority(0)
                 .liquidGlassCapsule(
                     tint: isSearchFocused ? theme.accentColor.opacity(0.14) : theme.pageColor.opacity(0.20)
                 )
@@ -430,7 +431,7 @@ struct ZoteroLibraryWorkspaceView: View {
                 Spacer(minLength: 4)
 
                 // Liquid Glass Compact Action Group
-                HStack(spacing: 7) {
+                HStack(spacing: isCompactWidth ? 6 : 7) {
                     compactToolbarPill(
                         icon: "dot.radiowaves.up.forward",
                         label: "RSS",
@@ -455,7 +456,7 @@ struct ZoteroLibraryWorkspaceView: View {
                         }
                         .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 11)
                         .frame(height: 34)
                         .liquidGlassCapsule(tint: theme.accentColor, interactive: true)
                     }
@@ -482,6 +483,7 @@ struct ZoteroLibraryWorkspaceView: View {
                         action: onOpenAbout
                     )
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, 14)

@@ -361,7 +361,7 @@ struct LibraryView: View {
         )
 
         return VStack(alignment: .leading, spacing: 0) {
-            masthead
+            masthead(contentWidth: contentWidth)
                 .padding(.bottom, 42)
 
             if library.books.isEmpty && library.notebookStore.notebooks.isEmpty && library.rssStore.feeds.isEmpty {
@@ -376,34 +376,39 @@ struct LibraryView: View {
         .padding(.bottom, 28)
     }
 
-    private var masthead: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            HStack(spacing: 10) {
+    private func masthead(contentWidth: CGFloat) -> some View {
+        let isCompactHeader = contentWidth < 780
+        let controlHeight: CGFloat = isCompactHeader ? 36 : 38
+        let controlSpacing: CGFloat = isCompactHeader ? 7 : 10
+
+        return VStack(alignment: .leading, spacing: 26) {
+            HStack(spacing: isCompactHeader ? 8 : 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(palette.accent)
                     Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(.white)
                 }
                 .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
 
                 Text("OpenReader")
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
+                    .font(.system(size: isCompactHeader ? 19 : 20, weight: .semibold, design: .serif))
                     .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: true, vertical: false)
 
-                Spacer(minLength: 16)
+                Spacer(minLength: 10)
 
-                GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
+                GlassEffectContainer(spacing: controlSpacing) {
+                    HStack(spacing: controlSpacing) {
                         Button {
                             isAboutInfoPresented = true
                         } label: {
                             Image(systemName: "info.circle")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(palette.ink.opacity(0.86))
-                                .frame(width: 38, height: 38)
+                                .frame(width: controlHeight, height: controlHeight)
                                 .liquidGlassCircle(interactive: true)
                                 .contentShape(Circle())
                         }
@@ -416,13 +421,13 @@ struct LibraryView: View {
                         } label: {
                             ZStack(alignment: .topTrailing) {
                                 Image(systemName: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash")
-                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(
                                         library.syncEngine.status.isSyncing
                                             ? palette.accent
                                             : palette.ink.opacity(0.86)
                                     )
-                                    .frame(width: 38, height: 38)
+                                    .frame(width: controlHeight, height: controlHeight)
                                     .liquidGlassCircle(interactive: true)
                                     .contentShape(Circle())
 
@@ -441,9 +446,9 @@ struct LibraryView: View {
                             isSettingsPresented = true
                         } label: {
                             Image(systemName: "gearshape")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundStyle(palette.ink.opacity(0.86))
-                                .frame(width: 38, height: 38)
+                                .frame(width: controlHeight, height: controlHeight)
                                 .liquidGlassCircle(interactive: true)
                                 .contentShape(Circle())
                         }
@@ -456,12 +461,12 @@ struct LibraryView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "dot.radiowaves.up.forward")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .font(.system(size: 12.5, weight: .semibold))
                                 Text("RSS")
-                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .font(.system(size: 13, weight: .semibold))
                             }
-                            .padding(.horizontal, 13)
-                            .frame(height: 38)
+                            .padding(.horizontal, isCompactHeader ? 11 : 13)
+                            .frame(height: controlHeight)
                             .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(palette.ink)
                             .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
@@ -472,14 +477,14 @@ struct LibraryView: View {
                         Button {
                             isCreateNotebookPresented = true
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 Image(systemName: "square.and.pencil")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(isCompactHeader ? "笔记" : "新建笔记")
                                     .font(.system(size: 13, weight: .semibold))
-                                Text("新建笔记")
-                                    .font(.system(size: 13.5, weight: .semibold))
                             }
-                            .padding(.horizontal, 14)
-                            .frame(height: 38)
+                            .padding(.horizontal, isCompactHeader ? 11 : 14)
+                            .frame(height: controlHeight)
                             .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(palette.ink)
                             .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
@@ -490,13 +495,13 @@ struct LibraryView: View {
                         Button {
                             isImporterPresented = true
                         } label: {
-                            HStack(spacing: 7) {
+                            HStack(spacing: 6) {
                                 PlusGlyph(size: 10)
-                                Text("打开文件")
-                                    .font(.system(size: 14, weight: .semibold))
+                                Text(isCompactHeader ? "导入" : "打开文件")
+                                    .font(.system(size: 13.5, weight: .semibold))
                             }
-                            .padding(.horizontal, 16)
-                            .frame(height: 38)
+                            .padding(.horizontal, isCompactHeader ? 13 : 16)
+                            .frame(height: controlHeight)
                             .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(.white)
                             .liquidGlassCapsule(tint: palette.accent, interactive: true)

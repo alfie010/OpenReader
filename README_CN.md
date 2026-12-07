@@ -8,7 +8,7 @@
 在一个统一精致的 Liquid Glass 应用中管理 **PDF**、**TXT**、**手写 / Markdown 笔记** 与 **RSS 订阅**——集成 Apple Pencil 手写、Markdown + LaTeX 实时渲染、自带密钥 AI 问答、BibTeX 学术检索以及 Git 式 iCloud 增量同步。
 
 <p>
-  <a href="README.md">English</a> · <strong>简体中文</strong>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://alfie010.github.io/OpenReader/">应用官网 ↗</a>
 </p>
 
 <p>
@@ -112,7 +112,7 @@
 | 笔记（`.pkdrawing`、跨平台矢量墨迹、`page_*.md`） | 是 | `Notes/<notebook-id>/` |
 | 文本与 PDF 标注/手写、RSS 订阅与已读状态、AI 对话 | 是 | `Annotations/`、`PDFAnnotations/`、`RSS/`、`AI/Chats/` |
 | **大模型 API Key** | **绝不同步** | `SyncState/ai_secrets.local.json`（严格仅存本机） |
-| **书库布局模式**（简洁封面 / 详细列表） | **绝不同步** | 本机 `UserDefaults`（`library.viewMode`） |
+| **书库布局、主题背景与语言** | **绝不同步** | 本机 `UserDefaults`（各端独立保存） |
 
 ---
 

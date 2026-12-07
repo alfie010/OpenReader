@@ -8,7 +8,7 @@
 Read **PDF**, **TXT**, **Hybrid Notebooks**, and **RSS** in one cohesive Liquid Glass app — with Apple Pencil handwriting, Markdown + LaTeX, BYOK AI Q&A, BibTeX lookup, and Git-like iCloud sync.
 
 <p>
-  <strong>English</strong> · <a href="README_CN.md">简体中文</a>
+  <strong>English</strong> · <a href="README_CN.md">简体中文</a> · <a href="https://alfie010.github.io/OpenReader/">Website ↗</a>
 </p>
 
 <p>
@@ -112,7 +112,7 @@ Unlike traditional CloudKit apps that require paid entitlements or opaque databa
 | Notebooks (`.pkdrawing`, portable vector strokes, `page_*.md`) | Yes | `Notes/<notebook-id>/` |
 | Annotations, PDF ink, RSS feeds & read state, AI chat history | Yes | `Annotations/`, `PDFAnnotations/`, `RSS/`, `AI/Chats/` |
 | **LLM API Keys** | **Never** | `SyncState/ai_secrets.local.json` (local only) |
-| **Library View Mode** (Compact vs. Zotero Detailed) | **Never** | Local `UserDefaults` (`library.viewMode`) |
+| **Library View Mode, Theme & Language** | **Never** | Local `UserDefaults` (device-local) |
 
 ---
 
