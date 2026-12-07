@@ -38,6 +38,7 @@ struct FloatingNotebookOverlay: View {
     let onClose: () -> Void
 
     @Environment(LibraryStore.self) private var library
+    @State private var inputMode: NotebookInputMode = .handwriting
     @State private var toolController = HandwritingToolController()
     @State private var viewport = NotebookViewportState()
 
@@ -90,10 +91,12 @@ struct FloatingNotebookOverlay: View {
         .onAppear {
             toolController.applyDefaultFingerDrawingPolicy()
             initializeGeometryIfNeeded()
+            syncInitialInputMode(for: notebookID, page: pageIndex)
         }
-        .onChange(of: notebookID) { _, _ in
+        .onChange(of: notebookID) { _, newID in
             pageIndex = 0
             viewport.reset()
+            syncInitialInputMode(for: newID, page: 0)
             if dockedEdge != nil {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
                     dockedEdge = nil
@@ -131,39 +134,70 @@ struct FloatingNotebookOverlay: View {
                     .zIndex(2)
             }
 
-            NotebookCompactToolStrip(
-                notebook: notebook,
-                pageIndex: $pageIndex,
-                toolController: toolController,
-                theme: theme,
-                onAddPage: {
-                    if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                        pageIndex = newIdx
+            if inputMode == .handwriting {
+                NotebookCompactToolStrip(
+                    notebook: notebook,
+                    pageIndex: $pageIndex,
+                    toolController: toolController,
+                    theme: theme,
+                    onAddPage: {
+                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                            pageIndex = newIdx
+                        }
                     }
-                }
-            )
-            .zIndex(2)
+                )
+                .zIndex(2)
+            } else {
+                NotebookCompactMarkdownPageStrip(
+                    notebook: notebook,
+                    pageIndex: $pageIndex,
+                    inputMode: $inputMode,
+                    theme: theme,
+                    onAddPage: {
+                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                            pageIndex = newIdx
+                        }
+                    }
+                )
+                .zIndex(2)
+            }
 
             Rectangle()
                 .fill(theme.inkColor.opacity(0.08))
                 .frame(height: 0.6)
                 .zIndex(2)
 
-            // Handwritable paper canvas (supports pinch zoom & pan; strictly clipped to zIndex 0)
-            NotebookPageCanvasView(
-                notebookID: notebook.id,
-                pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
-                paperTemplate: notebook.paperTemplate,
-                paperTone: notebook.paperTone,
-                store: library.notebookStore,
-                toolController: toolController,
-                viewport: viewport,
-                interactive: true
-            )
-            .overlay(alignment: .bottomTrailing) {
-                resizeGrabber
+            let clampedPageIndex = min(pageIndex, max(0, notebook.pageCount - 1))
+            if inputMode == .handwriting {
+                // Handwritable paper canvas (supports pinch zoom & pan; strictly clipped to zIndex 0)
+                NotebookPageCanvasView(
+                    notebookID: notebook.id,
+                    pageIndex: clampedPageIndex,
+                    paperTemplate: notebook.paperTemplate,
+                    paperTone: notebook.paperTone,
+                    store: library.notebookStore,
+                    toolController: toolController,
+                    viewport: viewport,
+                    interactive: true
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    resizeGrabber
+                }
+                .zIndex(0)
+            } else {
+                NotebookMarkdownEditorView(
+                    notebookID: notebook.id,
+                    pageIndex: clampedPageIndex,
+                    paperTone: notebook.paperTone,
+                    store: library.notebookStore,
+                    theme: theme,
+                    isCompactContainer: true
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    resizeGrabber
+                }
+                .zIndex(0)
             }
-            .zIndex(0)
         }
         .background(notebook.paperTone.backgroundColor)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -207,6 +241,26 @@ struct FloatingNotebookOverlay: View {
 
             // Quick actions
             HStack(spacing: 2) {
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        inputMode = inputMode == .handwriting ? .markdown : .handwriting
+                    }
+                } label: {
+                    Image(systemName: inputMode == .markdown ? "pencil.tip" : "text.alignleft")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(inputMode == .markdown ? theme.pageColor : theme.accentColor)
+                        .frame(width: 24, height: 24)
+                        .background(
+                            Circle().fill(
+                                inputMode == .markdown ? theme.accentColor : theme.accentColor.opacity(0.13)
+                            )
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
+                .accessibilityLabel(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 模式")
+
                 Button {
                     isShowingPaperPicker.toggle()
                 } label: {
@@ -530,6 +584,95 @@ struct FloatingNotebookOverlay: View {
             cardCenter = clampedCenter(for: cardCenter, size: clampedSize)
         }
     }
+
+    private func syncInitialInputMode(for id: UUID, page: Int) {
+        let store = library.notebookStore
+        if store.hasMarkdown(notebookID: id, pageIndex: page) && !store.hasHandwriting(notebookID: id, pageIndex: page) {
+            inputMode = .markdown
+        }
+    }
+}
+
+// MARK: - Shared Compact Markdown Page Strip
+
+private struct NotebookCompactMarkdownPageStrip: View {
+    let notebook: ReaderNotebook
+    @Binding var pageIndex: Int
+    @Binding var inputMode: NotebookInputMode
+    let theme: ReaderTheme
+    let onAddPage: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                ForEach(NotebookInputMode.allCases) { mode in
+                    let active = inputMode == mode
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            inputMode = mode
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: mode.systemImage)
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(mode.compactTitle)
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.75))
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background {
+                            if active {
+                                Capsule().fill(theme.accentColor)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(Capsule().fill(theme.inkColor.opacity(0.06)))
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 2) {
+                Button {
+                    if pageIndex > 0 { pageIndex -= 1 }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(pageIndex <= 0)
+
+                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                Button {
+                    if pageIndex + 1 < notebook.pageCount {
+                        pageIndex += 1
+                    } else {
+                        onAddPage()
+                    }
+                } label: {
+                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.accentColor)
+                        .frame(width: 18, height: 22)
+                }
+                .buttonStyle(.plain)
+                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(theme.pageColor.opacity(0.88))
+    }
 }
 
 // MARK: - Shared Compact Handwriting Tool Strip
@@ -679,6 +822,7 @@ struct DockedNotebookSidebarView: View {
     let onClose: () -> Void
 
     @Environment(LibraryStore.self) private var library
+    @State private var inputMode: NotebookInputMode = .handwriting
     @State private var toolController = HandwritingToolController()
     @State private var viewport = NotebookViewportState()
     @State private var isShowingPaperPicker = false
@@ -718,34 +862,63 @@ struct DockedNotebookSidebarView: View {
                     .frame(height: 0.6)
                     .zIndex(2)
 
-                NotebookCompactToolStrip(
-                    notebook: notebook,
-                    pageIndex: $pageIndex,
-                    toolController: toolController,
-                    theme: theme,
-                    onAddPage: {
-                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                            pageIndex = newIdx
+                if inputMode == .handwriting {
+                    NotebookCompactToolStrip(
+                        notebook: notebook,
+                        pageIndex: $pageIndex,
+                        toolController: toolController,
+                        theme: theme,
+                        onAddPage: {
+                            if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                                pageIndex = newIdx
+                            }
                         }
-                    }
-                )
-                .zIndex(2)
+                    )
+                    .zIndex(2)
+                } else {
+                    NotebookCompactMarkdownPageStrip(
+                        notebook: notebook,
+                        pageIndex: $pageIndex,
+                        inputMode: $inputMode,
+                        theme: theme,
+                        onAddPage: {
+                            if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                                pageIndex = newIdx
+                            }
+                        }
+                    )
+                    .zIndex(2)
+                }
 
                 Rectangle()
                     .fill(theme.inkColor.opacity(0.08))
                     .frame(height: 0.6)
                     .zIndex(2)
 
-                NotebookPageCanvasView(
-                    notebookID: notebook.id,
-                    pageIndex: min(pageIndex, max(0, notebook.pageCount - 1)),
-                    paperTemplate: notebook.paperTemplate,
-                    paperTone: notebook.paperTone,
-                    store: library.notebookStore,
-                    toolController: toolController,
-                    viewport: viewport,
-                    interactive: true
-                )
+                let clampedPageIndex = min(pageIndex, max(0, notebook.pageCount - 1))
+                Group {
+                    if inputMode == .handwriting {
+                        NotebookPageCanvasView(
+                            notebookID: notebook.id,
+                            pageIndex: clampedPageIndex,
+                            paperTemplate: notebook.paperTemplate,
+                            paperTone: notebook.paperTone,
+                            store: library.notebookStore,
+                            toolController: toolController,
+                            viewport: viewport,
+                            interactive: true
+                        )
+                    } else {
+                        NotebookMarkdownEditorView(
+                            notebookID: notebook.id,
+                            pageIndex: clampedPageIndex,
+                            paperTone: notebook.paperTone,
+                            store: library.notebookStore,
+                            theme: theme,
+                            isCompactContainer: true
+                        )
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(
                     UnevenRoundedRectangle(
@@ -761,15 +934,17 @@ struct DockedNotebookSidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .readerPanelSurface(theme: theme, isSidebar: true)
-        .ignoresSafeArea(.keyboard)
+        .ignoresSafeArea(.keyboard, edges: inputMode == .handwriting ? .all : [])
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
         .onAppear {
             toolController.applyDefaultFingerDrawingPolicy()
+            syncInitialInputMode(for: notebookID, page: pageIndex)
         }
-        .onChange(of: notebookID) { _, _ in
+        .onChange(of: notebookID) { _, newID in
             pageIndex = 0
             viewport.reset()
+            syncInitialInputMode(for: newID, page: 0)
         }
         .onChange(of: pageIndex) { _, _ in
             viewport.reset()
@@ -811,6 +986,31 @@ struct DockedNotebookSidebarView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 3) {
+                Button {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        inputMode = inputMode == .handwriting ? .markdown : .handwriting
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: inputMode == .markdown ? "pencil.tip" : "text.alignleft")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(inputMode == .markdown ? "手写" : "MD")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(inputMode == .markdown ? theme.pageColor : theme.accentColor)
+                    .padding(.horizontal, 7.5)
+                    .frame(height: 24)
+                    .background(
+                        Capsule().fill(
+                            inputMode == .markdown ? theme.accentColor : theme.accentColor.opacity(0.12)
+                        )
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
+
                 Button {
                     isShowingPaperPicker.toggle()
                 } label: {
@@ -880,5 +1080,12 @@ struct DockedNotebookSidebarView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+    }
+
+    private func syncInitialInputMode(for id: UUID, page: Int) {
+        let store = library.notebookStore
+        if store.hasMarkdown(notebookID: id, pageIndex: page) && !store.hasHandwriting(notebookID: id, pageIndex: page) {
+            inputMode = .markdown
+        }
     }
 }

@@ -12,6 +12,7 @@ final class NotebookStore {
     private(set) var notebooks: [ReaderNotebook] = []
     private(set) var revision = 0
     private(set) var drawingRevision = 0
+    private(set) var markdownRevision = 0
 
     private let directoryURL: URL
     private let indexURL: URL
@@ -19,6 +20,7 @@ final class NotebookStore {
     private var loadedPages: Set<PageKey> = []
     private var pkDataByPage: [PageKey: Data] = [:]
     private var portableStrokesByPage: [PageKey: [PortableInkStroke]] = [:]
+    private var markdownByPage: [PageKey: String] = [:]
     private var onIndexMutation: (() -> Void)?
 
     init(directoryURL: URL) {
@@ -36,10 +38,12 @@ final class NotebookStore {
         loadedPages.removeAll()
         pkDataByPage.removeAll()
         portableStrokesByPage.removeAll()
+        markdownByPage.removeAll()
         notebooks = []
         loadIndex()
         revision += 1
         drawingRevision += 1
+        markdownRevision += 1
     }
 
     func notebook(id: UUID) -> ReaderNotebook? {
@@ -157,6 +161,7 @@ final class NotebookStore {
         loadedPages = loadedPages.filter { $0.notebookID != id }
         pkDataByPage = pkDataByPage.filter { $0.key.notebookID != id }
         portableStrokesByPage = portableStrokesByPage.filter { $0.key.notebookID != id }
+        markdownByPage = markdownByPage.filter { $0.key.notebookID != id }
 
         let dir = notebookDirectory(for: id)
         let notify = onIndexMutation
@@ -169,6 +174,7 @@ final class NotebookStore {
 
         revision += 1
         drawingRevision += 1
+        markdownRevision += 1
         persistIndex()
     }
 
@@ -298,6 +304,70 @@ final class NotebookStore {
         }
     }
 
+    // MARK: - Per-Page Markdown Notes (Cross-Platform & iCloud Synced)
+
+    func markdownText(notebookID: UUID, pageIndex: Int) -> String {
+        let key = PageKey(notebookID: notebookID, pageIndex: pageIndex)
+        if !loadedPages.contains(key) {
+            loadPageSync(key: key)
+        }
+        return markdownByPage[key] ?? ""
+    }
+
+    func hasMarkdown(notebookID: UUID, pageIndex: Int) -> Bool {
+        !markdownText(notebookID: notebookID, pageIndex: pageIndex)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .isEmpty
+    }
+
+    func hasHandwriting(notebookID: UUID, pageIndex: Int) -> Bool {
+        let key = PageKey(notebookID: notebookID, pageIndex: pageIndex)
+        if !loadedPages.contains(key) {
+            loadPageSync(key: key)
+        }
+        if let pk = pkDataByPage[key], !pk.isEmpty {
+            return true
+        }
+        if let strokes = portableStrokesByPage[key], !strokes.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    func saveMarkdownText(_ text: String, notebookID: UUID, pageIndex: Int) {
+        let key = PageKey(notebookID: notebookID, pageIndex: pageIndex)
+        loadedPages.insert(key)
+
+        let existing = markdownByPage[key] ?? ""
+        guard existing != text else { return }
+
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            markdownByPage.removeValue(forKey: key)
+        } else {
+            markdownByPage[key] = text
+        }
+
+        touchUpdatedAt(notebookID)
+        markdownRevision += 1
+
+        let url = markdownFileURL(for: key)
+        let dir = notebookDirectory(for: notebookID)
+        let notify = onIndexMutation
+        let isEmptyContent = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            if isEmptyContent {
+                try? fm.removeItem(at: url)
+            } else {
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                try? Data(text.utf8).write(to: url, options: .atomic)
+            }
+            await MainActor.run {
+                notify?()
+            }
+        }
+    }
+
     // MARK: - Private
 
     private func touchUpdatedAt(_ id: UUID) {
@@ -373,6 +443,12 @@ final class NotebookStore {
            !strokes.isEmpty {
             portableStrokesByPage[key] = strokes
         }
+        let mdURL = markdownFileURL(for: key)
+        if fileManager.fileExists(atPath: mdURL.path),
+           let text = try? String(contentsOf: mdURL, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            markdownByPage[key] = text
+        }
     }
 
     private func notebookDirectory(for notebookID: UUID) -> URL {
@@ -387,5 +463,10 @@ final class NotebookStore {
     private func portableFileURL(for key: PageKey) -> URL {
         notebookDirectory(for: key.notebookID)
             .appendingPathComponent("page_\(key.pageIndex).strokes.json", isDirectory: false)
+    }
+
+    private func markdownFileURL(for key: PageKey) -> URL {
+        notebookDirectory(for: key.notebookID)
+            .appendingPathComponent("page_\(key.pageIndex).md", isDirectory: false)
     }
 }

@@ -278,28 +278,55 @@ struct NotebookPageCanvasView: View {
             let pageSize = basePageSize ?? stageSize
             let vp = activeViewport
             let paperCornerRadius: CGFloat = showsPaperCardChrome ? 14 : 0
+            let _ = store.markdownRevision
+            let pageMarkdown = store.markdownText(notebookID: notebookID, pageIndex: pageIndex)
+            let hasPageMarkdown = !pageMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
             ZStack {
                 (stageBackgroundColor ?? paperTone.backgroundColor)
                     .allowsHitTesting(false)
 
-                NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
-                    .frame(width: pageSize.width, height: pageSize.height)
-                    .clipShape(RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous))
-                    .overlay {
-                        if showsPaperCardChrome {
-                            RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
-                        }
+                ZStack(alignment: .topLeading) {
+                    NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
+
+                    if hasPageMarkdown {
+                        let previewTheme: ReaderTheme = {
+                            switch paperTone {
+                            case .nightSlate: .night
+                            case .sage: .sage
+                            case .ivory, .warmCream, .kraft: .paper
+                            }
+                        }()
+                        let pad = max(14, min(28, pageSize.width * 0.042))
+                        let fontSize = max(10.5, min(15, pageSize.width * 0.022))
+
+                        MarkdownContentView(
+                            markdown: pageMarkdown,
+                            theme: previewTheme,
+                            baseFontSize: fontSize,
+                            isCompact: pageSize.width < 460
+                        )
+                        .padding(pad)
+                        .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+                        .clipped()
                     }
-                    .shadow(
-                        color: showsPaperCardChrome ? Color.black.opacity(paperTone.isDark ? 0.36 : 0.11) : .clear,
-                        radius: showsPaperCardChrome ? 18 : 0,
-                        y: showsPaperCardChrome ? 8 : 0
-                    )
-                    .scaleEffect(vp.scale)
-                    .offset(vp.offset)
-                    .allowsHitTesting(false)
+                }
+                .frame(width: pageSize.width, height: pageSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous))
+                .overlay {
+                    if showsPaperCardChrome {
+                        RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
+                    }
+                }
+                .shadow(
+                    color: showsPaperCardChrome ? Color.black.opacity(paperTone.isDark ? 0.36 : 0.11) : .clear,
+                    radius: showsPaperCardChrome ? 18 : 0,
+                    y: showsPaperCardChrome ? 8 : 0
+                )
+                .scaleEffect(vp.scale)
+                .offset(vp.offset)
+                .allowsHitTesting(false)
 
                 #if canImport(PencilKit) && canImport(UIKit)
                 if interactive {

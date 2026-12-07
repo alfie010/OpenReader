@@ -83,7 +83,8 @@ nonisolated struct SyncedPreferences: Codable, Hashable, Sendable {
     var annotationColor: String
     var annotationStyle: String
     var thinkingLevel: String
-    var libraryViewMode: String
+    /// Legacy optional field kept for decoding older snapshots; no longer synced across devices.
+    var libraryViewMode: String?
     var selectedCategory: String
     var updatedAt: Date
 }
@@ -428,7 +429,7 @@ final class ICloudGitSyncEngine {
             annotationColor: defaults.string(forKey: "reader.annotationColor") ?? AnnotationColor.amber.rawValue,
             annotationStyle: defaults.string(forKey: "reader.annotationStyle") ?? AnnotationStyle.highlight.rawValue,
             thinkingLevel: defaults.string(forKey: "reader.ai.thinkingLevel") ?? AIThinkingLevel.medium.rawValue,
-            libraryViewMode: defaults.string(forKey: "library.viewMode") ?? "compact",
+            libraryViewMode: nil,
             selectedCategory: defaults.string(forKey: "library.selectedCategory") ?? "all",
             updatedAt: .now
         )
@@ -442,7 +443,6 @@ final class ICloudGitSyncEngine {
                existing.annotationColor == current.annotationColor,
                existing.annotationStyle == current.annotationStyle,
                existing.thinkingLevel == current.thinkingLevel,
-               existing.libraryViewMode == current.libraryViewMode,
                existing.selectedCategory == current.selectedCategory {
                 return
             }
@@ -467,7 +467,7 @@ final class ICloudGitSyncEngine {
         defaults.set(prefs.annotationColor, forKey: "reader.annotationColor")
         defaults.set(prefs.annotationStyle, forKey: "reader.annotationStyle")
         defaults.set(prefs.thinkingLevel, forKey: "reader.ai.thinkingLevel")
-        defaults.set(prefs.libraryViewMode, forKey: "library.viewMode")
+        // Intentionally do NOT sync `library.viewMode` so Mac and iPad can each keep their preferred layout.
         defaults.set(prefs.selectedCategory, forKey: "library.selectedCategory")
     }
 }

@@ -130,7 +130,7 @@ struct ReaderSettingsView: View {
 
                 Spacer()
 
-                Text(libraryViewMode.subtitle)
+                Text("仅本机 · \(libraryViewMode.subtitle)")
                     .font(.system(size: 11))
                     .foregroundStyle(theme.secondaryInkColor)
             }
