@@ -312,41 +312,44 @@ struct ZoteroLibraryWorkspaceView: View {
             let showCreatorColumn = geo.size.width >= 600
             let showYearColumn = geo.size.width >= 520
 
-            ZStack {
-                ambientCanvas
+            VStack(spacing: 10) {
+                compactTopToolbar(width: geo.size.width)
 
-                VStack(spacing: 10) {
-                    compactTopToolbar(width: geo.size.width)
+                if isWide {
+                    HStack(spacing: 12) {
+                        leftCollectionsSidebar
+                            .frame(width: 214)
 
-                    if isWide {
-                        HStack(spacing: 12) {
-                            leftCollectionsSidebar
-                                .frame(width: 214)
-
-                            tableWorkspace(
-                                showCreatorColumn: showCreatorColumn,
-                                showYearColumn: showYearColumn,
-                                showTopFilterStrip: false
-                            )
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 12)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        VStack(spacing: 10) {
-                            compactFilterStrip
-
-                            tableWorkspace(
-                                showCreatorColumn: showCreatorColumn,
-                                showYearColumn: showYearColumn,
-                                showTopFilterStrip: false
-                            )
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 12)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        tableWorkspace(
+                            showCreatorColumn: showCreatorColumn,
+                            showYearColumn: showYearColumn,
+                            showTopFilterStrip: false
+                        )
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let isPhoneTable = geo.size.width < 560
+                    VStack(spacing: isPhoneTable ? 8 : 10) {
+                        compactFilterStrip
+
+                        tableWorkspace(
+                            showCreatorColumn: showCreatorColumn,
+                            showYearColumn: showYearColumn,
+                            showTopFilterStrip: false,
+                            isPhoneTable: isPhoneTable
+                        )
+                        .padding(.horizontal, isPhoneTable ? 10 : 14)
+                        .padding(.bottom, 12)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .background {
+                ambientCanvas
+                    .frame(width: geo.size.width, height: geo.size.height)
             }
         }
     }
@@ -377,117 +380,203 @@ struct ZoteroLibraryWorkspaceView: View {
     // MARK: - Compact Single-Row Liquid Glass Zotero Toolbar (No Hero Banner!)
 
     private func compactTopToolbar(width: CGFloat) -> some View {
+        let isPhoneWidth = width < 600
         let isCompactWidth = width < 860
 
         return GlassEffectContainer(spacing: 7) {
-            HStack(spacing: isCompactWidth ? 7 : 9) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(theme.accentColor)
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .frame(width: 30, height: 30)
-                .shadow(color: theme.accentColor.opacity(0.24), radius: 5, y: 2)
-                .accessibilityHidden(true)
+            if isPhoneWidth {
+                VStack(spacing: 8) {
+                    // iPhone Row 1: Brand + utility icons + primary import
+                    HStack(spacing: 7) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(theme.accentColor)
+                            Image(systemName: "books.vertical.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .frame(width: 28, height: 28)
+                        .shadow(color: theme.accentColor.opacity(0.24), radius: 5, y: 2)
+                        .accessibilityHidden(true)
 
-                // Liquid Glass Inline Search Capsule
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isSearchFocused ? theme.accentColor : theme.secondaryInkColor)
+                        Text("OpenReader")
+                            .font(.system(size: 17, weight: .semibold, design: .serif))
+                            .foregroundStyle(theme.inkColor)
+                            .lineLimit(1)
 
-                    TextField("搜索书库、笔记、RSS…", text: $searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(theme.inkColor)
-                        .focused($isSearchFocused)
-                        #if canImport(UIKit)
-                        .submitLabel(.search)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .autocorrectionDisabled()
+                        Spacer(minLength: 4)
 
-                    if !searchQuery.isEmpty {
-                        Button {
-                            searchQuery = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
+                        compactToolbarIcon(
+                            systemImage: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash",
+                            isAccent: library.syncEngine.status.isSyncing,
+                            showBadge: library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges,
+                            accessibility: "iCloud 同步",
+                            action: onOpenICloudSync
+                        )
+
+                        compactToolbarIcon(
+                            systemImage: "gearshape",
+                            accessibility: "设置",
+                            action: onOpenSettings
+                        )
+
+                        compactToolbarIcon(
+                            systemImage: "info.circle",
+                            accessibility: "关于 OpenReader",
+                            action: onOpenAbout
+                        )
+
+                        Button(action: onOpenImportFile) {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("导入")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .frame(height: 34)
+                            .liquidGlassCapsule(tint: theme.accentColor, interactive: true)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("打开文件")
+                    }
+
+                    // iPhone Row 2: Full-width search + RSS + Notebook pills
+                    HStack(spacing: 7) {
+                        toolbarSearchCapsule
+                            .frame(maxWidth: .infinity)
+
+                        compactToolbarPill(
+                            icon: "dot.radiowaves.up.forward",
+                            label: "RSS",
+                            accessibility: "添加 RSS 订阅",
+                            action: onOpenAddRSS
+                        )
+
+                        compactToolbarPill(
+                            icon: "square.and.pencil",
+                            label: "笔记",
+                            accessibility: "新建手写笔记",
+                            action: onOpenCreateNotebook
+                        )
                     }
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .frame(minWidth: 160, maxWidth: 420)
-                .layoutPriority(0)
-                .liquidGlassCapsule(
-                    tint: isSearchFocused ? theme.accentColor.opacity(0.14) : theme.pageColor.opacity(0.20)
-                )
+            } else {
+                HStack(spacing: isCompactWidth ? 7 : 9) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(theme.accentColor)
+                        Image(systemName: "books.vertical.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 30, height: 30)
+                    .shadow(color: theme.accentColor.opacity(0.24), radius: 5, y: 2)
+                    .accessibilityHidden(true)
 
-                Spacer(minLength: 4)
+                    toolbarSearchCapsule
+                        .frame(minWidth: 160, maxWidth: 420)
+                        .layoutPriority(0)
 
-                // Liquid Glass Compact Action Group
-                HStack(spacing: isCompactWidth ? 6 : 7) {
-                    compactToolbarPill(
-                        icon: "dot.radiowaves.up.forward",
-                        label: "RSS",
-                        accessibility: "添加 RSS 订阅",
-                        action: onOpenAddRSS
-                    )
+                    Spacer(minLength: 4)
 
-                    compactToolbarPill(
-                        icon: "square.and.pencil",
-                        label: "笔记",
-                        accessibility: "新建手写笔记",
-                        action: onOpenCreateNotebook
-                    )
+                    // Liquid Glass Compact Action Group
+                    HStack(spacing: isCompactWidth ? 6 : 7) {
+                        compactToolbarPill(
+                            icon: "dot.radiowaves.up.forward",
+                            label: "RSS",
+                            accessibility: "添加 RSS 订阅",
+                            action: onOpenAddRSS
+                        )
 
-                    Button(action: onOpenImportFile) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .bold))
-                            Text(isCompactWidth ? "导入" : "导入文件")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .lineLimit(1)
+                        compactToolbarPill(
+                            icon: "square.and.pencil",
+                            label: "笔记",
+                            accessibility: "新建手写笔记",
+                            action: onOpenCreateNotebook
+                        )
+
+                        Button(action: onOpenImportFile) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text(isCompactWidth ? "导入" : "导入文件")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 11)
+                            .frame(height: 34)
+                            .liquidGlassCapsule(tint: theme.accentColor, interactive: true)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11)
-                        .frame(height: 34)
-                        .liquidGlassCapsule(tint: theme.accentColor, interactive: true)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("打开文件")
+
+                        compactToolbarIcon(
+                            systemImage: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash",
+                            isAccent: library.syncEngine.status.isSyncing,
+                            showBadge: library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges,
+                            accessibility: "iCloud 同步",
+                            action: onOpenICloudSync
+                        )
+
+                        compactToolbarIcon(
+                            systemImage: "gearshape",
+                            accessibility: "设置",
+                            action: onOpenSettings
+                        )
+
+                        compactToolbarIcon(
+                            systemImage: "info.circle",
+                            accessibility: "关于 OpenReader",
+                            action: onOpenAbout
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("打开文件")
-
-                    compactToolbarIcon(
-                        systemImage: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash",
-                        isAccent: library.syncEngine.status.isSyncing,
-                        showBadge: library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges,
-                        accessibility: "iCloud 同步",
-                        action: onOpenICloudSync
-                    )
-
-                    compactToolbarIcon(
-                        systemImage: "gearshape",
-                        accessibility: "设置",
-                        action: onOpenSettings
-                    )
-
-                    compactToolbarIcon(
-                        systemImage: "info.circle",
-                        accessibility: "关于 OpenReader",
-                        action: onOpenAbout
-                    )
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.horizontal, isPhoneWidth ? 12 : 14)
+        .padding(.top, isPhoneWidth ? 8 : 10)
+    }
+
+    private var toolbarSearchCapsule: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(isSearchFocused ? theme.accentColor : theme.secondaryInkColor)
+
+            TextField("搜索书库、笔记、RSS…", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(theme.inkColor)
+                .focused($isSearchFocused)
+                #if canImport(UIKit)
+                .submitLabel(.search)
+                .textInputAutocapitalization(.never)
+                #endif
+                .autocorrectionDisabled()
+
+            if !searchQuery.isEmpty {
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 34)
+        .liquidGlassCapsule(
+            tint: isSearchFocused ? theme.accentColor.opacity(0.14) : theme.pageColor.opacity(0.20)
+        )
     }
 
     private func compactToolbarPill(
@@ -808,7 +897,8 @@ struct ZoteroLibraryWorkspaceView: View {
     private func tableWorkspace(
         showCreatorColumn: Bool,
         showYearColumn: Bool,
-        showTopFilterStrip: Bool
+        showTopFilterStrip: Bool,
+        isPhoneTable: Bool = false
     ) -> some View {
         let rows = visibleRows
 
@@ -817,12 +907,12 @@ struct ZoteroLibraryWorkspaceView: View {
                 compactFilterStrip
             }
 
-            // Column Header Row (Sortable like Zotero)
-            HStack(spacing: 8) {
+            // Column Header Row
+            HStack(spacing: isPhoneTable ? 6 : 8) {
                 Text("类型")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(theme.secondaryInkColor)
-                    .frame(width: 34, alignment: .center)
+                    .frame(width: isPhoneTable ? 28 : 34, alignment: .center)
 
                 sortableColumnHeader("标题", column: .title, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -838,14 +928,19 @@ struct ZoteroLibraryWorkspaceView: View {
                 }
 
                 sortableColumnHeader("状态", column: .activity, alignment: .trailing)
-                    .frame(width: 58, alignment: .trailing)
+                    .frame(width: isPhoneTable ? 50 : 58, alignment: .trailing)
 
-                Text("操作")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.secondaryInkColor)
-                    .frame(width: 82, alignment: .trailing)
+                if !isPhoneTable {
+                    Text("操作")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 82, alignment: .trailing)
+                } else {
+                    Color.clear
+                        .frame(width: 26, height: 1)
+                }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, isPhoneTable ? 10 : 14)
             .frame(height: 30)
             .background(headerBg)
 
@@ -886,7 +981,8 @@ struct ZoteroLibraryWorkspaceView: View {
                                 row,
                                 isStriped: index.isMultiple(of: 2) == false,
                                 showCreatorColumn: showCreatorColumn,
-                                showYearColumn: showYearColumn
+                                showYearColumn: showYearColumn,
+                                isPhoneTable: isPhoneTable
                             )
                             Divider()
                                 .overlay(hairline.opacity(0.65))
@@ -898,8 +994,8 @@ struct ZoteroLibraryWorkspaceView: View {
 
             Divider().overlay(hairline)
 
-            // Compact Liquid Glass Zotero Status Bar
-            bottomStatusBar(visibleCount: rows.count)
+            // Compact Liquid Glass Status Bar
+            bottomStatusBar(visibleCount: rows.count, isPhoneTable: isPhoneTable)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.pageColor.opacity(theme == .night ? 0.56 : 0.62))
@@ -951,14 +1047,15 @@ struct ZoteroLibraryWorkspaceView: View {
         _ row: TableRow,
         isStriped: Bool,
         showCreatorColumn: Bool,
-        showYearColumn: Bool
+        showYearColumn: Bool,
+        isPhoneTable: Bool = false
     ) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: isPhoneTable ? 6 : 8) {
             // Tappable main row area
             Button {
                 openRow(row)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: isPhoneTable ? 7 : 8) {
                     // Type badge icon
                     ZStack {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -968,13 +1065,13 @@ struct ZoteroLibraryWorkspaceView: View {
                             .foregroundStyle(row.accentColor)
                     }
                     .frame(width: 28, height: 28)
-                    .frame(width: 34, alignment: .center)
+                    .frame(width: isPhoneTable ? 28 : 34, alignment: .center)
 
                     // Title + compact secondary metadata line
                     VStack(alignment: .leading, spacing: 2.5) {
                         titleText(row.title)
                             .foregroundStyle(theme.inkColor)
-                            .lineLimit(1)
+                            .lineLimit(isPhoneTable ? 2 : 1)
                             .truncationMode(.tail)
 
                         HStack(spacing: 5) {
@@ -986,7 +1083,7 @@ struct ZoteroLibraryWorkspaceView: View {
                                 Text(row.venueOrHost)
                                     .lineLimit(1)
                             }
-                            if !row.citationKey.isEmpty {
+                            if !isPhoneTable, !row.citationKey.isEmpty {
                                 Text(row.citationKey)
                                     .font(.system(size: 10, design: .monospaced))
                                     .foregroundStyle(theme.secondaryInkColor.opacity(0.85))
@@ -995,7 +1092,7 @@ struct ZoteroLibraryWorkspaceView: View {
                                     .background(theme.inkColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                                     .lineLimit(1)
                             }
-                            ForEach(row.categories.prefix(2)) { cat in
+                            ForEach(row.categories.prefix(isPhoneTable ? 1 : 2)) { cat in
                                 HStack(spacing: 3) {
                                     Circle()
                                         .fill(Color(hex: cat.colorHex))
@@ -1029,26 +1126,41 @@ struct ZoteroLibraryWorkspaceView: View {
 
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(row.statusText)
-                            .font(.system(size: 11.5, weight: row.statusIsHighlighted ? .semibold : .regular))
+                            .font(.system(size: 11, weight: row.statusIsHighlighted ? .semibold : .regular))
                             .monospacedDigit()
                             .foregroundStyle(row.statusIsHighlighted ? theme.accentColor : theme.secondaryInkColor)
+                            .lineLimit(1)
                         Text(row.sizeOrCount)
                             .font(.system(size: 9.5))
                             .foregroundStyle(theme.secondaryInkColor.opacity(0.72))
                             .lineLimit(1)
                     }
-                    .frame(width: 58, alignment: .trailing)
+                    .frame(width: isPhoneTable ? 50 : 58, alignment: .trailing)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             // Compact inline trailing actions
-            rowInlineActions(for: row)
-                .frame(width: 82, alignment: .trailing)
+            if isPhoneTable {
+                Menu {
+                    rowContextMenu(for: row)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .frame(width: 26, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("更多操作")
+            } else {
+                rowInlineActions(for: row)
+                    .frame(width: 82, alignment: .trailing)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, isPhoneTable ? 10 : 14)
+        .padding(.vertical, isPhoneTable ? 9 : 8)
         .background(isStriped ? stripeBg : Color.clear)
         .contextMenu {
             rowContextMenu(for: row)
@@ -1252,15 +1364,20 @@ struct ZoteroLibraryWorkspaceView: View {
         }
     }
 
-    private func bottomStatusBar(visibleCount: Int) -> some View {
-        HStack(spacing: 10) {
-            Text("\(visibleCount) 项 · PDF \(count(for: .pdf)) · TXT \(count(for: .txt)) · 笔记 \(count(for: .note)) · RSS \(count(for: .rss))")
-                .font(.system(size: 11, weight: .medium))
-                .monospacedDigit()
-                .foregroundStyle(theme.secondaryInkColor)
-                .lineLimit(1)
+    private func bottomStatusBar(visibleCount: Int, isPhoneTable: Bool = false) -> some View {
+        HStack(spacing: isPhoneTable ? 6 : 10) {
+            Text(
+                isPhoneTable
+                    ? "\(visibleCount) 项 · PDF \(count(for: .pdf)) · TXT \(count(for: .txt))"
+                    : "\(visibleCount) 项 · PDF \(count(for: .pdf)) · TXT \(count(for: .txt)) · 笔记 \(count(for: .note)) · RSS \(count(for: .rss))"
+            )
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(theme.secondaryInkColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
@@ -1269,9 +1386,11 @@ struct ZoteroLibraryWorkspaceView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "graduationcap")
                                     .font(.system(size: 10, weight: .semibold))
-                                Text("导出 BibTeX")
+                                Text(isPhoneTable ? "BibTeX" : "导出 BibTeX")
                                     .font(.system(size: 11, weight: .semibold))
+                                    .lineLimit(1)
                             }
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(theme.accentColor)
                             .padding(.horizontal, 9)
                             .frame(height: 24)

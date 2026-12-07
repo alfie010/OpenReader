@@ -179,7 +179,7 @@ struct ICloudSyncSheetView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 7) {
                 statPill(
                     title: "HEAD",
                     value: sync.currentHeadCommitID.map { "#\($0.prefix(7))" } ?? L10n.tr("未提交"),
@@ -285,10 +285,10 @@ struct ICloudSyncSheetView: View {
                 .font(.system(size: 11.5, weight: .semibold, design: monospaced ? .monospaced : .default))
                 .foregroundStyle(highlight ? theme.accentColor : theme.inkColor)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
         .background(
             highlight ? theme.accentColor.opacity(0.11) : theme.inkColor.opacity(0.045),

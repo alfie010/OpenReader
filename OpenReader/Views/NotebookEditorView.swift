@@ -260,210 +260,62 @@ struct NotebookEditorView: View {
     // MARK: - Top Bar
 
     private func topBar(for notebook: ReaderNotebook, availableWidth: CGFloat) -> some View {
+        let isPhoneBar = availableWidth < 560
         let isWideBar = availableWidth >= 900
         let isCompactBar = availableWidth < 820
 
-        return HStack(spacing: isCompactBar ? 6 : 8) {
-            Button {
-                dismiss()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("书库")
-                        .font(.system(size: 13.5, weight: .medium))
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .foregroundStyle(theme.inkColor)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.snappy(duration: 0.22)) {
-                    isShowingLibrarySidebar.toggle()
-                }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(isShowingLibrarySidebar ? theme.accentColor : theme.inkColor)
-                    .frame(width: 36, height: 36)
-                    .liquidGlassCircle(
-                        tint: isShowingLibrarySidebar ? theme.accentColor.opacity(0.18) : theme.pageColor.opacity(0.24),
-                        interactive: true
-                    )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("切换书库侧边栏")
-
-            // Notebook title & paper subtitle (tap to rename)
-            Button {
-                renameDraft = notebook.title
-                isRenaming = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "note.text")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.accentColor)
-                    Text(notebook.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(theme.inkColor)
-                        .lineLimit(1)
-                    if isWideBar {
-                        Text("· \(notebook.paperTemplate.title)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(theme.secondaryInkColor)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22), interactive: true)
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 4)
-
-            // Linked books jump menu
-            if !linkedBooks.isEmpty {
-                Menu {
-                    ForEach(linkedBooks) { book in
+        return Group {
+            if isPhoneBar {
+                VStack(spacing: 7) {
+                    // iPhone Row 1: Back, Sidebar, Title, Input Mode Switcher
+                    HStack(spacing: 6) {
                         Button {
-                            onSelectBook?(book)
+                            dismiss()
                         } label: {
-                            Label(book.title, systemImage: book.format == .pdf ? "doc.richtext" : "book.closed")
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4.5) {
-                        Image(systemName: "link")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(isCompactBar ? "\(linkedBooks.count)" : "关联 \(linkedBooks.count)")
-                            .font(.system(size: 12.5, weight: .medium))
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundStyle(theme.accentColor)
-                    .padding(.horizontal, isCompactBar ? 9 : 11)
-                    .frame(height: 36)
-                    .liquidGlassCapsule(tint: theme.accentColor.opacity(0.12), interactive: true)
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Input mode switcher (手写 / Markdown)
-            HStack(spacing: 2) {
-                ForEach(NotebookInputMode.allCases) { mode in
-                    let active = inputMode == mode
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            inputMode = mode
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: mode.systemImage)
-                                .font(.system(size: 11.5, weight: .semibold))
-                            Text(isWideBar ? mode.title : mode.compactTitle)
-                                .font(.system(size: 12.5, weight: .semibold))
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.82))
-                        .padding(.horizontal, isWideBar ? 10 : 9)
-                        .frame(height: 30)
-                        .background {
-                            if active {
-                                Capsule().fill(theme.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 3)
-            .frame(height: 36)
-            .fixedSize(horizontal: true, vertical: false)
-            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
-
-            // Zoom controls (- 100% +) — handwriting mode only
-            if inputMode == .handwriting {
-                HStack(spacing: 1) {
-                    if !isCompactBar {
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                viewport.stepZoom(by: -0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
-                            }
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(theme.inkColor.opacity(viewport.scale > 1.01 ? 1 : 0.28))
-                                .frame(width: 26, height: 34)
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(theme.inkColor)
+                                .frame(width: 34, height: 34)
+                                .liquidGlassCircle(tint: theme.pageColor.opacity(0.24), interactive: true)
                         }
                         .buttonStyle(.plain)
-                        .disabled(viewport.scale <= 1.01)
-                        .accessibilityLabel("缩小笔记")
+                        .accessibilityLabel("返回书库")
+
+                        sidebarToggleButton(size: 34)
+
+                        notebookTitlePill(notebook, isWideBar: false, height: 34)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        inputModeSwitcher(isWideBar: false, height: 34)
                     }
 
-                    Button {
-                        withAnimation(.snappy(duration: 0.22)) {
-                            if viewport.isZoomed {
-                                viewport.reset()
-                            } else {
-                                viewport.stepZoom(by: 0.5, pageSize: latestPageSize, viewportSize: latestStageSize)
-                            }
-                        }
-                    } label: {
-                        Text(viewport.percentLabel)
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(viewport.isZoomed ? theme.accentColor : theme.inkColor)
-                            .padding(.horizontal, isCompactBar ? 6 : 0)
-                            .frame(minWidth: 38, minHeight: 34)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(viewport.isZoomed ? "重置缩放到 100%" : "放大至 150%")
+                    // iPhone Row 2: Paper, Linked Books, Zoom, Page Switcher
+                    HStack(spacing: 6) {
+                        paperPickerButton(notebook, isCompactBar: true, height: 34)
 
-                    if !isCompactBar {
-                        Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                viewport.stepZoom(by: 0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(theme.inkColor.opacity(viewport.scale < NotebookViewportState.maxScale - 0.01 ? 1 : 0.28))
-                                .frame(width: 26, height: 34)
+                        if !linkedBooks.isEmpty {
+                            linkedBooksMenu(isCompactBar: true, height: 34)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(viewport.scale >= NotebookViewportState.maxScale - 0.01)
-                        .accessibilityLabel("放大笔记")
+
+                        if inputMode == .handwriting {
+                            zoomControlPill(isCompactBar: true, height: 34)
+                        }
+
+                        Spacer(minLength: 4)
+
+                        pageSwitcherPill(notebook, height: 34)
                     }
                 }
-                .padding(.horizontal, 4)
-                .frame(height: 36)
-                .fixedSize(horizontal: true, vertical: false)
-                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
-            }
-
-            // Paper template & tone picker
-            Button {
-                isShowingPaperPicker.toggle()
-            } label: {
-                Group {
-                    if isCompactBar {
-                        Image(systemName: notebook.paperTemplate.systemImage)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(theme.inkColor)
-                            .frame(width: 36, height: 36)
-                            .liquidGlassCircle(tint: theme.pageColor.opacity(0.24), interactive: true)
-                    } else {
+            } else {
+                HStack(spacing: isCompactBar ? 6 : 8) {
+                    Button {
+                        dismiss()
+                    } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: notebook.paperTemplate.systemImage)
-                                .font(.system(size: 13, weight: .medium))
-                            Text("纸张")
-                                .font(.system(size: 12.5, weight: .medium))
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("书库")
+                                .font(.system(size: 13.5, weight: .medium))
                         }
                         .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(theme.inkColor)
@@ -471,78 +323,294 @@ struct NotebookEditorView: View {
                         .frame(height: 36)
                         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
                     }
+                    .buttonStyle(.plain)
+
+                    sidebarToggleButton(size: 36)
+
+                    notebookTitlePill(notebook, isWideBar: isWideBar, height: 36)
+
+                    Spacer(minLength: 4)
+
+                    if !linkedBooks.isEmpty {
+                        linkedBooksMenu(isCompactBar: isCompactBar, height: 36)
+                    }
+
+                    inputModeSwitcher(isWideBar: isWideBar, height: 36)
+
+                    if inputMode == .handwriting {
+                        zoomControlPill(isCompactBar: isCompactBar, height: 36)
+                    }
+
+                    paperPickerButton(notebook, isCompactBar: isCompactBar, height: 36)
+
+                    pageSwitcherPill(notebook, height: 36)
                 }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("纸张材质")
-            .popover(isPresented: $isShowingPaperPicker, arrowEdge: .top) {
-                NotePaperPickerView(
-                    template: Binding(
-                        get: { notebook.paperTemplate },
-                        set: { library.notebookStore.updatePaper(notebook.id, template: $0) }
-                    ),
-                    tone: Binding(
-                        get: { notebook.paperTone },
-                        set: { library.notebookStore.updatePaper(notebook.id, tone: $0) }
-                    ),
-                    theme: theme
+        }
+    }
+
+    private func sidebarToggleButton(size: CGFloat) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.22)) {
+                isShowingLibrarySidebar.toggle()
+            }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(isShowingLibrarySidebar ? theme.accentColor : theme.inkColor)
+                .frame(width: size, height: size)
+                .liquidGlassCircle(
+                    tint: isShowingLibrarySidebar ? theme.accentColor.opacity(0.18) : theme.pageColor.opacity(0.24),
+                    interactive: true
                 )
-            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("切换书库侧边栏")
+    }
 
-            // Page switcher & add page
-            HStack(spacing: 2) {
-                Button {
-                    if pageIndex > 0 { pageIndex -= 1 }
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 1 : 0.28))
-                        .frame(width: 26, height: 34)
-                }
-                .buttonStyle(.plain)
-                .disabled(pageIndex <= 0)
-
-                Text("\(min(pageIndex + 1, notebook.pageCount)) / \(notebook.pageCount)")
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .fixedSize(horizontal: true, vertical: false)
+    private func notebookTitlePill(_ notebook: ReaderNotebook, isWideBar: Bool, height: CGFloat) -> some View {
+        Button {
+            renameDraft = notebook.title
+            isRenaming = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "note.text")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                Text(notebook.title)
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(theme.inkColor)
-                    .padding(.horizontal, 3)
+                    .lineLimit(1)
+                if isWideBar {
+                    Text("· \(notebook.paperTemplate.title)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: height)
+            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22), interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
 
+    private func linkedBooksMenu(isCompactBar: Bool, height: CGFloat) -> some View {
+        Menu {
+            ForEach(linkedBooks) { book in
                 Button {
-                    if pageIndex + 1 < notebook.pageCount {
-                        pageIndex += 1
+                    onSelectBook?(book)
+                } label: {
+                    Label(book.title, systemImage: book.format == .pdf ? "doc.richtext" : "book.closed")
+                }
+            }
+        } label: {
+            HStack(spacing: 4.5) {
+                Image(systemName: "link")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(isCompactBar ? "\(linkedBooks.count)" : "关联 \(linkedBooks.count)")
+                    .font(.system(size: 12.5, weight: .medium))
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(theme.accentColor)
+            .padding(.horizontal, isCompactBar ? 9 : 11)
+            .frame(height: height)
+            .liquidGlassCapsule(tint: theme.accentColor.opacity(0.12), interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func inputModeSwitcher(isWideBar: Bool, height: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            ForEach(NotebookInputMode.allCases) { mode in
+                let active = inputMode == mode
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        inputMode = mode
                     }
                 } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(pageIndex + 1 < notebook.pageCount ? 1 : 0.28))
-                        .frame(width: 26, height: 34)
+                    HStack(spacing: 4) {
+                        Image(systemName: mode.systemImage)
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(isWideBar ? mode.title : mode.compactTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.82))
+                    .padding(.horizontal, isWideBar ? 10 : 8)
+                    .frame(height: height - 6)
+                    .background {
+                        if active {
+                            Capsule().fill(theme.accentColor)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(pageIndex + 1 >= notebook.pageCount)
+            }
+        }
+        .padding(.horizontal, 3)
+        .frame(height: height)
+        .fixedSize(horizontal: true, vertical: false)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
+    }
 
-                Rectangle()
-                    .fill(theme.inkColor.opacity(0.12))
-                    .frame(width: 0.7, height: 16)
-
+    private func zoomControlPill(isCompactBar: Bool, height: CGFloat) -> some View {
+        HStack(spacing: 1) {
+            if !isCompactBar {
                 Button {
-                    if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                        pageIndex = newIdx
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewport.stepZoom(by: -0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
+                    }
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(viewport.scale > 1.01 ? 1 : 0.28))
+                        .frame(width: 26, height: height - 2)
+                }
+                .buttonStyle(.plain)
+                .disabled(viewport.scale <= 1.01)
+                .accessibilityLabel("缩小笔记")
+            }
+
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    if viewport.isZoomed {
+                        viewport.reset()
+                    } else {
+                        viewport.stepZoom(by: 0.5, pageSize: latestPageSize, viewportSize: latestStageSize)
+                    }
+                }
+            } label: {
+                Text(viewport.percentLabel)
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(viewport.isZoomed ? theme.accentColor : theme.inkColor)
+                    .padding(.horizontal, isCompactBar ? 6 : 0)
+                    .frame(minWidth: 38, minHeight: height - 2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(viewport.isZoomed ? "重置缩放到 100%" : "放大至 150%")
+
+            if !isCompactBar {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        viewport.stepZoom(by: 0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.accentColor)
-                        .frame(width: 28, height: 34)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(viewport.scale < NotebookViewportState.maxScale - 0.01 ? 1 : 0.28))
+                        .frame(width: 26, height: height - 2)
                 }
                 .buttonStyle(.plain)
-                .help("添加新页面")
+                .disabled(viewport.scale >= NotebookViewportState.maxScale - 0.01)
+                .accessibilityLabel("放大笔记")
             }
-            .padding(.horizontal, 5)
-            .frame(height: 36)
-            .fixedSize(horizontal: true, vertical: false)
-            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
         }
+        .padding(.horizontal, 4)
+        .frame(height: height)
+        .fixedSize(horizontal: true, vertical: false)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
+    }
+
+    private func paperPickerButton(_ notebook: ReaderNotebook, isCompactBar: Bool, height: CGFloat) -> some View {
+        Button {
+            isShowingPaperPicker.toggle()
+        } label: {
+            Group {
+                if isCompactBar {
+                    Image(systemName: notebook.paperTemplate.systemImage)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: height, height: height)
+                        .liquidGlassCircle(tint: theme.pageColor.opacity(0.24), interactive: true)
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: notebook.paperTemplate.systemImage)
+                            .font(.system(size: 13, weight: .medium))
+                        Text("纸张")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(theme.inkColor)
+                    .padding(.horizontal, 12)
+                    .frame(height: height)
+                    .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("纸张材质")
+        .popover(isPresented: $isShowingPaperPicker, arrowEdge: .top) {
+            NotePaperPickerView(
+                template: Binding(
+                    get: { notebook.paperTemplate },
+                    set: { library.notebookStore.updatePaper(notebook.id, template: $0) }
+                ),
+                tone: Binding(
+                    get: { notebook.paperTone },
+                    set: { library.notebookStore.updatePaper(notebook.id, tone: $0) }
+                ),
+                theme: theme
+            )
+        }
+    }
+
+    private func pageSwitcherPill(_ notebook: ReaderNotebook, height: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                if pageIndex > 0 { pageIndex -= 1 }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 1 : 0.28))
+                    .frame(width: 26, height: height - 2)
+            }
+            .buttonStyle(.plain)
+            .disabled(pageIndex <= 0)
+
+            Text("\(min(pageIndex + 1, notebook.pageCount)) / \(notebook.pageCount)")
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(theme.inkColor)
+                .padding(.horizontal, 3)
+
+            Button {
+                if pageIndex + 1 < notebook.pageCount {
+                    pageIndex += 1
+                }
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.inkColor.opacity(pageIndex + 1 < notebook.pageCount ? 1 : 0.28))
+                    .frame(width: 26, height: height - 2)
+            }
+            .buttonStyle(.plain)
+            .disabled(pageIndex + 1 >= notebook.pageCount)
+
+            Rectangle()
+                .fill(theme.inkColor.opacity(0.12))
+                .frame(width: 0.7, height: 16)
+
+            Button {
+                if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                    pageIndex = newIdx
+                }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                    .frame(width: 28, height: height - 2)
+            }
+            .buttonStyle(.plain)
+            .help("添加新页面")
+        }
+        .padding(.horizontal, 5)
+        .frame(height: height)
+        .fixedSize(horizontal: true, vertical: false)
+        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
     }
 
     // MARK: - Bottom Handwriting Toolbar

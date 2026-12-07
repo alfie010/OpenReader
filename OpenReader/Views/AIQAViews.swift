@@ -305,8 +305,8 @@ struct BookAIQASheetView: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 13)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private var providerSwitcherMenu: some View {
@@ -339,12 +339,14 @@ struct BookAIQASheetView: View {
                 Text(activeProvider?.displayName ?? "配置模型")
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 112, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(theme.secondaryInkColor)
             }
             .foregroundStyle(theme.inkColor)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 10)
             .frame(height: 32)
             .liquidGlassCapsule(interactive: true)
         }

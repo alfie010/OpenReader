@@ -3171,10 +3171,11 @@ struct ReaderView: View {
 
     private func chrome(metrics: ReaderMetrics) -> some View {
         let compact = metrics.isCompactHeight
+        let isNarrowPhone = metrics.isNarrowPhone
         return VStack(spacing: 0) {
-            topBar(compact: compact)
-                .padding(.horizontal, compact ? 10 : 14)
-                .padding(.top, compact ? 2 : 6)
+            topBar(compact: compact, isNarrowPhone: isNarrowPhone)
+                .padding(.horizontal, (compact || isNarrowPhone) ? 10 : 14)
+                .padding(.top, (compact || isNarrowPhone) ? 2 : 6)
 
             Spacer(minLength: compact ? 0 : 12)
 
@@ -3238,40 +3239,42 @@ struct ReaderView: View {
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.26), interactive: true)
     }
 
-    private func topBar(compact: Bool) -> some View {
+    private func topBar(compact: Bool, isNarrowPhone: Bool = false) -> some View {
         HStack(spacing: 0) {
             chromeButton(systemName: "chevron.left", label: "返回书库") {
                 saveTask?.cancel()
                 saveProgress()
                 dismiss()
             }
-            .frame(width: 44, height: 44)
+            .frame(width: isNarrowPhone ? 38 : 44, height: 44)
 
-            Button {
-                clearAnnotationInteraction()
-                withAnimation(.snappy(duration: 0.25)) {
-                    let willOpen = !isLeftLibrarySidebarPresented
-                    if willOpen && isLandscapeSidebarMode && latestOuterWidth < 1240 {
-                        closeAllSidebarPanels()
+            if !isNarrowPhone {
+                Button {
+                    clearAnnotationInteraction()
+                    withAnimation(.snappy(duration: 0.25)) {
+                        let willOpen = !isLeftLibrarySidebarPresented
+                        if willOpen && isLandscapeSidebarMode && latestOuterWidth < 1240 {
+                            closeAllSidebarPanels()
+                        }
+                        isLeftLibrarySidebarPresented = willOpen
                     }
-                    isLeftLibrarySidebarPresented = willOpen
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(isLeftLibrarySidebarPresented ? theme.accentColor : theme.inkColor)
+                        .frame(width: 38, height: 44)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(isLeftLibrarySidebarPresented ? theme.accentColor : theme.inkColor)
-                    .frame(width: 38, height: 44)
-                    .contentShape(Rectangle())
+                .buttonStyle(ReaderIconButtonStyle())
+                .accessibilityLabel(isLeftLibrarySidebarPresented ? "关闭书库列表" : "打开书库列表")
             }
-            .buttonStyle(ReaderIconButtonStyle())
-            .accessibilityLabel(isLeftLibrarySidebarPresented ? "关闭书库列表" : "打开书库列表")
 
             if model.isText {
                 chromeButton(systemName: "list.bullet", label: "章节目录") {
                     clearAnnotationInteraction()
                     isChaptersListPresented = true
                 }
-                .frame(width: 40, height: 44)
+                .frame(width: isNarrowPhone ? 36 : 40, height: 44)
             } else {
                 Button {
                     clearAnnotationInteraction()
@@ -3281,14 +3284,14 @@ struct ReaderView: View {
                         Image(systemName: "graduationcap")
                             .font(.system(size: 14.5, weight: .semibold))
                             .foregroundStyle(theme.inkColor)
-                            .frame(width: 40, height: 44)
+                            .frame(width: isNarrowPhone ? 36 : 40, height: 44)
                             .contentShape(Rectangle())
 
                         if hasBibTeXEntry {
                             Circle()
                                 .fill(theme.accentColor)
                                 .frame(width: 6, height: 6)
-                                .offset(x: -7, y: 11)
+                                .offset(x: isNarrowPhone ? -5 : -7, y: 11)
                         }
                     }
                 }
@@ -3296,19 +3299,63 @@ struct ReaderView: View {
                 .accessibilityLabel("BibTeX 文献信息")
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: isNarrowPhone ? 4 : 8)
 
             Text(currentBookTitle)
-                .font(.system(size: 15, weight: .medium, design: .serif))
+                .font(.system(size: isNarrowPhone ? 14.5 : 15, weight: .medium, design: .serif))
                 .foregroundStyle(theme.inkColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 4)
                 .accessibilityAddTraits(.isHeader)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: isNarrowPhone ? 4 : 8)
 
-            if model.isText {
+            if isNarrowPhone {
+                if isHandwritingMode {
+                    Button {
+                        clearAnnotationInteraction()
+                        withAnimation(.snappy(duration: 0.2)) {
+                            isHandwritingMode = false
+                        }
+                    } label: {
+                        Image(systemName: "pencil.tip.crop.circle.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                            .frame(width: 36, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReaderIconButtonStyle())
+                    .accessibilityLabel("退出手写模式")
+                }
+
+                aiQATopBarButton
+
+                if model.isText {
+                    chromeButton(systemName: "textformat.size", label: "阅读设置") {
+                        isSettingsPresented = true
+                    }
+                    .frame(width: 36, height: 44)
+                } else {
+                    Button {
+                        if isPDFSearchPresented {
+                            closePDFSearch()
+                        } else {
+                            openPDFSearch()
+                        }
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(isPDFSearchPresented ? theme.accentColor : theme.inkColor)
+                            .frame(width: 36, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ReaderIconButtonStyle())
+                    .accessibilityLabel(isPDFSearchPresented ? "关闭 PDF 搜索" : "搜索 PDF")
+                }
+
+                narrowPhoneReaderMoreMenu
+            } else if model.isText {
                 wholeBookNoteTopBarButton
 
                 aiQATopBarButton
@@ -3448,10 +3495,106 @@ struct ReaderView: View {
             }
         }
         .padding(.horizontal, 4)
-        .frame(height: compact ? 44 : 54)
+        .frame(height: (compact || isNarrowPhone) ? 46 : 54)
         .frame(maxWidth: 760)
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
         .frame(maxWidth: .infinity)
+    }
+
+    private var narrowPhoneReaderMoreMenu: some View {
+        let linkedID = currentBook.linkedNotebookID
+        let hasValidLinkedBookNote = linkedID.flatMap { library.notebookStore.notebook(id: $0) } != nil
+        let hasAnnotations = model.isText ? !bookAnnotations.isEmpty : !pdfBookAnnotations.isEmpty
+
+        return Menu {
+            Button {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.25)) {
+                    isLeftLibrarySidebarPresented.toggle()
+                }
+            } label: {
+                Label("书库列表", systemImage: "sidebar.left")
+            }
+
+            Button {
+                clearAnnotationInteraction()
+                if let linkedID, library.notebookStore.notebook(id: linkedID) != nil {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        if activeFloatingNotebookID == linkedID {
+                            activeFloatingNotebookID = nil
+                            activeFloatingAnnotationID = nil
+                        } else {
+                            activeFloatingNotebookID = linkedID
+                            floatingNoteContext = .wholeBook
+                            activeFloatingAnnotationID = nil
+                        }
+                    }
+                } else {
+                    bindNoteTarget = .wholeBook
+                }
+            } label: {
+                Label(
+                    hasValidLinkedBookNote ? "整书手写笔记" : "绑定整书手写笔记",
+                    systemImage: hasValidLinkedBookNote ? "note.text" : "square.and.pencil"
+                )
+            }
+
+            Button {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.2)) {
+                    isHandwritingMode.toggle()
+                    if isHandwritingMode {
+                        handwritingController.applyDefaultFingerDrawingPolicy()
+                        isChromeVisible = true
+                    }
+                }
+            } label: {
+                Label(
+                    isHandwritingMode ? "退出手写模式" : "手写批注",
+                    systemImage: isHandwritingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle"
+                )
+            }
+
+            Button {
+                clearAnnotationInteraction()
+                if model.isText {
+                    isAnnotationsListPresented = true
+                } else {
+                    isPDFAnnotationsListPresented = true
+                }
+            } label: {
+                Label(
+                    model.isText ? "标注与笔记" : "PDF 标注与笔记",
+                    systemImage: "highlighter"
+                )
+            }
+
+            if !model.isText {
+                Divider()
+                Button {
+                    isSettingsPresented = true
+                } label: {
+                    Label("阅读设置", systemImage: "textformat.size")
+                }
+            }
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 15.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                    .frame(width: 36, height: 44)
+                    .contentShape(Rectangle())
+
+                if hasAnnotations || hasValidLinkedBookNote {
+                    Circle()
+                        .fill(theme.accentColor)
+                        .frame(width: 6, height: 6)
+                        .offset(x: -5, y: 11)
+                }
+            }
+        }
+        .buttonStyle(ReaderIconButtonStyle())
+        .accessibilityLabel("更多阅读工具")
     }
 
     private var wholeBookNoteTopBarButton: some View {
@@ -4098,26 +4241,28 @@ struct ReaderView: View {
     @ViewBuilder
     private func bottomBar(metrics: ReaderMetrics) -> some View {
         let compact = metrics.isCompactHeight
+        let isNarrowPhone = metrics.isNarrowPhone
+        let barHeight: CGFloat = (compact || isNarrowPhone) ? 46 : 56
         if pager.isReady {
-            GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 10) {
+            GlassEffectContainer(spacing: isNarrowPhone ? 8 : 12) {
+                HStack(spacing: isNarrowPhone ? 8 : 10) {
                     HStack(spacing: 2) {
                     chromeButton(systemName: "chevron.left", label: "上一页") {
                         stepPage(by: -1)
                     }
                     .disabled(pager.isFirstPage || isTextPaginating)
                     .opacity((pager.isFirstPage || isTextPaginating) ? 0.28 : 1)
-                    .frame(width: 44, height: 44)
+                    .frame(width: isNarrowPhone ? 38 : 44, height: 44)
 
                     Button {
                         guard canJumpToPage else { return }
                         clearAnnotationInteraction()
                         isPageJumpPresented = true
                     } label: {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 5) {
                             HStack(spacing: 4) {
                                 Text(pageCountLabel)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: isNarrowPhone ? 12 : 12.5, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(theme.inkColor.opacity(0.88))
 
@@ -4138,10 +4283,10 @@ struct ReaderView: View {
                                         .frame(width: proxy.size.width * displayedProgress)
                                 }
                             }
-                            .frame(width: 86, height: 2)
+                            .frame(width: isNarrowPhone ? 70 : 86, height: 2)
                         }
-                        .frame(minWidth: 96)
-                        .frame(height: compact ? 40 : 48)
+                        .frame(minWidth: isNarrowPhone ? 78 : 96)
+                        .frame(height: (compact || isNarrowPhone) ? 40 : 48)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(ReaderIconButtonStyle())
@@ -4166,14 +4311,14 @@ struct ReaderView: View {
                     }
                     .disabled(pager.isLastPage || isTextPaginating)
                     .opacity((pager.isLastPage || isTextPaginating) ? 0.28 : 1)
-                    .frame(width: 44, height: 44)
+                    .frame(width: isNarrowPhone ? 38 : 44, height: 44)
                 }
-                .padding(.horizontal, 6)
-                .frame(height: compact ? 44 : 56)
+                .padding(.horizontal, isNarrowPhone ? 4 : 6)
+                .frame(height: barHeight)
                 .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
 
                 if !model.isText {
-                    pdfZoomControlPill(metrics: metrics, compact: compact)
+                    pdfZoomControlPill(metrics: metrics, compact: compact || isNarrowPhone)
                 }
                 }
             }
@@ -4184,6 +4329,7 @@ struct ReaderView: View {
         let base = pdfPagePlacement(at: pager.currentPage, metrics: metrics, applyViewport: false)
         let canZoomOut = pdfViewport.scale > PDFViewportState.minScale + 0.01
         let canZoomIn = pdfViewport.scale < PDFViewportState.maxScale - 0.01
+        let stepBtnWidth: CGFloat = metrics.isNarrowPhone ? 28 : 34
 
         return HStack(spacing: 0) {
             Button {
@@ -4199,7 +4345,7 @@ struct ReaderView: View {
                 Image(systemName: "minus")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.inkColor)
-                    .frame(width: 34, height: 44)
+                    .frame(width: stepBtnWidth, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ReaderIconButtonStyle())
@@ -4227,7 +4373,7 @@ struct ReaderView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(pdfViewport.isZoomed ? theme.accentColor : theme.inkColor.opacity(0.84))
-                    .frame(minWidth: 44)
+                    .frame(minWidth: metrics.isNarrowPhone ? 40 : 44)
                     .frame(height: 44)
                     .contentShape(Rectangle())
             }
@@ -4247,7 +4393,7 @@ struct ReaderView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.inkColor)
-                    .frame(width: 34, height: 44)
+                    .frame(width: stepBtnWidth, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(ReaderIconButtonStyle())
@@ -4256,7 +4402,7 @@ struct ReaderView: View {
             .accessibilityLabel("放大")
         }
         .padding(.horizontal, 4)
-        .frame(height: compact ? 44 : 56)
+        .frame(height: compact ? 46 : 56)
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
     }
 
@@ -4630,12 +4776,18 @@ private struct ReaderMetrics {
         size.height < 520
     }
 
+    var isNarrowPhone: Bool {
+        size.width < 520
+    }
+
     var contentTop: CGFloat {
-        isCompactHeight ? 46 : 82
+        if isCompactHeight { return 46 }
+        return isNarrowPhone ? 68 : 82
     }
 
     var contentBottom: CGFloat {
-        isCompactHeight ? 46 : 96
+        if isCompactHeight { return 46 }
+        return isNarrowPhone ? 74 : 96
     }
 
     var contentHeight: CGFloat {
@@ -4645,6 +4797,9 @@ private struct ReaderMetrics {
     var horizontalInset: CGFloat {
         if isCompactHeight && usesTwoColumns {
             return 8
+        }
+        if isNarrowPhone {
+            return min(max(size.width * 0.05, 18), 24)
         }
         let proportional = size.width * 0.065
         return min(max(proportional, 24), 76)

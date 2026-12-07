@@ -427,6 +427,16 @@
         }
       }
     },
+    "%lld 项 · PDF %lld · TXT %lld" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld 项 · PDF %2$lld · TXT %3$lld"
+          }
+        }
+      }
+    },
     "%lld 项 · PDF %lld · TXT %lld · 笔记 %lld · RSS %lld" : {
       "localizations" : {
         "en" : {
@@ -1663,6 +1673,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "书库保存失败"
+          }
+        }
+      }
+    },
+    "书库列表" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library Sidebar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "书库列表"
           }
         }
       }
@@ -7225,6 +7252,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暖米"
+          }
+        }
+      }
+    },
+    "更多操作" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
+    "更多阅读工具" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More Reading Tools"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多阅读工具"
           }
         }
       }

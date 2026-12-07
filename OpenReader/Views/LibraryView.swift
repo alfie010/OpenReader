@@ -69,10 +69,10 @@ struct LibraryView: View {
         return [
             GridItem(
                 .adaptive(
-                    minimum: compact ? 136 : 176,
-                    maximum: compact ? 188 : 230
+                    minimum: compact ? 148 : 176,
+                    maximum: compact ? 200 : 230
                 ),
-                spacing: 18,
+                spacing: compact ? 14 : 18,
                 alignment: .top
             )
         ]
@@ -83,7 +83,7 @@ struct LibraryView: View {
     }
 
     private var horizontalPadding: CGFloat {
-        horizontalSizeClass == .compact ? 20 : 44
+        horizontalSizeClass == .compact ? 16 : 44
     }
 
     var body: some View {
@@ -360,9 +360,11 @@ struct LibraryView: View {
             max(280, width - horizontalPadding * 2)
         )
 
+        let isPhoneWidth = contentWidth < 520
+
         return VStack(alignment: .leading, spacing: 0) {
             masthead(contentWidth: contentWidth)
-                .padding(.bottom, 42)
+                .padding(.bottom, isPhoneWidth ? 22 : 42)
 
             if library.books.isEmpty && library.notebookStore.notebooks.isEmpty && library.rssStore.feeds.isEmpty {
                 emptyState
@@ -372,102 +374,74 @@ struct LibraryView: View {
         }
         .frame(width: contentWidth, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .padding(.top, 14)
+        .padding(.top, isPhoneWidth ? 8 : 14)
         .padding(.bottom, 28)
     }
 
     private func masthead(contentWidth: CGFloat) -> some View {
+        let isPhoneWidth = contentWidth < 520
         let isCompactHeader = contentWidth < 780
-        let controlHeight: CGFloat = isCompactHeader ? 36 : 38
+        let controlHeight: CGFloat = isPhoneWidth ? 36 : (isCompactHeader ? 36 : 38)
         let controlSpacing: CGFloat = isCompactHeader ? 7 : 10
 
-        return VStack(alignment: .leading, spacing: 26) {
-            HStack(spacing: isCompactHeader ? 8 : 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(palette.accent)
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .foregroundStyle(.white)
+        return VStack(alignment: .leading, spacing: isPhoneWidth ? 16 : 26) {
+            if isPhoneWidth {
+                // iPhone Row 1: Brand + compact utility icons
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
+                            .fill(palette.accent)
+                        Image(systemName: "books.vertical.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 30, height: 30)
+                    .accessibilityHidden(true)
+
+                    Text("OpenReader")
+                        .font(.system(size: 18.5, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 6)
+
+                    GlassEffectContainer(spacing: 7) {
+                        HStack(spacing: 7) {
+                            aboutUtilityButton(size: 35)
+                            iCloudUtilityButton(size: 35)
+                            settingsUtilityButton(size: 35)
+                        }
+                    }
                 }
-                .frame(width: 32, height: 32)
-                .accessibilityHidden(true)
 
-                Text("OpenReader")
-                    .font(.system(size: isCompactHeader ? 19 : 20, weight: .semibold, design: .serif))
-                    .foregroundStyle(palette.ink)
-                    .fixedSize(horizontal: true, vertical: false)
+                // iPhone Hero Title
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("书库")
+                        .font(.system(size: 36, weight: .regular, design: .serif))
+                        .tracking(-0.9)
+                        .foregroundStyle(palette.ink)
 
-                Spacer(minLength: 10)
+                    Text(heroSubtitle)
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(palette.secondaryInk)
+                        .lineLimit(2)
+                }
 
-                GlassEffectContainer(spacing: controlSpacing) {
-                    HStack(spacing: controlSpacing) {
-                        Button {
-                            isAboutInfoPresented = true
-                        } label: {
-                            Image(systemName: "info.circle")
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundStyle(palette.ink.opacity(0.86))
-                                .frame(width: controlHeight, height: controlHeight)
-                                .liquidGlassCircle(interactive: true)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("关于 OpenReader")
-                        .accessibilityHint("查看应用介绍、开发者、版本与开源引用")
-
-                        Button {
-                            isICloudSyncPresented = true
-                        } label: {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(
-                                        library.syncEngine.status.isSyncing
-                                            ? palette.accent
-                                            : palette.ink.opacity(0.86)
-                                    )
-                                    .frame(width: controlHeight, height: controlHeight)
-                                    .liquidGlassCircle(interactive: true)
-                                    .contentShape(Circle())
-
-                                if library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges {
-                                    Circle()
-                                        .fill(palette.accent)
-                                        .frame(width: 7, height: 7)
-                                        .offset(x: -5, y: 6)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("iCloud 同步")
-
-                        Button {
-                            isSettingsPresented = true
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundStyle(palette.ink.opacity(0.86))
-                                .frame(width: controlHeight, height: controlHeight)
-                                .liquidGlassCircle(interactive: true)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("设置")
-                        .accessibilityHint("调整背景主题、排版档位与 AI 模型")
-
+                // iPhone Row 2: Equal-width quick creation & import pills
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
                         Button {
                             isAddRSSPresented = true
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "dot.radiowaves.up.forward")
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                 Text("RSS")
                                     .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, isCompactHeader ? 11 : 13)
-                            .frame(height: controlHeight)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
                             .foregroundStyle(palette.ink)
                             .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                         }
@@ -479,13 +453,13 @@ struct LibraryView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "square.and.pencil")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                Text(isCompactHeader ? "笔记" : "新建笔记")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("笔记")
                                     .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, isCompactHeader ? 11 : 14)
-                            .frame(height: controlHeight)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
                             .foregroundStyle(palette.ink)
                             .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                         }
@@ -495,14 +469,14 @@ struct LibraryView: View {
                         Button {
                             isImporterPresented = true
                         } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 5) {
                                 PlusGlyph(size: 10)
-                                Text(isCompactHeader ? "导入" : "打开文件")
-                                    .font(.system(size: 13.5, weight: .semibold))
+                                Text("导入")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, isCompactHeader ? 13 : 16)
-                            .frame(height: controlHeight)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
                             .foregroundStyle(.white)
                             .liquidGlassCapsule(tint: palette.accent, interactive: true)
                         }
@@ -511,19 +485,160 @@ struct LibraryView: View {
                         .accessibilityHint("选择 TXT 或 PDF 文件")
                     }
                 }
-            }
+            } else {
+                HStack(spacing: isCompactHeader ? 8 : 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(palette.accent)
+                        Image(systemName: "books.vertical.fill")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 32, height: 32)
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 9) {
-                Text("书库")
-                    .font(.system(size: 52, weight: .regular, design: .serif))
-                    .tracking(-1.4)
-                    .foregroundStyle(palette.ink)
+                    Text("OpenReader")
+                        .font(.system(size: isCompactHeader ? 19 : 20, weight: .semibold, design: .serif))
+                        .foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                Text(heroSubtitle)
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(palette.secondaryInk)
+                    Spacer(minLength: 10)
+
+                    GlassEffectContainer(spacing: controlSpacing) {
+                        HStack(spacing: controlSpacing) {
+                            aboutUtilityButton(size: controlHeight)
+                            iCloudUtilityButton(size: controlHeight)
+                            settingsUtilityButton(size: controlHeight)
+
+                            Button {
+                                isAddRSSPresented = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "dot.radiowaves.up.forward")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text("RSS")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .padding(.horizontal, isCompactHeader ? 11 : 13)
+                                .frame(height: controlHeight)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundStyle(palette.ink)
+                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("添加 RSS 订阅")
+
+                            Button {
+                                isCreateNotebookPresented = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(isCompactHeader ? "笔记" : "新建笔记")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .padding(.horizontal, isCompactHeader ? 11 : 14)
+                                .frame(height: controlHeight)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundStyle(palette.ink)
+                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("新建手写笔记")
+
+                            Button {
+                                isImporterPresented = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    PlusGlyph(size: 10)
+                                    Text(isCompactHeader ? "导入" : "打开文件")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                }
+                                .padding(.horizontal, isCompactHeader ? 13 : 16)
+                                .frame(height: controlHeight)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundStyle(.white)
+                                .liquidGlassCapsule(tint: palette.accent, interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("打开文件")
+                            .accessibilityHint("选择 TXT 或 PDF 文件")
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("书库")
+                        .font(.system(size: 52, weight: .regular, design: .serif))
+                        .tracking(-1.4)
+                        .foregroundStyle(palette.ink)
+
+                    Text(heroSubtitle)
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(palette.secondaryInk)
+                }
             }
         }
+    }
+
+    private func aboutUtilityButton(size: CGFloat) -> some View {
+        Button {
+            isAboutInfoPresented = true
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(palette.ink.opacity(0.86))
+                .frame(width: size, height: size)
+                .liquidGlassCircle(interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("关于 OpenReader")
+        .accessibilityHint("查看应用介绍、开发者、版本与开源引用")
+    }
+
+    private func iCloudUtilityButton(size: CGFloat) -> some View {
+        Button {
+            isICloudSyncPresented = true
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(
+                        library.syncEngine.status.isSyncing
+                            ? palette.accent
+                            : palette.ink.opacity(0.86)
+                    )
+                    .frame(width: size, height: size)
+                    .liquidGlassCircle(interactive: true)
+                    .contentShape(Circle())
+
+                if library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges {
+                    Circle()
+                        .fill(palette.accent)
+                        .frame(width: 7, height: 7)
+                        .offset(x: -5, y: 6)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("iCloud 同步")
+    }
+
+    private func settingsUtilityButton(size: CGFloat) -> some View {
+        Button {
+            isSettingsPresented = true
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 14.5, weight: .semibold))
+                .foregroundStyle(palette.ink.opacity(0.86))
+                .frame(width: size, height: size)
+                .liquidGlassCircle(interactive: true)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("设置")
+        .accessibilityHint("调整背景主题、排版档位与 AI 模型")
     }
 
     private var heroSubtitle: String {
