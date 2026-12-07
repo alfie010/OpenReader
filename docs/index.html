@@ -102,7 +102,7 @@
       <!-- Interactive 3D Liquid Glass App Window Mockup -->
       <div class="hero-stage-wrap reveal" id="heroStageWrap">
         <div class="stage-tabs glass-pill" role="tablist" aria-label="Workspace Preview">
-          <button class="stage-tab is-active" role="tab" aria-selected="true" data-stage="library" data-i18n="stage.tabLibrary">Zotero Library</button>
+          <button class="stage-tab is-active" role="tab" aria-selected="true" data-stage="library" data-i18n="stage.tabLibrary">Reference Library</button>
           <button class="stage-tab" role="tab" aria-selected="false" data-stage="notebook" data-i18n="stage.tabNotebook">Draw + Markdown</button>
           <button class="stage-tab" role="tab" aria-selected="false" data-stage="reader" data-i18n="stage.tabReader">Reader + AI Q&amp;A</button>
           <button class="stage-tab" role="tab" aria-selected="false" data-stage="sync" data-i18n="stage.tabSync">Git iCloud Sync</button>
@@ -117,7 +117,7 @@
             <div class="window-theme-hint" data-i18n="stage.tryThemes">Try Paper · Sage · Night ↑</div>
           </div>
 
-          <!-- Panel 1: Zotero Library -->
+          <!-- Panel 1: Reference Library -->
           <div class="stage-panel is-active" data-panel="library">
             <div class="mock-toolbar">
               <div class="mock-search">
@@ -379,12 +379,12 @@ $$
         <article class="bento-card glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.libTag">Dual Layouts</span>
-            <h3 data-i18n="bento.libTitle">Compact shelf or Zotero-style table.</h3>
+            <h3 data-i18n="bento.libTitle">Compact shelf or reference table.</h3>
             <p data-i18n="bento.libDesc">Keep a dense Liquid Glass metadata table on Mac and spacious cover cards on iPad — layout, theme, and language stay tailored per device.</p>
           </div>
           <div class="mini-layout-toggle">
             <button type="button" class="mlt-btn" data-mini-layout="grid" data-i18n="bento.gridBtn">Covers</button>
-            <button type="button" class="mlt-btn is-active" data-mini-layout="table" data-i18n="bento.tableBtn">Zotero Table</button>
+            <button type="button" class="mlt-btn is-active" data-mini-layout="table" data-i18n="bento.tableBtn">Reference Table</button>
           </div>
           <div class="mini-layout-stage" id="miniLayoutStage" data-mode="table">
             <div class="ml-grid">
@@ -480,11 +480,39 @@ $$
           </div>
           <ul class="priv-list">
             <li data-i18n="sync.l1"><strong>LLM API Keys</strong> — isolated in <code>SyncState/ai_secrets.local.json</code>, never uploaded</li>
-            <li data-i18n="sync.l2"><strong>Library Layout</strong> — Compact Covers vs. Zotero Detailed Table per device</li>
+            <li data-i18n="sync.l2"><strong>Library Layout</strong> — Compact Covers vs. Detailed Reference Table per device</li>
             <li data-i18n="sync.l3"><strong>Reading Theme</strong> — Paper, Sage, or Night tailored to each screen</li>
             <li data-i18n="sync.l4"><strong>Interface Language</strong> — System, English, or Simplified Chinese</li>
             <li data-i18n="sync.l5"><strong>Rebuildable Caches</strong> — pagination &amp; thumbnail caches excluded from sync</li>
           </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Acknowledgements Strip -->
+    <section class="ack-section container reveal" id="acknowledgements">
+      <div class="ack-card glass-surface">
+        <div class="ack-head">
+          <span class="eyebrow" data-i18n="ack.eyebrow">Acknowledgements</span>
+          <h3 data-i18n="ack.title">Standing on the shoulders of open research &amp; engineering.</h3>
+        </div>
+        <div class="ack-grid">
+          <a class="ack-item" href="https://www.zotero.org" target="_blank" rel="noopener">
+            <strong>Zotero ↗</strong>
+            <span data-i18n="ack.zotero">Design inspiration for the dense academic reference table and bibliography workflow.</span>
+          </a>
+          <a class="ack-item" href="https://git-scm.com" target="_blank" rel="noopener">
+            <strong>Git ↗</strong>
+            <span data-i18n="ack.git">Architectural inspiration for SHA-256 content-addressable blobs and 3-way semantic merge.</span>
+          </a>
+          <a class="ack-item" href="https://info.arxiv.org/help/api/" target="_blank" rel="noopener">
+            <strong>arXiv · Crossref · DBLP ↗</strong>
+            <span data-i18n="ack.bib">Open academic metadata APIs powering automatic citation &amp; BibTeX lookup.</span>
+          </a>
+          <div class="ack-item">
+            <strong data-i18n="ack.appleTitle">Apple Native Frameworks</strong>
+            <span data-i18n="ack.apple">SwiftUI, PDFKit, PencilKit, CoreText, and CryptoKit — zero third-party binary dependencies.</span>
+          </div>
         </div>
       </div>
     </section>

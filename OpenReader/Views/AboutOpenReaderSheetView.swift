@@ -60,6 +60,12 @@ struct AboutOpenReaderSheetView: View {
                 urlString: "https://github.com/alfie010/OpenReader"
             ),
             OpenSourceReference(
+                name: "Zotero",
+                role: L10n.tr("紧凑型学术文献表与参考管理交互灵感来源"),
+                licenseOrNote: "AGPL-3.0 Inspiration",
+                urlString: "https://www.zotero.org"
+            ),
+            OpenSourceReference(
                 name: "Git Content-Addressable Storage",
                 role: L10n.tr("增量同步引擎架构参考：SHA-256 对象寻址、索引缓存与三路合并思想"),
                 licenseOrNote: "GPL-2.0 Concept Reference",

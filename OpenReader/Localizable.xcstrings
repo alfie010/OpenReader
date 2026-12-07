@@ -1,12 +1,8 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "" : {
-
-    },
-    "#%@" : {
-
-    },
+    "" : {},
+    "#%@" : {},
     "%@ · %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -127,9 +123,7 @@
         }
       }
     },
-    "%lld" : {
-
-    },
+    "%lld" : {},
     "%lld / %lld" : {
       "localizations" : {
         "zh-Hans" : {
@@ -443,9 +437,7 @@
         }
       }
     },
-    "%lld%%" : {
-
-    },
+    "%lld%%" : {},
     "%lld/%lld" : {
       "localizations" : {
         "zh-Hans" : {
@@ -490,9 +482,7 @@
         }
       }
     },
-    "+%lld" : {
-
-    },
+    "+%lld" : {},
     "+%lld 新增" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -527,21 +517,11 @@
         }
       }
     },
-    "1 – %lld" : {
-
-    },
-    "1--12" : {
-
-    },
-    "10.xxxx/..." : {
-
-    },
-    "2025" : {
-
-    },
-    "2504.16054" : {
-
-    },
+    "1 – %lld" : {},
+    "1--12" : {},
+    "10.xxxx/..." : {},
+    "2025" : {},
+    "2504.16054" : {},
     "AI 提问" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -721,9 +701,7 @@
         }
       }
     },
-    "Aa" : {
-
-    },
+    "Aa" : {},
     "Apple 原生系统框架" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -741,9 +719,7 @@
         }
       }
     },
-    "BibTeX" : {
-
-    },
+    "BibTeX" : {},
     "BibTeX 文献信息" : {
       "localizations" : {
         "en" : {
@@ -794,9 +770,7 @@
         }
       }
     },
-    "Citation Key" : {
-
-    },
+    "Citation Key" : {},
     "Core Text 精准分页与章节自动识别，横屏双栏排版与多主题护眼体验。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -814,9 +788,7 @@
         }
       }
     },
-    "DOI" : {
-
-    },
+    "DOI" : {},
     "DOI 文献标识与期刊/会议出版信息检索服务" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -834,9 +806,7 @@
         }
       }
     },
-    "DOI:%@" : {
-
-    },
+    "DOI:%@" : {},
     "Git 式 iCloud 多端同步" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -886,9 +856,7 @@
         }
       }
     },
-    "Kevin Black, Noah Brown, ..." : {
-
-    },
+    "Kevin Black, Noah Brown, ..." : {},
     "LLM 工程实践与开源动态" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -906,9 +874,7 @@
         }
       }
     },
-    "MD" : {
-
-    },
+    "MD" : {},
     "Made with care by alfie · 所有本地文档默认仅保存于设备中，仅在启用 iCloud 同步或主动调用外部 AI / 文献查询时产生网络请求。" : {
       "localizations" : {
         "en" : {
@@ -925,12 +891,8 @@
         }
       }
     },
-    "NOTE" : {
-
-    },
-    "OPENREADER" : {
-
-    },
+    "NOTE" : {},
+    "OPENREADER" : {},
     "OpenAI 兼容" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -948,9 +910,7 @@
         }
       }
     },
-    "OpenReader" : {
-
-    },
+    "OpenReader" : {},
     "OpenReader 致力于在 iPad 与 Mac 上提供纸质书般沉静的阅读与批注体验：支持 TXT / PDF 深度阅读、多纸张材质手写笔记、整书与标注悬浮关联、多协议 AI 辅助理解，以及基于 Git 思想的 iCloud 增量同步。" : {
       "localizations" : {
         "en" : {
@@ -967,12 +927,8 @@
         }
       }
     },
-    "P.%lld" : {
-
-    },
-    "PDF" : {
-
-    },
+    "P.%lld" : {},
+    "PDF" : {},
     "PDF / TXT 书籍" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1055,9 +1011,7 @@
         }
       }
     },
-    "RSS" : {
-
-    },
+    "RSS" : {},
     "RSS 订阅" : {
       "localizations" : {
         "en" : {
@@ -1108,9 +1062,7 @@
         }
       }
     },
-    "TXT" : {
-
-    },
+    "TXT" : {},
     "TXT / PDF 深度阅读" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1162,38 +1114,11 @@
         }
       }
     },
-    "Zotero 紧凑文献表" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zotero Compact Table"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zotero 紧凑文献表"
-          }
-        }
-      }
-    },
-    "arXiv ID" : {
-
-    },
-    "arXiv:%@" : {
-
-    },
-    "github.com/alfie010/OpenReader" : {
-
-    },
-    "https://..." : {
-
-    },
-    "https://rss.arxiv.org/rss/cs.AI" : {
-
-    },
+    "arXiv ID" : {},
+    "arXiv:%@" : {},
+    "github.com/alfie010/OpenReader" : {},
+    "https://..." : {},
+    "https://rss.arxiv.org/rss/cs.AI" : {},
     "iCloud 云盘 · %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1278,15 +1203,9 @@
         }
       }
     },
-    "·" : {
-
-    },
-    "· %@" : {
-
-    },
-    "•" : {
-
-    },
+    "·" : {},
+    "· %@" : {},
+    "•" : {},
     "、" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9315,6 +9234,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "紧凑"
+          }
+        }
+      }
+    },
+    "紧凑型学术文献表与参考管理交互灵感来源" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design inspiration for the compact academic reference table and bibliography workflow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧凑型学术文献表与参考管理交互灵感来源"
+          }
+        }
+      }
+    },
+    "紧凑文献表" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compact Reference Table"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紧凑文献表"
           }
         }
       }

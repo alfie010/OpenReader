@@ -37,7 +37,7 @@ Read **PDF**, **TXT**, **Hybrid Notebooks**, and **RSS** in one cohesive Liquid 
 
 - **100% Native, Zero Third-Party Dependencies** — Built purely on `SwiftUI`, `PDFKit`, `PencilKit`, `CoreText`, and `CryptoKit`. Fast cold start, native Liquid Glass visuals, and zero external SDK tracking.
 - **Unified Research & Reading Hub** — Manage **PDF papers**, **TXT ebooks**, **Handwriting + Markdown Notebooks**, and **RSS Subscriptions** as first-class items in one library.
-- **Device-Local Dual Library Views** — Switch between **Compact Cover Grid** and a **Zotero-inspired Liquid Glass Detailed Table** independently on each device (e.g., dense table on Mac, spacious covers on iPad).
+- **Device-Local Dual Library Views** — Switch between **Compact Cover Grid** and a **Liquid Glass Reference Table** independently on each device (e.g., dense reference table on Mac, spacious covers on iPad).
 - **Handwriting + Markdown on the Same Page** — Sketch with Apple Pencil on 5 paper templates, or switch to live-preview **Markdown + LaTeX** typing; typed notes remain cleanly rendered beneath your pen strokes when annotating.
 - **Git-like iCloud Sync Without Paid Entitlements** — Incremental SHA-256 content-addressable sync with 3-way semantic merging over any user-selected iCloud Drive folder — works even with a free Personal Team signing certificate.
 - **Privacy-First BYOK AI** — Connect OpenAI-compatible APIs, Anthropic Claude, Google Gemini, or local Ollama. API keys are strictly isolated in a local-only file and **never** synced to iCloud.
@@ -50,7 +50,7 @@ Read **PDF**, **TXT**, **Hybrid Notebooks**, and **RSS** in one cohesive Liquid 
 - **First-Class Item Types**: Filter seamlessly across `All`, `PDF`, `TXT`, `Notebooks`, and `RSS`, plus custom categories/tags and instant search across titles, authors, years, BibTeX keys, notes, and feeds.
 - **Two Tailored Layouts** (stored locally per device):
   - **Compact Cover Grid**: Visual bookshelf with live PDF cover thumbnails and reading progress.
-  - **Zotero-Style Detailed Table**: High-density Liquid Glass metadata list displaying type, title, authors/source, year, status/progress, and quick actions (BibTeX, categories, copy, refresh, rename).
+  - **Detailed Reference Table**: High-density Liquid Glass metadata list displaying type, title, authors/source, year, status/progress, and quick actions (BibTeX, categories, copy, refresh, rename).
 - **Three Curated Themes**: **Paper**, **Sage**, and **Night** with automatic light/dark Liquid Glass adaptation across the library, reader, sidebars, and sheets.
 
 ### PDF & Academic Research
@@ -194,7 +194,7 @@ OpenReader/
 │   └── AIStore.swift                  # Provider configs & local-only secret isolation
 ├── Views/                             # SwiftUI & AppKit/UIKit views
 │   ├── LibraryView.swift              # Compact cover bookshelf & unified filter bar
-│   ├── ZoteroLibraryView.swift        # Liquid Glass Zotero-style detailed table
+│   ├── ZoteroLibraryView.swift        # Liquid Glass compact reference table view
 │   ├── ReaderView.swift               # Unified TXT / PDF reading stage & sidebars
 │   ├── NotebookEditorView.swift       # Full-screen hybrid handwriting + Markdown editor
 │   ├── NotebookMarkdownEditorView.swift # Split/edit/preview Markdown + LaTeX editor
@@ -213,6 +213,7 @@ OpenReader/
 
 ## Acknowledgements
 
+- **[Zotero](https://www.zotero.org)** — Design inspiration for OpenReader's compact academic reference table and bibliography workflow.
 - **[Git](https://git-scm.com)** — Architectural inspiration for content-addressable SHA-256 blob storage, index caching, and 3-way merging.
 - **[arXiv API](https://info.arxiv.org/help/api/)**, **[Crossref REST API](https://www.crossref.org)**, and **[DBLP](https://dblp.org)** — Open academic bibliography APIs powering BibTeX lookup.
 - **OpenAI / Anthropic / Google Gemini APIs** — Open streaming chat and reasoning protocols.

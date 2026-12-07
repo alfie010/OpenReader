@@ -37,7 +37,7 @@
 
 - **100% 纯原生，零第三方依赖**：完全基于 `SwiftUI`、`PDFKit`、`PencilKit`、`CoreText` 与 `CryptoKit` 构建，启动轻快、遵循原生 Liquid Glass 视觉语言，无任何第三方遥测或闭源 SDK。
 - **一体化阅读与知识库**：将 **PDF 论文**、**TXT 电子书**、**手写 / Markdown 笔记** 与 **RSS 订阅** 作为同级一等公民统一管理。
-- **双书库视图（各端独立保存）**：在 **简洁封面** 与 **Zotero 风格 Liquid Glass 详细文献表** 之间自由切换；布局偏好仅存本机，Mac 与 iPad 可各自保留最顺手的视图。
+- **双书库视图（各端独立保存）**：在 **简洁封面** 与 **Liquid Glass 紧凑文献表** 之间自由切换；布局偏好仅存本机，Mac 与 iPad 可各自保留最顺手的视图。
 - **同页手写 + Markdown 打字**：5 种矢量纸张 × 5 种护眼纸色，既可用 Apple Pencil 自由书写，也可切换至带实时分栏预览与原生 `$LaTeX$` 公式的 Markdown 编辑器；切回手写模式时，已输入的 Markdown 仍清晰渲染在纸面底层，可直接用笔圈画批注。
 - **免付费权限的 Git 式 iCloud 同步**：基于 SHA-256 内容寻址与三路语义合并，直接依托用户选择的 iCloud 云盘目录实现增量同步——无需付费 Apple Developer iCloud Container 权限，个人免费签名即可使用。
 - **隐私优先的自备密钥 AI（BYOK）**：原生兼容 OpenAI 协议、Anthropic Claude、Google Gemini 及本地 Ollama；所有 API Key 严格隔离在仅存本机的密钥文件中，**绝不上传至 iCloud**。
@@ -50,7 +50,7 @@
 - **全类型同级筛选**：一键筛选 `全部`、`PDF`、`TXT`、`笔记`、`RSS`，配合自定义分类标签与实时搜索（覆盖标题、作者、年份、BibTeX Key、笔记与订阅源）。
 - **两套书库布局（仅本机生效，不同步）**：
   - **简洁封面**：书架式卡片浏览，展示 PDF 首页封面缩略图与阅读进度。
-  - **Zotero 风格详细列表**：紧凑专业的 Liquid Glass 文献表格，集中呈现类型、标题、作者/来源、年份、阅读/未读状态与快捷操作（BibTeX、分类、复制、刷新、重命名）。
+  - **详细文献列表**：紧凑专业的 Liquid Glass 文献表格，集中呈现类型、标题、作者/来源、年份、阅读/未读状态与快捷操作（BibTeX、分类、复制、刷新、重命名）。
 - **三套护眼主题**：内置 **纸张**、**青笺**、**夜色** 三种主题，浅色与深色 Liquid Glass 界面自适应联动。
 
 ### PDF 与学术文献阅读
@@ -194,7 +194,7 @@ OpenReader/
 │   └── AIStore.swift                  # 模型配置与本地密钥隔离存储
 ├── Views/                             # SwiftUI 及 AppKit/UIKit 交互视图
 │   ├── LibraryView.swift              # 简洁封面书库与统一筛选栏
-│   ├── ZoteroLibraryView.swift        # Liquid Glass Zotero 风格详细文献表
+│   ├── ZoteroLibraryView.swift        # Liquid Glass 紧凑文献表视图
 │   ├── ReaderView.swift               # 统一 TXT / PDF 阅读舞台与侧栏
 │   ├── NotebookEditorView.swift       # 全屏手写 + Markdown 混合笔记界面
 │   ├── NotebookMarkdownEditorView.swift # 分栏/编辑/预览 Markdown + LaTeX 编辑器
@@ -213,6 +213,7 @@ OpenReader/
 
 ## 致谢
 
+- **[Zotero](https://www.zotero.org)** — 紧凑型学术文献表布局与参考管理交互体验的设计灵感来源。
 - **[Git](https://git-scm.com)** — 增量同步引擎的 SHA-256 内容寻址、索引缓存与三路合并架构思想参考。
 - **[arXiv API](https://info.arxiv.org/help/api/)**、**[Crossref REST API](https://www.crossref.org)** 与 **[DBLP](https://dblp.org)** — 为学术文献补全与 BibTeX 生成提供开放数据支持。
 - **OpenAI / Anthropic / Google Gemini API** — 开放的大模型流式对话与推理协议。

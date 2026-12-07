@@ -23,7 +23,7 @@ enum LibraryViewMode: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .compact: L10n.tr("书架卡片视图")
-        case .detailed: L10n.tr("Zotero 紧凑文献表")
+        case .detailed: L10n.tr("紧凑文献表")
         }
     }
 

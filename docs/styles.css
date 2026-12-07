@@ -503,7 +503,7 @@ a {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-/* Mock Panel 1: Zotero Library */
+/* Mock Panel 1: Reference Library */
 .mock-toolbar {
   display: flex;
   align-items: center;
@@ -1442,6 +1442,71 @@ a {
   border-radius: 6px;
   background: var(--code-bg);
   color: var(--ink);
+}
+
+/* Acknowledgements Section */
+.ack-section {
+  padding-bottom: 48px;
+}
+
+.ack-card {
+  padding: 28px 30px;
+}
+
+.ack-head {
+  margin-bottom: 18px;
+}
+
+.ack-head h3 {
+  font-family: "Newsreader", Georgia, "Songti SC", serif;
+  font-size: 24px;
+  font-weight: 500;
+  margin: 0;
+}
+
+.ack-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.ack-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: var(--page);
+  border: 1px solid var(--glass-hairline);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+a.ack-item:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+}
+
+.ack-item strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.ack-item span {
+  font-size: 12.2px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+@media (max-width: 920px) {
+  .ack-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ack-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Build CTA Section */
