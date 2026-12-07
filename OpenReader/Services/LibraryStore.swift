@@ -497,9 +497,9 @@ enum LibraryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupportedType: "请选择 TXT 或 PDF 文件。"
-        case .notAFile: "这个项目不是可读取的文件。"
-        case .emptyDocument: "文档内容为空。"
+        case .unsupportedType: L10n.tr("请选择 TXT 或 PDF 文件。")
+        case .notAFile: L10n.tr("这个项目不是可读取的文件。")
+        case .emptyDocument: L10n.tr("文档内容为空。")
         }
     }
 }

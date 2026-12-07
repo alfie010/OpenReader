@@ -88,11 +88,10 @@ struct InteractivePager<PageContent: View>: View {
 
     var body: some View {
         #if canImport(UIKit)
-        BookCurlPager(
+        IOSBookFlipPager(
             controller: controller,
             isInteractionEnabled: isInteractionEnabled,
             usesCenterSpine: usesCenterSpine,
-            pageBacksideColor: pageBacksideColor,
             tapTopInset: tapTopInset,
             tapBottomInset: tapBottomInset,
             handwritingBookID: handwritingBookID,
@@ -107,9 +106,6 @@ struct InteractivePager<PageContent: View>: View {
             onPageCommitted: onPageCommitted,
             content: content
         )
-        // Recreate UIPageViewController cleanly when switching between
-        // portrait (.min) and landscape two-column (.mid) spine modes.
-        .id(usesCenterSpine)
         #else
         MacBookFlipPager(
             controller: controller,
@@ -130,153 +126,14 @@ struct InteractivePager<PageContent: View>: View {
     }
 }
 
-// MARK: - iOS / iPadOS Native Apple-Books Page-Curl Pager (Single & Center-Spine Spread)
+private enum BookTurnDirection {
+    case forward
+    case backward
+}
+
+// MARK: - iOS / iPadOS Continuous Interactive 3D Book-Flip Pager + Native PencilKit
 
 #if canImport(UIKit)
-private enum BookPageSlice: Equatable {
-    case full
-    case left
-    case right
-}
-
-private struct BookPageSliceView<PageContent: View>: View {
-    let slice: BookPageSlice
-    let content: PageContent
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        switch slice {
-        case .full:
-            content
-        case .left:
-            GeometryReader { geo in
-                let halfWidth = max(geo.size.width, 1)
-                let height = max(geo.size.height, 1)
-                let isDark = colorScheme == .dark
-
-                content
-                    .frame(width: halfWidth * 2, height: height)
-                    .frame(width: halfWidth, height: height, alignment: .leading)
-                    .clipped()
-                    .overlay(alignment: .trailing) {
-                        LinearGradient(
-                            colors: [
-                                .clear,
-                                Color.black.opacity(isDark ? 0.16 : 0.045),
-                                Color.black.opacity(isDark ? 0.28 : 0.095)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: 14, height: height)
-                        .allowsHitTesting(false)
-                    }
-            }
-        case .right:
-            GeometryReader { geo in
-                let halfWidth = max(geo.size.width, 1)
-                let height = max(geo.size.height, 1)
-                let isDark = colorScheme == .dark
-
-                content
-                    .frame(width: halfWidth * 2, height: height)
-                    .frame(width: halfWidth, height: height, alignment: .trailing)
-                    .clipped()
-                    .overlay(alignment: .leading) {
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(isDark ? 0.28 : 0.095),
-                                Color.black.opacity(isDark ? 0.16 : 0.045),
-                                .clear
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: 14, height: height)
-                        .allowsHitTesting(false)
-                    }
-            }
-        }
-    }
-}
-
-private final class PageHostingController<PageContent: View>: UIHostingController<BookPageSliceView<PageContent>> {
-    let pageIndex: Int
-    let slice: BookPageSlice
-
-    init(pageIndex: Int, slice: BookPageSlice, content: PageContent) {
-        self.pageIndex = pageIndex
-        self.slice = slice
-        super.init(rootView: BookPageSliceView(slice: slice, content: content))
-        safeAreaRegions = []
-        view.backgroundColor = .clear
-    }
-
-    func updateContent(_ content: PageContent) {
-        rootView = BookPageSliceView(slice: slice, content: content)
-    }
-
-    @available(*, unavailable)
-    required init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
-/// Lightweight themed reverse side of a curling single page so dark mode
-/// never shows UIKit's bright washed-out default backside.
-private final class PageBacksideViewController: UIViewController {
-    let pageIndex: Int
-    private let paperColor: UIColor
-
-    init(pageIndex: Int, paperColor: UIColor) {
-        self.pageIndex = pageIndex
-        self.paperColor = paperColor
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func loadView() {
-        let backingView = PageBacksideView(paperColor: paperColor)
-        view = backingView
-    }
-}
-
-private final class PageBacksideView: UIView {
-    private let gradientLayer = CAGradientLayer()
-
-    init(paperColor: UIColor) {
-        super.init(frame: .zero)
-        backgroundColor = paperColor
-        isOpaque = true
-
-        // Subtle shading near the outer edge to give the reverse side physical depth.
-        gradientLayer.colors = [
-            UIColor.black.withAlphaComponent(0.08).cgColor,
-            UIColor.clear.cgColor,
-            UIColor.black.withAlphaComponent(0.05).cgColor
-        ]
-        gradientLayer.locations = [0.0, 0.14, 1.0]
-        gradientLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        gradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
-        layer.addSublayer(gradientLayer)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        gradientLayer.frame = bounds
-    }
-}
-
 #if canImport(PencilKit)
 /// Plain PKCanvasView subclass with NO `hitTest` override so Apple Pencil
 /// touches always reach PencilKit reliably on real iPad hardware, while
@@ -288,48 +145,23 @@ private final class TXTPencilCanvasView: PKCanvasView {
 }
 #endif
 
-private final class BookCurlContainerViewController: UIViewController {
-    let pageViewController: UIPageViewController
-    var onLayoutSubviews: (() -> Void)?
-    var onDidAppear: (() -> Void)?
-
-    init(pageViewController: UIPageViewController) {
-        self.pageViewController = pageViewController
-        super.init(nibName: nil, bundle: nil)
+private struct IOSPanEvent {
+    enum Phase {
+        case began
+        case changed
+        case ended
+        case cancelled
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .clear
-        addChild(pageViewController)
-        pageViewController.view.frame = view.bounds
-        pageViewController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(pageViewController.view)
-        pageViewController.didMove(toParent: self)
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        pageViewController.view.frame = view.bounds
-        onLayoutSubviews?()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        onDidAppear?()
-    }
+    let phase: Phase
+    let translation: CGPoint
+    let velocity: CGPoint
 }
 
-private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
-    var controller: PagerController
+private struct IOSBookFlipPager<PageContent: View>: View {
+    @Bindable var controller: PagerController
     let isInteractionEnabled: Bool
     let usesCenterSpine: Bool
-    let pageBacksideColor: UIColor?
     let tapTopInset: CGFloat
     let tapBottomInset: CGFloat
     let handwritingBookID: UUID?
@@ -342,54 +174,547 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
     let onLongPressSelection: ((PageLongPressPhase, CGPoint) -> Void)?
     let onCenterTap: () -> Void
     let onPageCommitted: (Int) -> Void
-    let content: (Int) -> PageContent
+    @ViewBuilder let content: (Int) -> PageContent
 
-    var isFingerDrawingActive: Bool {
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var turnDirection: BookTurnDirection?
+    @State private var turnAmount: Double = 0
+    @State private var isAnimating = false
+    @State private var turnGeneration = 0
+    @State private var panPeakLeftX: CGFloat = 0
+    @State private var panPeakRightX: CGFloat = 0
+    @State private var lastHandledRequestID: UUID?
+
+    private var isFingerDrawingActive: Bool {
         isHandwritingMode && (handwritingController?.allowFingerDrawing == true)
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self, usesCenterSpine: usesCenterSpine)
+    private var isBusyTurning: Bool {
+        turnDirection != nil || isAnimating
     }
 
-    func makeUIViewController(context: Context) -> BookCurlContainerViewController {
-        let spineLocation: UIPageViewController.SpineLocation = usesCenterSpine ? .mid : .min
-        let pageVC = UIPageViewController(
-            transitionStyle: .pageCurl,
-            navigationOrientation: .horizontal,
-            options: [.spineLocation: NSNumber(value: spineLocation.rawValue)]
-        )
-        // Always enable double-sided so portrait mode also renders our theme-matched
-        // dark/warm paper backside instead of UIKit's bright washed-out default back.
-        pageVC.isDoubleSided = true
-        pageVC.dataSource = context.coordinator
-        pageVC.delegate = context.coordinator
-        pageVC.view.backgroundColor = .clear
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(proxy.size.width, 1)
+            let height = max(proxy.size.height, 1)
 
-        let containerVC = BookCurlContainerViewController(pageViewController: pageVC)
-        containerVC.loadViewIfNeeded()
+            ZStack {
+                if let direction = turnDirection {
+                    if usesCenterSpine {
+                        centerSpineTurnStage(
+                            direction: direction,
+                            progress: turnAmount,
+                            width: width,
+                            height: height
+                        )
+                    } else {
+                        singleLeafTurnStage(
+                            direction: direction,
+                            progress: turnAmount,
+                            width: width,
+                            height: height
+                        )
+                    }
+                } else {
+                    pageSlot(for: controller.currentPage, width: width, height: height)
 
-        let fingerOnly = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+                    if usesCenterSpine {
+                        centerSpineCrease(width: width, height: height)
+                    }
+                }
 
-        // Disable UIKit's built-in tap recognizer so we have exact control over
-        // tap zones (left/right curl, center chrome toggle, and annotation taps).
-        // Move UIKit's native curl pan onto containerVC.view (the ancestor of BOTH
-        // pageVC.view and the plain PKCanvasView overlay) and restrict it to `.direct`
-        // finger touches so Apple Pencil ALWAYS reaches PKCanvasView directly!
-        for recognizer in pageVC.gestureRecognizers {
-            if recognizer is UITapGestureRecognizer {
-                recognizer.isEnabled = false
-            } else if let pan = recognizer as? UIPanGestureRecognizer {
-                pan.allowedTouchTypes = fingerOnly
-                pan.addTarget(context.coordinator, action: #selector(Coordinator.observeNativePan(_:)))
-                pageVC.view.removeGestureRecognizer(pan)
-                containerVC.view.addGestureRecognizer(pan)
-                context.coordinator.nativePanRecognizer = pan
+                IOSReaderGestureAndPencilOverlay(
+                    currentPage: controller.currentPage,
+                    isReady: controller.isReady,
+                    isInteractionEnabled: isInteractionEnabled,
+                    isTransitioning: isBusyTurning,
+                    isFingerDrawingActive: isFingerDrawingActive,
+                    handwritingBookID: handwritingBookID,
+                    drawingStore: drawingStore,
+                    handwritingController: handwritingController,
+                    txtHandwritingMapProvider: txtHandwritingMapProvider,
+                    hasLongPressSelection: onLongPressSelection != nil,
+                    onPan: { event in
+                        handlePan(event, width: width)
+                    },
+                    onTap: { point in
+                        handleTap(at: point, width: width, height: height)
+                    },
+                    onLongPressSelection: onLongPressSelection,
+                    onPencilDrawingStarted: onPencilDrawingStarted
+                )
+                .frame(width: width, height: height)
+            }
+            .frame(width: width, height: height)
+            .clipped()
+            .onChange(of: width) { _, _ in
+                if isBusyTurning {
+                    cancelCurrentTurn()
+                }
+            }
+        }
+        .onChange(of: controller.request?.id) { _, _ in
+            handleRequestIfNeeded()
+        }
+        .onChange(of: controller.pageCount) { _, _ in
+            cancelCurrentTurn()
+        }
+        .onChange(of: controller.configurationToken) { _, _ in
+            lastHandledRequestID = controller.request?.id
+            cancelCurrentTurn()
+        }
+        .onChange(of: isInteractionEnabled) { _, enabled in
+            if !enabled {
+                cancelCurrentTurn()
+            }
+        }
+        .onChange(of: controller.currentPage) { _, _ in
+            if !isAnimating {
+                turnDirection = nil
+                turnAmount = 0
+            }
+        }
+        .onChange(of: isBusyTurning, initial: true) { _, busy in
+            if controller.isInteracting != busy {
+                controller.isInteracting = busy
+            }
+        }
+    }
+
+    // MARK: - Continuous Drag Physics (Pause-then-Release Continues Directly Forward)
+
+    private func handlePan(_ event: IOSPanEvent, width: CGFloat) {
+        guard isInteractionEnabled, controller.isReady, !isFingerDrawingActive else {
+            if isBusyTurning && !isAnimating {
+                snapBackCurrentTurn()
+            }
+            return
+        }
+
+        switch event.phase {
+        case .began:
+            guard !isAnimating else { return }
+            panPeakLeftX = min(0, event.translation.x)
+            panPeakRightX = max(0, event.translation.x)
+
+        case .changed:
+            guard !isAnimating else { return }
+            let tx = event.translation.x
+            panPeakLeftX = min(panPeakLeftX, tx)
+            panPeakRightX = max(panPeakRightX, tx)
+
+            let dragSpan = max(width * 0.42, 200)
+            if tx < -2 {
+                guard !controller.isLastPage else {
+                    turnDirection = nil
+                    turnAmount = 0
+                    return
+                }
+                turnDirection = .forward
+                turnAmount = min(max(Double(-tx / dragSpan), 0), 0.98)
+            } else if tx > 2 {
+                guard !controller.isFirstPage else {
+                    turnDirection = nil
+                    turnAmount = 0
+                    return
+                }
+                turnDirection = .backward
+                turnAmount = min(max(Double(tx / dragSpan), 0), 0.98)
+            } else {
+                turnAmount = 0
+            }
+
+        case .ended:
+            guard !isAnimating else { return }
+            let tx = event.translation.x
+            let vx = event.velocity.x
+
+            switch turnDirection {
+            case .forward:
+                // Only treat as cancel if user deliberately pulled back toward the start
+                // without crossing the midpoint; pausing after dragging forward continues directly!
+                let pulledBack = tx - panPeakLeftX
+                let intentionallyCancelled = pulledBack > 28 && (-tx) < width * 0.45
+                let wantsNext = !intentionallyCancelled && (
+                    tx <= -28 ||
+                    (vx <= -200 && tx <= -10) ||
+                    turnAmount >= 0.45
+                )
+                if wantsNext, !controller.isLastPage {
+                    finishTurn(to: controller.currentPage + 1)
+                } else {
+                    snapBackCurrentTurn()
+                }
+
+            case .backward:
+                let pulledBack = panPeakRightX - tx
+                let intentionallyCancelled = pulledBack > 28 && tx < width * 0.45
+                let wantsPrevious = !intentionallyCancelled && (
+                    tx >= 28 ||
+                    (vx >= 200 && tx >= 10) ||
+                    turnAmount >= 0.45
+                )
+                if wantsPrevious, !controller.isFirstPage {
+                    finishTurn(to: controller.currentPage - 1)
+                } else {
+                    snapBackCurrentTurn()
+                }
+
+            case nil:
+                // Fast flick that ended before .changed set turnDirection
+                if vx <= -240 && tx <= -12 && !controller.isLastPage {
+                    finishTurn(to: controller.currentPage + 1)
+                } else if vx >= 240 && tx >= 12 && !controller.isFirstPage {
+                    finishTurn(to: controller.currentPage - 1)
+                }
+            }
+
+            panPeakLeftX = 0
+            panPeakRightX = 0
+
+        case .cancelled:
+            panPeakLeftX = 0
+            panPeakRightX = 0
+            if !isAnimating {
+                snapBackCurrentTurn()
+            }
+        }
+    }
+
+    private func handleTap(at location: CGPoint, width: CGFloat, height: CGFloat) {
+        guard controller.isReady, isInteractionEnabled, !isFingerDrawingActive, !isBusyTurning else { return }
+        guard location.y > tapTopInset, location.y < height - tapBottomInset else { return }
+
+        if let onTapIntercept, onTapIntercept(location) {
+            return
+        }
+
+        let edgeWidth = width * 0.28
+        if location.x < edgeWidth {
+            guard !controller.isFirstPage else { return }
+            finishTurn(to: controller.currentPage - 1)
+        } else if location.x > width - edgeWidth {
+            guard !controller.isLastPage else { return }
+            finishTurn(to: controller.currentPage + 1)
+        } else {
+            onCenterTap()
+        }
+    }
+
+    private func handleRequestIfNeeded() {
+        guard isInteractionEnabled,
+              controller.isReady,
+              let request = controller.request,
+              request.id != lastHandledRequestID,
+              !isAnimating
+        else {
+            return
+        }
+        lastHandledRequestID = request.id
+        let target = min(max(request.target, 0), max(controller.pageCount - 1, 0))
+        guard target != controller.currentPage else { return }
+
+        if abs(target - controller.currentPage) == 1 {
+            finishTurn(to: target)
+        } else {
+            cancelCurrentTurn()
+            controller.setCurrentPage(target)
+            onPageCommitted(target)
+        }
+    }
+
+    private func finishTurn(to target: Int) {
+        guard isInteractionEnabled,
+              !isAnimating,
+              target >= 0,
+              target < controller.pageCount,
+              target != controller.currentPage
+        else {
+            return
+        }
+        let desiredDirection: BookTurnDirection = target > controller.currentPage ? .forward : .backward
+        let generation = turnGeneration
+        isAnimating = true
+
+        let needsStageMount = (turnDirection != desiredDirection)
+        if needsStageMount {
+            var mountTransaction = Transaction()
+            mountTransaction.disablesAnimations = true
+            withTransaction(mountTransaction) {
+                turnDirection = desiredDirection
+                turnAmount = 0
             }
         }
 
-        // Native long-press recognizer for TXT selection (fails immediately on > 8pt drag,
-        // so it NEVER blocks live page curling in the middle of the screen).
+        // Continue directly from current `turnAmount` to 1.0 with proportional remaining duration.
+        let remaining = max(0.18, 1 - turnAmount)
+        let baseDuration = usesCenterSpine ? 0.42 : 0.34
+        let duration = max(0.14, baseDuration * remaining)
+
+        let runAnimation = {
+            guard generation == turnGeneration else { return }
+            withAnimation(.timingCurve(0.22, 0.78, 0.25, 1.0, duration: duration)) {
+                turnAmount = 1
+            } completion: {
+                guard generation == turnGeneration else { return }
+                var resetTransaction = Transaction()
+                resetTransaction.disablesAnimations = true
+                withTransaction(resetTransaction) {
+                    controller.setCurrentPage(target)
+                    turnDirection = nil
+                    turnAmount = 0
+                    isAnimating = false
+                }
+                onPageCommitted(target)
+                Task { @MainActor in
+                    await Task.yield()
+                    handleRequestIfNeeded()
+                }
+            }
+        }
+
+        if needsStageMount {
+            Task { @MainActor in
+                await Task.yield()
+                runAnimation()
+            }
+        } else {
+            runAnimation()
+        }
+    }
+
+    private func snapBackCurrentTurn() {
+        guard turnDirection != nil else { return }
+        let generation = turnGeneration
+        isAnimating = true
+        let duration = max(0.14, 0.24 * max(0.35, turnAmount))
+        withAnimation(.snappy(duration: duration, extraBounce: 0.02)) {
+            turnAmount = 0
+        } completion: {
+            guard generation == turnGeneration else { return }
+            var resetTransaction = Transaction()
+            resetTransaction.disablesAnimations = true
+            withTransaction(resetTransaction) {
+                turnDirection = nil
+                turnAmount = 0
+                isAnimating = false
+            }
+        }
+    }
+
+    private func cancelCurrentTurn() {
+        turnGeneration &+= 1
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            turnDirection = nil
+            turnAmount = 0
+            isAnimating = false
+        }
+    }
+
+    // MARK: - Stage Builders
+
+    @ViewBuilder
+    private func centerSpineTurnStage(
+        direction: BookTurnDirection,
+        progress: Double,
+        width: CGFloat,
+        height: CGFloat
+    ) -> some View {
+        let halfWidth = width / 2
+        let isDark = colorScheme == .dark
+        let current = controller.currentPage
+
+        switch direction {
+        case .forward:
+            let next = current + 1
+            let hasNext = next < controller.pageCount
+            ZStack {
+                HStack(spacing: 0) {
+                    leftHalf(of: current, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(SpreadUnderShadowModifier(progress: progress, isFirstHalf: false, shadowAtTrailing: true, isDark: isDark))
+                    if hasNext {
+                        rightHalf(of: next, fullWidth: width, halfWidth: halfWidth, height: height)
+                            .modifier(SpreadUnderShadowModifier(progress: progress, isFirstHalf: true, shadowAtTrailing: false, isDark: isDark))
+                    } else {
+                        Color.clear.frame(width: halfWidth, height: height)
+                    }
+                }
+                centerSpineCrease(width: width, height: height)
+                if hasNext {
+                    rightHalf(of: current, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(CenterSpineLeafModifier(progress: progress, isLiftingLeaf: true, isRightSide: true, isDark: isDark))
+                        .position(x: halfWidth + halfWidth / 2, y: height / 2)
+                    leftHalf(of: next, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(CenterSpineLeafModifier(progress: progress, isLiftingLeaf: false, isRightSide: false, isDark: isDark))
+                        .position(x: halfWidth / 2, y: height / 2)
+                }
+            }
+        case .backward:
+            let previous = current - 1
+            let hasPrevious = previous >= 0
+            ZStack {
+                HStack(spacing: 0) {
+                    if hasPrevious {
+                        leftHalf(of: previous, fullWidth: width, halfWidth: halfWidth, height: height)
+                            .modifier(SpreadUnderShadowModifier(progress: progress, isFirstHalf: true, shadowAtTrailing: true, isDark: isDark))
+                    } else {
+                        Color.clear.frame(width: halfWidth, height: height)
+                    }
+                    rightHalf(of: current, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(SpreadUnderShadowModifier(progress: progress, isFirstHalf: false, shadowAtTrailing: false, isDark: isDark))
+                }
+                centerSpineCrease(width: width, height: height)
+                if hasPrevious {
+                    leftHalf(of: current, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(CenterSpineLeafModifier(progress: progress, isLiftingLeaf: true, isRightSide: false, isDark: isDark))
+                        .position(x: halfWidth / 2, y: height / 2)
+                    rightHalf(of: previous, fullWidth: width, halfWidth: halfWidth, height: height)
+                        .modifier(CenterSpineLeafModifier(progress: progress, isLiftingLeaf: false, isRightSide: true, isDark: isDark))
+                        .position(x: halfWidth + halfWidth / 2, y: height / 2)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func singleLeafTurnStage(
+        direction: BookTurnDirection,
+        progress: Double,
+        width: CGFloat,
+        height: CGFloat
+    ) -> some View {
+        let isDark = colorScheme == .dark
+        let current = controller.currentPage
+        switch direction {
+        case .forward:
+            let next = current + 1
+            ZStack {
+                if next < controller.pageCount {
+                    pageSlot(for: next, width: width, height: height)
+                }
+                pageSlot(for: current, width: width, height: height)
+                    .modifier(SingleLeafTurnModifier(liftAmount: progress, isDark: isDark))
+            }
+        case .backward:
+            let previous = current - 1
+            ZStack {
+                pageSlot(for: current, width: width, height: height)
+                if previous >= 0 {
+                    pageSlot(for: previous, width: width, height: height)
+                        .modifier(SingleLeafTurnModifier(liftAmount: 1 - progress, isDark: isDark))
+                }
+            }
+        }
+    }
+
+    private func leftHalf(of index: Int, fullWidth: CGFloat, halfWidth: CGFloat, height: CGFloat) -> some View {
+        pageSlot(for: index, width: fullWidth, height: height)
+            .frame(width: halfWidth, height: height, alignment: .leading)
+            .clipped()
+    }
+
+    private func rightHalf(of index: Int, fullWidth: CGFloat, halfWidth: CGFloat, height: CGFloat) -> some View {
+        pageSlot(for: index, width: fullWidth, height: height)
+            .frame(width: halfWidth, height: height, alignment: .trailing)
+            .clipped()
+    }
+
+    private func centerSpineCrease(width: CGFloat, height: CGFloat) -> some View {
+        let isDark = colorScheme == .dark
+        return ZStack {
+            LinearGradient(
+                colors: [
+                    .clear,
+                    Color.black.opacity(isDark ? 0.18 : 0.05),
+                    Color.black.opacity(isDark ? 0.30 : 0.11),
+                    Color.black.opacity(isDark ? 0.18 : 0.05),
+                    .clear
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 28, height: height)
+
+            Rectangle()
+                .fill(Color.black.opacity(isDark ? 0.34 : 0.08))
+                .frame(width: 0.5, height: height)
+        }
+        .position(x: width / 2, y: height / 2)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func pageSlot(for index: Int, width: CGFloat, height: CGFloat) -> some View {
+        if controller.isReady, index >= 0, index < controller.pageCount {
+            content(index)
+                .frame(width: width, height: height)
+                .id(index)
+        } else {
+            Color.clear.frame(width: width, height: height)
+        }
+    }
+}
+
+// MARK: - iOS / iPadOS Gesture & Native PencilKit Overlay
+
+private final class IOSReaderOverlayContainerView: UIView {
+    var onLayoutSubviews: (() -> Void)?
+    var onDidMoveToWindow: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayoutSubviews?()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            onDidMoveToWindow?()
+        }
+    }
+}
+
+private struct IOSReaderGestureAndPencilOverlay: UIViewRepresentable {
+    let currentPage: Int
+    let isReady: Bool
+    let isInteractionEnabled: Bool
+    let isTransitioning: Bool
+    let isFingerDrawingActive: Bool
+    let handwritingBookID: UUID?
+    let drawingStore: PDFDrawingStore?
+    let handwritingController: HandwritingToolController?
+    let txtHandwritingMapProvider: ((Int) -> TXTPageHandwritingMap?)?
+    let hasLongPressSelection: Bool
+    let onPan: (IOSPanEvent) -> Void
+    let onTap: (CGPoint) -> Void
+    let onLongPressSelection: ((PageLongPressPhase, CGPoint) -> Void)?
+    let onPencilDrawingStarted: (() -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> IOSReaderOverlayContainerView {
+        let container = IOSReaderOverlayContainerView(frame: .zero)
+        container.backgroundColor = .clear
+        container.isOpaque = false
+
+        let fingerOnly = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+
+        let pan = UIPanGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handlePan(_:))
+        )
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        pan.allowedTouchTypes = fingerOnly
+        pan.delegate = context.coordinator
+        container.addGestureRecognizer(pan)
+        context.coordinator.panRecognizer = pan
+
         let longPress = UILongPressGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleLongPress(_:))
@@ -398,10 +723,9 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         longPress.allowableMovement = 8
         longPress.cancelsTouchesInView = false
         longPress.allowedTouchTypes = fingerOnly
-        containerVC.view.addGestureRecognizer(longPress)
+        container.addGestureRecognizer(longPress)
         context.coordinator.longPressRecognizer = longPress
 
-        // Custom tap recognizer for edge curl, center chrome toggle, and annotation taps.
         let tap = UITapGestureRecognizer(
             target: context.coordinator,
             action: #selector(Coordinator.handleTap(_:))
@@ -409,43 +733,13 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         tap.cancelsTouchesInView = false
         tap.allowedTouchTypes = fingerOnly
         tap.require(toFail: longPress)
-        containerVC.view.addGestureRecognizer(tap)
-        context.coordinator.tapGestureRecognizer = tap
-
-        // Fallback swipe recognizers ONLY fire if UIKit's native pan fails
-        // (e.g., in landscape .mid if user starts slightly on the left half and flicks left).
-        let swipeLeft = UISwipeGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleFallbackSwipe(_:))
-        )
-        swipeLeft.direction = .left
-        swipeLeft.cancelsTouchesInView = false
-        swipeLeft.allowedTouchTypes = fingerOnly
-        if let nativePan = context.coordinator.nativePanRecognizer {
-            swipeLeft.require(toFail: nativePan)
-        }
-        containerVC.view.addGestureRecognizer(swipeLeft)
-        context.coordinator.fallbackSwipeLeft = swipeLeft
-
-        let swipeRight = UISwipeGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleFallbackSwipe(_:))
-        )
-        swipeRight.direction = .right
-        swipeRight.cancelsTouchesInView = false
-        swipeRight.allowedTouchTypes = fingerOnly
-        if let nativePan = context.coordinator.nativePanRecognizer {
-            swipeRight.require(toFail: nativePan)
-        }
-        containerVC.view.addGestureRecognizer(swipeRight)
-        context.coordinator.fallbackSwipeRight = swipeRight
+        tap.require(toFail: pan)
+        container.addGestureRecognizer(tap)
+        context.coordinator.tapRecognizer = tap
 
         #if canImport(PencilKit)
         if drawingStore != nil && handwritingBookID != nil {
-            // Plain TXTPencilCanvasView with ZERO hitTest override: Pencil touches always
-            // draw reliably on real iPad hardware, while finger gestures bubble cleanly to
-            // containerVC.view's finger-only recognizers (nativePan, tap, longPress, swipe).
-            let canvas = TXTPencilCanvasView(frame: containerVC.view.bounds)
+            let canvas = TXTPencilCanvasView(frame: container.bounds)
             canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             canvas.backgroundColor = .clear
             canvas.isOpaque = false
@@ -457,9 +751,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             canvas.drawingPolicy = .pencilOnly
             canvas.delegate = context.coordinator
             context.coordinator.disableInternalNonDrawingGestures(on: canvas)
-            // Host canvas as a sibling ABOVE pageVC.view so UIPageViewController's
-            // internal .mid-spine right page NEVER covers the right half of ink!
-            containerVC.view.addSubview(canvas)
+            container.addSubview(canvas)
             context.coordinator.canvasView = canvas
 
             let pencilDetector = UILongPressGestureRecognizer(
@@ -473,120 +765,62 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             pencilDetector.delaysTouchesEnded = false
             pencilDetector.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
             pencilDetector.delegate = context.coordinator
-            containerVC.view.addGestureRecognizer(pencilDetector)
+            container.addGestureRecognizer(pencilDetector)
             context.coordinator.pencilDetectorRecognizer = pencilDetector
         }
         #endif
 
-        context.coordinator.pageViewController = pageVC
+        context.coordinator.containerView = container
         let coordinatorRef = context.coordinator
-        containerVC.onLayoutSubviews = { [weak coordinatorRef] in
+        container.onLayoutSubviews = { [weak coordinatorRef] in
             #if canImport(PencilKit)
             coordinatorRef?.syncHandwritingCanvas(forceReload: false)
             #endif
         }
-        containerVC.onDidAppear = { [weak coordinatorRef] in
+        container.onDidMoveToWindow = { [weak coordinatorRef] in
             #if canImport(PencilKit)
-            coordinatorRef?.handleContainerDidAppear()
+            coordinatorRef?.handleDidMoveToWindow()
             #endif
         }
 
-        let initialControllers = context.coordinator.makeVisibleViewControllers(for: controller.currentPage)
-        pageVC.setViewControllers(initialControllers, direction: .forward, animated: false)
-        context.coordinator.lastConfigurationToken = controller.configurationToken
-        #if canImport(PencilKit)
-        context.coordinator.syncHandwritingCanvas(forceReload: true)
-        #endif
-        return containerVC
+        return container
     }
 
-    static func dismantleUIViewController(_ uiViewController: BookCurlContainerViewController, coordinator: Coordinator) {
-        uiViewController.onLayoutSubviews = nil
-        uiViewController.onDidAppear = nil
+    func updateUIView(_ uiView: IOSReaderOverlayContainerView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        coordinator.containerView = uiView
+
+        let canInteract = isInteractionEnabled && isReady
+        let canFlipAndTap = canInteract && !isFingerDrawingActive
+        coordinator.panRecognizer?.isEnabled = canFlipAndTap
+        coordinator.tapRecognizer?.isEnabled = canFlipAndTap
+        let allowLongPress = (canFlipAndTap || coordinator.isLongPressActive) && hasLongPressSelection
+        coordinator.longPressRecognizer?.isEnabled = allowLongPress
+
+        #if canImport(PencilKit)
+        coordinator.pencilDetectorRecognizer?.isEnabled = canInteract
+        coordinator.syncHandwritingCanvas(forceReload: false)
+        #endif
+    }
+
+    static func dismantleUIView(_ uiView: IOSReaderOverlayContainerView, coordinator: Coordinator) {
+        uiView.onLayoutSubviews = nil
+        uiView.onDidMoveToWindow = nil
         #if canImport(PencilKit)
         coordinator.flushCurrentTXTDrawing()
         #endif
     }
 
-    func updateUIViewController(_ containerVC: BookCurlContainerViewController, context: Context) {
-        let pageVC = containerVC.pageViewController
-        let coordinator = context.coordinator
-        coordinator.parent = self
-        coordinator.pageViewController = pageVC
-
-        let canInteract = isInteractionEnabled && controller.isReady
-        let canCurlAndTap = canInteract && !isFingerDrawingActive
-        coordinator.nativePanRecognizer?.isEnabled = canCurlAndTap
-        coordinator.tapGestureRecognizer?.isEnabled = canCurlAndTap
-        coordinator.fallbackSwipeLeft?.isEnabled = canCurlAndTap
-        coordinator.fallbackSwipeRight?.isEnabled = canCurlAndTap
-        // Keep longPress enabled while a long-press drag is actively running so .changed/.ended finish cleanly.
-        let allowLongPress = (canCurlAndTap || coordinator.isLongPressActive) && (onLongPressSelection != nil)
-        coordinator.longPressRecognizer?.isEnabled = allowLongPress
-
-        #if canImport(PencilKit)
-        coordinator.pencilDetectorRecognizer?.isEnabled = canInteract
-        #endif
-
-        // 1. Full reconfiguration (book loaded, font/layout changed, jump to annotation).
-        if coordinator.lastConfigurationToken != controller.configurationToken {
-            coordinator.lastConfigurationToken = controller.configurationToken
-            coordinator.lastHandledRequestID = controller.request?.id
-            coordinator.isTransitioning = false
-            coordinator.clearAssistState()
-            if controller.isInteracting {
-                controller.isInteracting = false
-            }
-
-            let target = min(max(controller.currentPage, 0), max(controller.pageCount - 1, 0))
-            let freshControllers = coordinator.makeVisibleViewControllers(for: target)
-            pageVC.setViewControllers(freshControllers, direction: .forward, animated: false)
-            #if canImport(PencilKit)
-            coordinator.syncHandwritingCanvas(forceReload: true)
-            #endif
-            return
-        }
-
-        // 2. Refresh visible page(s) in place (theme, annotations, selection, resize).
-        if !coordinator.isTransitioning,
-           let visibleVCs = pageVC.viewControllers as? [PageHostingController<PageContent>],
-           let firstVC = visibleVCs.first {
-            if firstVC.pageIndex == controller.currentPage {
-                for vc in visibleVCs {
-                    vc.updateContent(content(vc.pageIndex))
-                }
-            } else if controller.request == nil {
-                let synced = coordinator.makeVisibleViewControllers(for: controller.currentPage)
-                pageVC.setViewControllers(synced, direction: .forward, animated: false)
-            }
-        }
-
-        #if canImport(PencilKit)
-        coordinator.syncHandwritingCanvas(forceReload: false)
-        #endif
-
-        // 3. Programmatic page turn request (bottom bar buttons, keyboard arrows).
-        if let request = controller.request,
-           request.id != coordinator.lastHandledRequestID,
-           !coordinator.isTransitioning,
-           canInteract {
-            coordinator.lastHandledRequestID = request.id
-            let target = min(max(request.target, 0), max(controller.pageCount - 1, 0))
-            let animated = abs(target - controller.currentPage) == 1
-            coordinator.performProgrammaticTurn(to: target, animated: animated)
-        }
-    }
-
     @MainActor
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate {
-        var parent: BookCurlPager
-        let usesCenterSpine: Bool
-        weak var pageViewController: UIPageViewController?
-        weak var nativePanRecognizer: UIPanGestureRecognizer?
-        weak var tapGestureRecognizer: UITapGestureRecognizer?
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, PKCanvasViewDelegate {
+        var parent: IOSReaderGestureAndPencilOverlay
+        weak var containerView: UIView?
+        weak var panRecognizer: UIPanGestureRecognizer?
+        weak var tapRecognizer: UITapGestureRecognizer?
         weak var longPressRecognizer: UILongPressGestureRecognizer?
-        weak var fallbackSwipeLeft: UISwipeGestureRecognizer?
-        weak var fallbackSwipeRight: UISwipeGestureRecognizer?
+        var isLongPressActive = false
+
         #if canImport(PencilKit)
         weak var canvasView: PKCanvasView?
         weak var pencilDetectorRecognizer: UILongPressGestureRecognizer?
@@ -594,321 +828,72 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         private var loadedCanvasPageIndex: Int?
         private var loadedCanvasSize: CGSize = .zero
         private var loadedHandwritingMap: TXTPageHandwritingMap?
-        private var hasLoadedAfterAppear = false
+        private var hasLoadedAfterWindow = false
         private var lastUndoToken = 0
         private var lastRedoToken = 0
         private var lastClearToken = 0
         private var isApplyingCanvasProgrammaticChange = false
         #endif
-        var lastConfigurationToken: UUID?
-        var lastHandledRequestID: UUID?
-        var isTransitioning = false
-        var isLongPressActive = false
 
-        private var pendingAssistTranslation: CGPoint = .zero
-        private var pendingAssistVelocity: CGPoint = .zero
-        private var pendingAssistTimestamp: CFTimeInterval = 0
-        private var pendingTransitionDirection: Int = 0
-        private var pendingAssistPeakLeftX: CGFloat = 0
-        private var pendingAssistPeakRightX: CGFloat = 0
-        private var pendingAssistReversed = false
-
-        init(parent: BookCurlPager, usesCenterSpine: Bool) {
+        init(parent: IOSReaderGestureAndPencilOverlay) {
             self.parent = parent
-            self.usesCenterSpine = usesCenterSpine
         }
 
-        func clearAssistState() {
-            pendingAssistTranslation = .zero
-            pendingAssistVelocity = .zero
-            pendingAssistTimestamp = 0
-            pendingTransitionDirection = 0
-            pendingAssistPeakLeftX = 0
-            pendingAssistPeakRightX = 0
-            pendingAssistReversed = false
+        // MARK: - Gesture Handlers
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === panRecognizer,
+               let pan = gestureRecognizer as? UIPanGestureRecognizer,
+               let view = pan.view {
+                guard !isLongPressActive else { return false }
+                let vel = pan.velocity(in: view)
+                // Only capture mostly horizontal drags so vertical gestures don't hijack scrolling.
+                if abs(vel.y) > abs(vel.x) * 1.45 && abs(vel.x) < 12 {
+                    return false
+                }
+            }
+            return true
         }
 
-        func makeVisibleViewControllers(for index: Int) -> [UIViewController] {
-            let clamped = min(max(index, 0), max(parent.controller.pageCount - 1, 0))
-            if usesCenterSpine {
-                return [
-                    PageHostingController(pageIndex: clamped, slice: .left, content: parent.content(clamped)),
-                    PageHostingController(pageIndex: clamped, slice: .right, content: parent.content(clamped))
-                ]
-            } else {
-                return [
-                    PageHostingController(pageIndex: clamped, slice: .full, content: parent.content(clamped))
-                ]
-            }
-        }
-
-        func makeBacksideViewController(for index: Int) -> PageBacksideViewController {
-            let color = parent.pageBacksideColor ?? UIColor.systemBackground
-            return PageBacksideViewController(pageIndex: index, paperColor: color)
-        }
-
-        // MARK: - UIPageViewControllerDataSource
-
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            viewControllerBefore viewController: UIViewController
-        ) -> UIViewController? {
-            guard parent.controller.isReady,
-                  parent.isInteractionEnabled
-            else {
-                return nil
-            }
-
-            if usesCenterSpine {
-                guard let current = viewController as? PageHostingController<PageContent> else {
-                    return nil
-                }
-                switch current.slice {
-                case .right:
-                    return PageHostingController(
-                        pageIndex: current.pageIndex,
-                        slice: .left,
-                        content: parent.content(current.pageIndex)
-                    )
-                case .left:
-                    let prev = current.pageIndex - 1
-                    guard prev >= 0 else { return nil }
-                    return PageHostingController(
-                        pageIndex: prev,
-                        slice: .right,
-                        content: parent.content(prev)
-                    )
-                case .full:
-                    return nil
-                }
-            } else {
-                if let backside = viewController as? PageBacksideViewController {
-                    guard backside.pageIndex >= 0, backside.pageIndex < parent.controller.pageCount else {
-                        return nil
-                    }
-                    return PageHostingController(
-                        pageIndex: backside.pageIndex,
-                        slice: .full,
-                        content: parent.content(backside.pageIndex)
-                    )
-                }
-                guard let current = viewController as? PageHostingController<PageContent> else {
-                    return nil
-                }
-                let prev = current.pageIndex - 1
-                guard prev >= 0 else { return nil }
-                return makeBacksideViewController(for: prev)
-            }
-        }
-
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            viewControllerAfter viewController: UIViewController
-        ) -> UIViewController? {
-            guard parent.controller.isReady,
-                  parent.isInteractionEnabled
-            else {
-                return nil
-            }
-
-            if usesCenterSpine {
-                guard let current = viewController as? PageHostingController<PageContent> else {
-                    return nil
-                }
-                switch current.slice {
-                case .left:
-                    return PageHostingController(
-                        pageIndex: current.pageIndex,
-                        slice: .right,
-                        content: parent.content(current.pageIndex)
-                    )
-                case .right:
-                    let next = current.pageIndex + 1
-                    guard next < parent.controller.pageCount else { return nil }
-                    return PageHostingController(
-                        pageIndex: next,
-                        slice: .left,
-                        content: parent.content(next)
-                    )
-                case .full:
-                    return nil
-                }
-            } else {
-                if let backside = viewController as? PageBacksideViewController {
-                    let next = backside.pageIndex + 1
-                    guard next >= 0, next < parent.controller.pageCount else { return nil }
-                    return PageHostingController(
-                        pageIndex: next,
-                        slice: .full,
-                        content: parent.content(next)
-                    )
-                }
-                guard let current = viewController as? PageHostingController<PageContent> else {
-                    return nil
-                }
-                guard current.pageIndex + 1 < parent.controller.pageCount else { return nil }
-                return makeBacksideViewController(for: current.pageIndex)
-            }
-        }
-
-        // MARK: - UIPageViewControllerDelegate
-
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            willTransitionTo pendingViewControllers: [UIViewController]
-        ) {
-            isTransitioning = true
-            let current = parent.controller.currentPage
-            var detectedDirection = 0
-            for vc in pendingViewControllers {
-                if let host = vc as? PageHostingController<PageContent> {
-                    if host.pageIndex > current {
-                        detectedDirection = 1
-                        break
-                    } else if host.pageIndex < current {
-                        detectedDirection = -1
-                        break
-                    }
-                } else if let backside = vc as? PageBacksideViewController {
-                    detectedDirection = backside.pageIndex >= current ? 1 : -1
-                    break
-                }
-            }
-            pendingTransitionDirection = detectedDirection
-            if !parent.controller.isInteracting {
-                parent.controller.isInteracting = true
-            }
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
             #if canImport(PencilKit)
-            hideCanvasForCurlTransition(on: pageViewController)
+            if gestureRecognizer === pencilDetectorRecognizer || otherGestureRecognizer === pencilDetectorRecognizer {
+                return true
+            }
             #endif
+            return false
         }
 
-        func pageViewController(
-            _ pageViewController: UIPageViewController,
-            didFinishAnimating finished: Bool,
-            previousViewControllers: [UIViewController],
-            transitionCompleted completed: Bool
-        ) {
-            isTransitioning = false
-            if parent.controller.isInteracting {
-                parent.controller.isInteracting = false
-            }
-
-            if completed,
-               let visible = pageViewController.viewControllers?.first as? PageHostingController<PageContent> {
-                clearAssistState()
-                parent.controller.setCurrentPage(visible.pageIndex)
-                parent.onPageCommitted(visible.pageIndex)
-                #if canImport(PencilKit)
-                syncHandwritingCanvas(forceReload: false)
-                #endif
-                return
-            }
-
-            // If UIKit's default curl threshold snapped back a gentle intended swipe,
-            // complete the native page-curl cleanly.
-            if !completed {
-                maybeTriggerAssistTurn()
-                #if canImport(PencilKit)
-                if !isTransitioning {
-                    syncHandwritingCanvas(forceReload: false)
-                }
-                #endif
-            }
-        }
-
-        // MARK: - Passive Native Pan Observer & Fallback Swipe
-
-        @objc func observeNativePan(_ recognizer: UIPanGestureRecognizer) {
-            guard let view = recognizer.view ?? pageViewController?.view else { return }
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = recognizer.view else { return }
             let translation = recognizer.translation(in: view)
             let velocity = recognizer.velocity(in: view)
 
+            let phase: IOSPanEvent.Phase
             switch recognizer.state {
-            case .began:
-                pendingAssistPeakLeftX = min(0, translation.x)
-                pendingAssistPeakRightX = max(0, translation.x)
-                pendingAssistReversed = false
-                pendingAssistTranslation = translation
-                pendingAssistVelocity = velocity
-                pendingAssistTimestamp = CACurrentMediaTime()
-            case .changed, .ended:
-                pendingAssistPeakLeftX = min(pendingAssistPeakLeftX, translation.x)
-                pendingAssistPeakRightX = max(pendingAssistPeakRightX, translation.x)
-                if pendingTransitionDirection > 0, (translation.x - pendingAssistPeakLeftX) > 18 {
-                    pendingAssistReversed = true
-                } else if pendingTransitionDirection < 0, (pendingAssistPeakRightX - translation.x) > 18 {
-                    pendingAssistReversed = true
-                }
-                pendingAssistTranslation = translation
-                pendingAssistVelocity = velocity
-                pendingAssistTimestamp = CACurrentMediaTime()
-            default:
-                break
+            case .began: phase = .began
+            case .changed: phase = .changed
+            case .ended: phase = .ended
+            case .cancelled, .failed: phase = .cancelled
+            default: return
             }
+
+            parent.onPan(IOSPanEvent(phase: phase, translation: translation, velocity: velocity))
         }
 
-        @objc func handleFallbackSwipe(_ recognizer: UISwipeGestureRecognizer) {
-            guard recognizer.state == .ended,
-                  parent.controller.isReady,
-                  parent.isInteractionEnabled,
-                  !isTransitioning
-            else {
-                return
-            }
-
-            if recognizer.direction == .left, !parent.controller.isLastPage {
-                performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
-            } else if recognizer.direction == .right, !parent.controller.isFirstPage {
-                performProgrammaticTurn(to: parent.controller.currentPage - 1, animated: true)
-            }
+        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            parent.onTap(recognizer.location(in: view))
         }
-
-        private func maybeTriggerAssistTurn() {
-            let age = CACurrentMediaTime() - pendingAssistTimestamp
-            let translation = pendingAssistTranslation
-            let velocity = pendingAssistVelocity
-            let direction = pendingTransitionDirection
-            let didReverse = pendingAssistReversed
-            clearAssistState()
-
-            guard parent.controller.isReady,
-                  parent.isInteractionEnabled,
-                  !isTransitioning,
-                  !didReverse,
-                  direction != 0,
-                  age >= 0 && age < 0.75,
-                  abs(translation.x) > abs(translation.y) * 1.1
-            else {
-                return
-            }
-
-            // Strictly lock assist completion to the original curl direction:
-            // dragging forward and pulling back without lifting finger NEVER flips backward.
-            if direction > 0 {
-                let wantsNext =
-                    (translation.x <= -32 && velocity.x <= 40) ||
-                    (velocity.x <= -220 && translation.x <= -14)
-                if wantsNext, !parent.controller.isLastPage {
-                    performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
-                }
-            } else if direction < 0 {
-                let wantsPrevious =
-                    (translation.x >= 32 && velocity.x >= -40) ||
-                    (velocity.x >= 220 && translation.x >= 14)
-                if wantsPrevious, !parent.controller.isFirstPage {
-                    performProgrammaticTurn(to: parent.controller.currentPage - 1, animated: true)
-                }
-            }
-        }
-
-        // MARK: - Native Long-Press Text Selection & Tap Handling
 
         @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard let view = recognizer.view ?? pageViewController?.view,
+            guard let view = recognizer.view,
                   let onLongPressSelection = parent.onLongPressSelection,
-                  parent.controller.isReady,
-                  !isTransitioning
+                  parent.isReady,
+                  !parent.isTransitioning
             else {
                 return
             }
@@ -931,119 +916,12 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             }
         }
 
-        @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
-            guard recognizer.state == .ended,
-                  let view = recognizer.view ?? pageViewController?.view,
-                  parent.controller.isReady,
-                  parent.isInteractionEnabled,
-                  !isTransitioning
-            else {
-                return
-            }
-
-            let location = recognizer.location(in: view)
-            let width = view.bounds.width
-            let height = view.bounds.height
-            guard location.y > parent.tapTopInset,
-                  location.y < height - parent.tapBottomInset
-            else {
-                return
-            }
-
-            if let onTapIntercept = parent.onTapIntercept, onTapIntercept(location) {
-                return
-            }
-
-            let edgeWidth = width * 0.28
-            if location.x < edgeWidth {
-                guard !parent.controller.isFirstPage else { return }
-                performProgrammaticTurn(to: parent.controller.currentPage - 1, animated: true)
-            } else if location.x > width - edgeWidth {
-                guard !parent.controller.isLastPage else { return }
-                performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
-            } else {
-                parent.onCenterTap()
-            }
-        }
-
-        func performProgrammaticTurn(to target: Int, animated: Bool) {
-            guard let pageVC = pageViewController,
-                  !isTransitioning,
-                  target >= 0,
-                  target < parent.controller.pageCount,
-                  target != parent.controller.currentPage
-            else {
-                return
-            }
-
-            let direction: UIPageViewController.NavigationDirection =
-                target > parent.controller.currentPage ? .forward : .reverse
-            let targetVCs: [UIViewController]
-            if usesCenterSpine {
-                targetVCs = makeVisibleViewControllers(for: target)
-            } else if animated {
-                // UIKit requires [front, back] for animated double-sided single-spine curl.
-                let front = PageHostingController(
-                    pageIndex: target,
-                    slice: .full,
-                    content: parent.content(target)
-                )
-                let backIndex = direction == .forward ? parent.controller.currentPage : target
-                let back = makeBacksideViewController(for: backIndex)
-                targetVCs = [front, back]
-            } else {
-                targetVCs = makeVisibleViewControllers(for: target)
-            }
-
-            isTransitioning = true
-            if !parent.controller.isInteracting {
-                parent.controller.isInteracting = true
-            }
-            #if canImport(PencilKit)
-            hideCanvasForCurlTransition(on: pageVC)
-            #endif
-
-            pageVC.setViewControllers(targetVCs, direction: direction, animated: animated) { [weak self] finished in
-                guard let self else { return }
-                self.isTransitioning = false
-                if self.parent.controller.isInteracting {
-                    self.parent.controller.isInteracting = false
-                }
-                if finished {
-                    self.parent.controller.setCurrentPage(target)
-                    self.parent.onPageCommitted(target)
-                }
-                #if canImport(PencilKit)
-                self.syncHandwritingCanvas(forceReload: false)
-                #endif
-            }
-        }
-
         // MARK: - Native PencilKit Handwriting for TXT Pages
 
         #if canImport(PencilKit)
-        func gestureRecognizer(
-            _ gestureRecognizer: UIGestureRecognizer,
-            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-        ) -> Bool {
-            if gestureRecognizer === pencilDetectorRecognizer || otherGestureRecognizer === pencilDetectorRecognizer {
-                return true
-            }
-            return false
-        }
-
         @objc func handlePencilContact(_ recognizer: UILongPressGestureRecognizer) {
             if recognizer.state == .began {
                 parent.onPencilDrawingStarted?()
-            }
-        }
-
-        private func hideCanvasForCurlTransition(on pageVC: UIPageViewController) {
-            canvasView?.isHidden = true
-            if let visibleVCs = pageVC.viewControllers as? [PageHostingController<PageContent>] {
-                for vc in visibleVCs {
-                    vc.updateContent(parent.content(vc.pageIndex))
-                }
             }
         }
 
@@ -1076,15 +954,15 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             stripNonDrawingRecognizers(in: canvas)
         }
 
-        func handleContainerDidAppear() {
-            let needsInitialReload = !hasLoadedAfterAppear
-            hasLoadedAfterAppear = true
+        func handleDidMoveToWindow() {
+            let needsInitialReload = !hasLoadedAfterWindow
+            hasLoadedAfterWindow = true
             syncHandwritingCanvas(forceReload: needsInitialReload)
         }
 
         func syncHandwritingCanvas(forceReload: Bool) {
             guard let canvas = canvasView,
-                  let pageVC = pageViewController,
+                  let container = containerView,
                   let bookID = parent.handwritingBookID,
                   let store = parent.drawingStore,
                   let controller = parent.handwritingController
@@ -1092,28 +970,25 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 return
             }
 
-            let viewSize = pageVC.view.bounds.size
+            let viewSize = container.bounds.size
             guard viewSize.width > 1, viewSize.height > 1 else { return }
 
             disableInternalNonDrawingGestures(on: canvas)
 
-            let canDraw = parent.isInteractionEnabled && parent.controller.isReady && !isTransitioning
+            let canDraw = parent.isInteractionEnabled && parent.isReady && !parent.isTransitioning
             canvas.isUserInteractionEnabled = canDraw
-            canvas.isHidden = isTransitioning || !parent.controller.isReady
-            if let superview = canvas.superview {
-                superview.bringSubviewToFront(canvas)
-            }
+            canvas.isHidden = parent.isTransitioning || !parent.isReady
+            container.bringSubviewToFront(canvas)
 
             let desiredPolicy: PKCanvasViewDrawingPolicy = parent.isFingerDrawingActive ? .anyInput : .pencilOnly
             if canvas.drawingPolicy != desiredPolicy {
                 canvas.drawingPolicy = desiredPolicy
             }
 
-            let pageIdx = parent.controller.currentPage
+            let pageIdx = parent.currentPage
             let currentMap = parent.txtHandwritingMapProvider?(pageIdx)
             let inkScale = max(0.5, currentMap?.inkScale ?? 1.0)
 
-            // Apply ink/eraser tool (scaled proportionally in landscape two-column view)
             let uiColor = UIColor(
                 red: CGFloat((controller.inkColor.hex >> 16) & 0xFF) / 255,
                 green: CGFloat((controller.inkColor.hex >> 8) & 0xFF) / 255,
@@ -1145,7 +1020,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                         store: store
                     )
                 }
-                canvas.frame = pageVC.view.bounds
+                canvas.frame = container.bounds
                 canvas.contentSize = viewSize
                 loadTXTDrawing(
                     into: canvas,
@@ -1158,7 +1033,6 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 )
             }
 
-            // Undo / Redo / Clear tokens
             if lastUndoToken != controller.undoToken {
                 lastUndoToken = controller.undoToken
                 canvas.undoManager?.undo()
@@ -1276,7 +1150,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             else {
                 return
             }
-            let pageIdx = parent.controller.currentPage
+            let pageIdx = parent.currentPage
             let size = loadedCanvasSize.width > 1 ? loadedCanvasSize : canvasView.bounds.size
             let map = loadedHandwritingMap ?? parent.txtHandwritingMapProvider?(pageIdx)
             persistTXTDrawing(
@@ -1314,24 +1188,21 @@ private struct MacBookFlipPager<PageContent: View>: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private enum TurnDirection {
-        case forward
-        case backward
-    }
-
     private enum ScrollAxis {
         case undecided
         case horizontal
         case vertical
     }
 
-    @State private var turnDirection: TurnDirection?
+    @State private var turnDirection: BookTurnDirection?
     @State private var turnAmount: Double = 0
     @State private var isAnimating = false
     @State private var turnGeneration = 0
     @State private var scrollAxis: ScrollAxis = .undecided
     @State private var scrollAccumX: CGFloat = 0
     @State private var scrollAccumY: CGFloat = 0
+    @State private var scrollPeakLeftX: CGFloat = 0
+    @State private var scrollPeakRightX: CGFloat = 0
     @State private var scrollLastDeltaX: CGFloat = 0
     @State private var scrollCommittedTurn = false
     @State private var lastDiscreteWheelTime: CFTimeInterval = 0
@@ -1419,7 +1290,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
 
     @ViewBuilder
     private func centerSpineTurnStage(
-        direction: TurnDirection,
+        direction: BookTurnDirection,
         progress: Double,
         width: CGFloat,
         height: CGFloat
@@ -1482,7 +1353,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
 
     @ViewBuilder
     private func singleLeafTurnStage(
-        direction: TurnDirection,
+        direction: BookTurnDirection,
         progress: Double,
         width: CGFloat,
         height: CGFloat
@@ -1566,6 +1437,8 @@ private struct MacBookFlipPager<PageContent: View>: View {
                 scrollAxis = .undecided
                 scrollAccumX = 0
                 scrollAccumY = 0
+                scrollPeakLeftX = 0
+                scrollPeakRightX = 0
                 scrollLastDeltaX = 0
                 scrollCommittedTurn = false
             }
@@ -1577,6 +1450,8 @@ private struct MacBookFlipPager<PageContent: View>: View {
 
             scrollAccumX += event.deltaX
             scrollAccumY += event.deltaY
+            scrollPeakLeftX = min(scrollPeakLeftX, scrollAccumX)
+            scrollPeakRightX = max(scrollPeakRightX, scrollAccumX)
             if abs(event.deltaX) > 0.1 {
                 scrollLastDeltaX = event.deltaX
             }
@@ -1594,8 +1469,10 @@ private struct MacBookFlipPager<PageContent: View>: View {
                 guard !isAnimating else { return }
                 if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
                     let threshold = max(28, width * 0.05)
-                    let wantsNext = scrollAccumX < -threshold || (scrollAccumX < -12 && scrollLastDeltaX < -7)
-                    let wantsPrevious = scrollAccumX > threshold || (scrollAccumX > 12 && scrollLastDeltaX > 7)
+                    let forwardCancelled = (scrollAccumX - scrollPeakLeftX) > 28 && (-scrollAccumX) < width * 0.25
+                    let backwardCancelled = (scrollPeakRightX - scrollAccumX) > 28 && scrollAccumX < width * 0.25
+                    let wantsNext = !forwardCancelled && (scrollAccumX < -threshold || (scrollAccumX < -12 && scrollLastDeltaX < -7))
+                    let wantsPrevious = !backwardCancelled && (scrollAccumX > threshold || (scrollAccumX > 12 && scrollLastDeltaX > 7))
                     if wantsNext, !controller.isLastPage {
                         finishTurn(to: controller.currentPage + 1)
                     } else if wantsPrevious, !controller.isFirstPage {
@@ -1606,6 +1483,8 @@ private struct MacBookFlipPager<PageContent: View>: View {
                     scrollAxis = .undecided
                     scrollAccumX = 0
                     scrollAccumY = 0
+                    scrollPeakLeftX = 0
+                    scrollPeakRightX = 0
                     scrollLastDeltaX = 0
                 } else {
                     let dragSpan = max(width * 0.28, 160)
@@ -1616,7 +1495,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
                             return
                         }
                         turnDirection = .forward
-                        turnAmount = min(max(Double(-scrollAccumX / dragSpan), 0), 1)
+                        turnAmount = min(max(Double(-scrollAccumX / dragSpan), 0), 0.98)
                     } else if scrollAccumX > 0 {
                         guard !controller.isFirstPage else {
                             turnDirection = nil
@@ -1624,7 +1503,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
                             return
                         }
                         turnDirection = .backward
-                        turnAmount = min(max(Double(scrollAccumX / dragSpan), 0), 1)
+                        turnAmount = min(max(Double(scrollAccumX / dragSpan), 0), 0.98)
                     }
                 }
 
@@ -1643,6 +1522,8 @@ private struct MacBookFlipPager<PageContent: View>: View {
                     scrollAxis = .undecided
                     scrollAccumX = 0
                     scrollAccumY = 0
+                    scrollPeakLeftX = 0
+                    scrollPeakRightX = 0
                     scrollCommittedTurn = false
                 }
 
@@ -1653,6 +1534,8 @@ private struct MacBookFlipPager<PageContent: View>: View {
                     }
                     scrollAccumX = 0
                     scrollAccumY = 0
+                    scrollPeakLeftX = 0
+                    scrollPeakRightX = 0
                 }
             }
         } else {
@@ -1696,7 +1579,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
 
     private func finishTurn(to target: Int) {
         guard isInteractionEnabled, !isAnimating, target >= 0, target < controller.pageCount, target != controller.currentPage else { return }
-        let desiredDirection: TurnDirection = target > controller.currentPage ? .forward : .backward
+        let desiredDirection: BookTurnDirection = target > controller.currentPage ? .forward : .backward
         let generation = turnGeneration
         isAnimating = true
         let needsStageMount = (turnDirection != desiredDirection)
@@ -1708,7 +1591,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
                 turnAmount = 0
             }
         }
-        let duration = max(0.18, (usesCenterSpine ? 0.44 : 0.36) * max(0.25, 1 - turnAmount))
+        let duration = max(0.16, (usesCenterSpine ? 0.44 : 0.36) * max(0.22, 1 - turnAmount))
         let runAnimation = {
             guard generation == turnGeneration else { return }
             withAnimation(.timingCurve(0.22, 0.78, 0.25, 1.0, duration: duration)) {
@@ -1769,6 +1652,9 @@ private struct MacBookFlipPager<PageContent: View>: View {
         }
     }
 }
+#endif
+
+// MARK: - Shared Cross-Platform 3D Book-Turn Visual Modifiers
 
 private struct CenterSpineLeafModifier: ViewModifier, Animatable {
     var progress: Double
@@ -1850,6 +1736,7 @@ private struct SingleLeafTurnModifier: ViewModifier, Animatable {
         let edgeShade = Color.black.opacity((isDark ? 0.36 : 0.22) * phase)
         let spineShade = Color.black.opacity((isDark ? 0.20 : 0.10) * phase)
         let highlight = Color.white.opacity((isDark ? 0.06 : 0.14) * sin(phase * .pi))
+        let tailOpacity = phase > 0.92 ? max(0, 1 - (phase - 0.92) / 0.08) : 1.0
 
         return content
             .overlay {
@@ -1858,8 +1745,8 @@ private struct SingleLeafTurnModifier: ViewModifier, Animatable {
                         .allowsHitTesting(false)
                 }
             }
-            .rotation3DEffect(.degrees(-92 * phase), axis: (x: 0, y: 1, z: 0), anchor: .leading, anchorZ: 0, perspective: 0.38)
+            .rotation3DEffect(.degrees(-94 * phase), axis: (x: 0, y: 1, z: 0), anchor: .leading, anchorZ: 0, perspective: 0.36)
             .shadow(color: .black.opacity(phase > 0.01 ? (isDark ? 0.42 : 0.22) * (1 - phase * 0.35) : 0), radius: 22, x: 10, y: 0)
+            .opacity(tailOpacity)
     }
 }
-#endif

@@ -661,7 +661,7 @@ struct LLMProviderEditorView: View {
         }
     }
 
-    private func fieldBlock<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+    private func fieldBlock<Content: View>(title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))

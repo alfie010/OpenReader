@@ -1516,6 +1516,7 @@ struct BindNotePickerSheet: View {
         case existing = "已有笔记"
         case create = "新建笔记"
         var id: String { rawValue }
+        var title: String { L10n.tr(rawValue) }
     }
 
     init(
@@ -1558,7 +1559,7 @@ struct BindNotePickerSheet: View {
 
                 Picker("模式", selection: $mode) {
                     ForEach(PickerMode.allCases) { item in
-                        Text(item.rawValue).tag(item)
+                        Text(item.title).tag(item)
                     }
                 }
                 .pickerStyle(.segmented)

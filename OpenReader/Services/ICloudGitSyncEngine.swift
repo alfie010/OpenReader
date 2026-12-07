@@ -20,9 +20,9 @@ nonisolated enum SyncMode: String, Codable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .incremental: "增量同步"
-        case .fullPush: "全量推送"
-        case .fullPull: "全量拉取"
+        case .incremental: L10n.tr("增量同步")
+        case .fullPush: L10n.tr("全量推送")
+        case .fullPull: L10n.tr("全量拉取")
         }
     }
 }
@@ -101,7 +101,7 @@ nonisolated struct WorkingTreeDiffSummary: Equatable, Sendable {
     }
 
     var badgeText: String {
-        guard hasChanges else { return "工作区干净" }
+        guard hasChanges else { return L10n.tr("工作区干净") }
         var parts: [String] = []
         if added > 0 { parts.append("+\(added)") }
         if modified > 0 { parts.append("~\(modified)") }
@@ -124,9 +124,9 @@ nonisolated enum ICloudSyncBackendInfo: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .unavailable: "未绑定 iCloud 同步目录"
-        case .ubiquityContainer(let name): "iCloud 原生容器（\(name)）"
-        case .iCloudDriveFolder(let name): "iCloud 云盘 · \(name)"
+        case .unavailable: L10n.tr("未绑定 iCloud 同步目录")
+        case .ubiquityContainer(let name): L10n.fmt("iCloud 原生容器（%@）", name)
+        case .iCloudDriveFolder(let name): L10n.fmt("iCloud 云盘 · %@", name)
         }
     }
 }
@@ -154,17 +154,17 @@ nonisolated enum ICloudGitSyncError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .repositoryNotConfigured:
-            return "尚未配置 iCloud 同步仓库。请先在下方选择一个 iCloud 云盘目录，或在 Xcode 中开启 iCloud Documents 能力。"
+            return L10n.tr("尚未配置 iCloud 同步仓库。请先在下方选择一个 iCloud 云盘目录，或在 Xcode 中开启 iCloud Documents 能力。")
         case .bookmarkAccessDenied:
-            return "无法访问已绑定的 iCloud 目录，请重新选择同步目录。"
+            return L10n.tr("无法访问已绑定的 iCloud 目录，请重新选择同步目录。")
         case .remoteHeadMissing:
-            return "云端仓库尚无任何提交记录，请先在已有数据的设备上执行一次「增量同步」或「全量推送」。"
+            return L10n.tr("云端仓库尚无任何提交记录，请先在已有数据的设备上执行一次「增量同步」或「全量推送」。")
         case .remoteCommitMissing(let id):
-            return "云端提交对象尚未下载完成（\(String(id.prefix(7)))），请稍候重试。"
+            return L10n.fmt("云端提交对象尚未下载完成（%@），请稍候重试。", String(id.prefix(7)))
         case .remoteBlobMissing(let sha):
-            return "云端数据块尚未下载完成（\(String(sha.prefix(8)))），请确认 iCloud 网络正常后重试。"
+            return L10n.fmt("云端数据块尚未下载完成（%@），请确认 iCloud 网络正常后重试。", String(sha.prefix(8)))
         case .fileOperationFailed(let msg):
-            return "同步读写失败：\(msg)"
+            return L10n.fmt("同步读写失败：%@", msg)
         }
     }
 }
@@ -1510,28 +1510,28 @@ nonisolated private enum ICloudGitSyncWorker {
 
     private static func formatCommitSummary(mode: SyncMode, stats: SyncCommitStats) -> String {
         var parts: [String] = []
-        if stats.added > 0 { parts.append("+\(stats.added) 新增") }
-        if stats.modified > 0 { parts.append("~\(stats.modified) 更新") }
-        if stats.deleted > 0 { parts.append("-\(stats.deleted) 删除") }
-        if stats.mergedConflicts > 0 { parts.append("\(stats.mergedConflicts) 合并") }
+        if stats.added > 0 { parts.append(L10n.fmt("+%lld 新增", stats.added)) }
+        if stats.modified > 0 { parts.append(L10n.fmt("~%lld 更新", stats.modified)) }
+        if stats.deleted > 0 { parts.append(L10n.fmt("-%lld 删除", stats.deleted)) }
+        if stats.mergedConflicts > 0 { parts.append(L10n.fmt("%lld 合并", stats.mergedConflicts)) }
         if parts.isEmpty {
-            return "\(mode.title)快照"
+            return L10n.fmt("%@快照", mode.title)
         }
-        return "\(mode.title)（\(parts.joined(separator: " · "))）"
+        return L10n.fmt("%@（%@）", mode.title, parts.joined(separator: " · "))
     }
 
     private static func formatOutcomeMessage(mode: SyncMode, stats: SyncCommitStats, commitID: String?) -> String {
         let short = commitID.map { " · #\($0.prefix(7))" } ?? ""
         if stats.totalChangedFiles == 0 && stats.uploadedBlobs == 0 && stats.downloadedBlobs == 0 {
-            return "已是最新版本，无需传输\(short)"
+            return L10n.fmt("已是最新版本，无需传输%@", short)
         }
         let byteText = ByteCountFormatter.string(fromByteCount: stats.transferredBytes, countStyle: .file)
         var detail: [String] = []
-        if stats.uploadedBlobs > 0 { detail.append("上传 \(stats.uploadedBlobs) 块") }
-        if stats.downloadedBlobs > 0 { detail.append("下载 \(stats.downloadedBlobs) 块") }
-        if stats.deleted > 0 { detail.append("清理 \(stats.deleted) 项") }
-        if stats.mergedConflicts > 0 { detail.append("智能合并 \(stats.mergedConflicts) 处") }
-        let suffix = detail.isEmpty ? "" : "（\(detail.joined(separator: "，"))，\(byteText)）"
-        return "\(mode.title)完成\(suffix)\(short)"
+        if stats.uploadedBlobs > 0 { detail.append(L10n.fmt("上传 %lld 块", stats.uploadedBlobs)) }
+        if stats.downloadedBlobs > 0 { detail.append(L10n.fmt("下载 %lld 块", stats.downloadedBlobs)) }
+        if stats.deleted > 0 { detail.append(L10n.fmt("清理 %lld 项", stats.deleted)) }
+        if stats.mergedConflicts > 0 { detail.append(L10n.fmt("智能合并 %lld 处", stats.mergedConflicts)) }
+        let suffix = detail.isEmpty ? "" : L10n.fmt("（%@，%@）", detail.joined(separator: L10n.tr("，")), byteText)
+        return L10n.fmt("%@完成%@%@", mode.title, suffix, short)
     }
 }

@@ -456,7 +456,7 @@ enum TextLoadingError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedEncoding:
-            "无法识别这个文本文件的编码。请将文件另存为 UTF-8 后重试。"
+            L10n.tr("无法识别这个文本文件的编码。请将文件另存为 UTF-8 后重试。")
         }
     }
 }

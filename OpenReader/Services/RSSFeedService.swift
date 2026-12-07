@@ -9,13 +9,13 @@ nonisolated enum RSSFeedServiceError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidURL(let url):
-            return "订阅地址无效：\(url)"
+            return L10n.fmt("订阅地址无效：%@", url)
         case .httpError(let code):
-            return "无法拉取订阅源（HTTP \(code)）"
+            return L10n.fmt("无法拉取订阅源（HTTP %lld）", code)
         case .invalidFeedFormat:
-            return "未能识别有效的 RSS / Atom / JSON Feed 格式，请检查链接是否正确。"
+            return L10n.tr("未能识别有效的 RSS / Atom / JSON Feed 格式，请检查链接是否正确。")
         case .networkError(let msg):
-            return "网络请求失败：\(msg)"
+            return L10n.fmt("网络请求失败：%@", msg)
         }
     }
 }

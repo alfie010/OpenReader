@@ -11,8 +11,8 @@ enum FloatingNoteContextBadge: Equatable {
 
     var label: String {
         switch self {
-        case .wholeBook: "整书笔记"
-        case .annotation: "标注笔记"
+        case .wholeBook: L10n.tr("整书笔记")
+        case .annotation: L10n.tr("标注笔记")
         }
     }
 

@@ -12,21 +12,21 @@ nonisolated enum NotePaperTemplate: String, Codable, CaseIterable, Identifiable,
 
     var title: String {
         switch self {
-        case .blank: "空白纸"
-        case .lined: "横线纸"
-        case .grid: "方格纸"
-        case .dotGrid: "点阵纸"
-        case .cornell: "康奈尔"
+        case .blank: L10n.tr("空白纸")
+        case .lined: L10n.tr("横线纸")
+        case .grid: L10n.tr("方格纸")
+        case .dotGrid: L10n.tr("点阵纸")
+        case .cornell: L10n.tr("康奈尔")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .blank: "自由涂写与草图"
-        case .lined: "适合长文与摘录"
-        case .grid: "公式推导与图表"
-        case .dotGrid: "轻盈对齐与手账"
-        case .cornell: "线索、笔记与总结"
+        case .blank: L10n.tr("自由涂写与草图")
+        case .lined: L10n.tr("适合长文与摘录")
+        case .grid: L10n.tr("公式推导与图表")
+        case .dotGrid: L10n.tr("轻盈对齐与手账")
+        case .cornell: L10n.tr("线索、笔记与总结")
         }
     }
 
@@ -52,11 +52,11 @@ nonisolated enum NotePaperTone: String, Codable, CaseIterable, Identifiable, Has
 
     var title: String {
         switch self {
-        case .ivory: "素白"
-        case .warmCream: "暖米"
-        case .kraft: "牛皮"
-        case .sage: "青笺"
-        case .nightSlate: "夜墨"
+        case .ivory: L10n.tr("素白")
+        case .warmCream: L10n.tr("暖米")
+        case .kraft: L10n.tr("牛皮")
+        case .sage: L10n.tr("青笺")
+        case .nightSlate: L10n.tr("夜墨")
         }
     }
 

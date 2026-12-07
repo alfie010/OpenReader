@@ -200,48 +200,50 @@ struct RSSPresetFeed: Identifiable, Hashable {
     let feedURL: String
     let accentHex: UInt32
 
-    static let curated: [RSSPresetFeed] = [
-        RSSPresetFeed(
-            id: "arxiv-ai",
-            title: "arXiv cs.AI",
-            subtitle: "人工智能最新预印本论文",
-            feedURL: "https://rss.arxiv.org/rss/cs.AI",
-            accentHex: 0x36556B
-        ),
-        RSSPresetFeed(
-            id: "arxiv-ro",
-            title: "arXiv cs.RO",
-            subtitle: "机器人与具身智能最新论文",
-            feedURL: "https://rss.arxiv.org/rss/cs.RO",
-            accentHex: 0x486A54
-        ),
-        RSSPresetFeed(
-            id: "hn",
-            title: "Hacker News",
-            subtitle: "技术与创业精选热榜",
-            feedURL: "https://hnrss.org/frontpage",
-            accentHex: 0xB55A38
-        ),
-        RSSPresetFeed(
-            id: "ruanyifeng",
-            title: "阮一峰的网络日志",
-            subtitle: "科技爱好者周刊与技术随笔",
-            feedURL: "https://www.ruanyifeng.com/blog/atom.xml",
-            accentHex: 0x7D4353
-        ),
-        RSSPresetFeed(
-            id: "sspai",
-            title: "少数派",
-            subtitle: "数字生活、效率工具与深度评测",
-            feedURL: "https://sspai.com/feed",
-            accentHex: 0xA67834
-        ),
-        RSSPresetFeed(
-            id: "simon",
-            title: "Simon Willison's Weblog",
-            subtitle: "LLM 工程实践与开源动态",
-            feedURL: "https://simonwillison.net/atom/everything/",
-            accentHex: 0x4E5166
-        )
-    ]
+    static var curated: [RSSPresetFeed] {
+        [
+            RSSPresetFeed(
+                id: "arxiv-ai",
+                title: "arXiv cs.AI",
+                subtitle: L10n.tr("人工智能最新预印本论文"),
+                feedURL: "https://rss.arxiv.org/rss/cs.AI",
+                accentHex: 0x36556B
+            ),
+            RSSPresetFeed(
+                id: "arxiv-ro",
+                title: "arXiv cs.RO",
+                subtitle: L10n.tr("机器人与具身智能最新论文"),
+                feedURL: "https://rss.arxiv.org/rss/cs.RO",
+                accentHex: 0x486A54
+            ),
+            RSSPresetFeed(
+                id: "hn",
+                title: "Hacker News",
+                subtitle: L10n.tr("技术与创业精选热榜"),
+                feedURL: "https://hnrss.org/frontpage",
+                accentHex: 0xB55A38
+            ),
+            RSSPresetFeed(
+                id: "ruanyifeng",
+                title: "阮一峰的网络日志",
+                subtitle: L10n.tr("科技爱好者周刊与技术随笔"),
+                feedURL: "https://www.ruanyifeng.com/blog/atom.xml",
+                accentHex: 0x7D4353
+            ),
+            RSSPresetFeed(
+                id: "sspai",
+                title: "少数派",
+                subtitle: L10n.tr("数字生活、效率工具与深度评测"),
+                feedURL: "https://sspai.com/feed",
+                accentHex: 0xA67834
+            ),
+            RSSPresetFeed(
+                id: "simon",
+                title: "Simon Willison's Weblog",
+                subtitle: L10n.tr("LLM 工程实践与开源动态"),
+                feedURL: "https://simonwillison.net/atom/everything/",
+                accentHex: 0x4E5166
+            )
+        ]
+    }
 }

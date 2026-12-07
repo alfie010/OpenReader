@@ -53,6 +53,16 @@ struct ZoteroLibraryWorkspaceView: View {
 
         var id: String { rawValue }
 
+        var title: String {
+            switch self {
+            case .all: L10n.tr("全部")
+            case .pdf: "PDF"
+            case .txt: "TXT"
+            case .note: L10n.tr("笔记")
+            case .rss: "RSS"
+            }
+        }
+
         var icon: String {
             switch self {
             case .all: "tray.full"
@@ -163,7 +173,7 @@ struct ZoteroLibraryWorkspaceView: View {
                 let year = bib?.year ?? ""
                 let citeKey = bib?.resolvedCitationKey ?? ""
                 let pct = Int((book.progress * 100).rounded())
-                let status = book.wasOpened ? (pct >= 100 ? "已读完" : "\(pct)%") : "未读"
+                let status = book.wasOpened ? (pct >= 100 ? L10n.tr("已读完") : "\(pct)%") : L10n.tr("未读")
                 items.append(
                     TableRow(
                         id: "book-\(book.id.uuidString)",
@@ -184,14 +194,14 @@ struct ZoteroLibraryWorkspaceView: View {
                 )
             } else {
                 let pct = Int((book.progress * 100).rounded())
-                let status = book.wasOpened ? (pct >= 100 ? "已读完" : "\(pct)%") : "未读"
+                let status = book.wasOpened ? (pct >= 100 ? L10n.tr("已读完") : "\(pct)%") : L10n.tr("未读")
                 items.append(
                     TableRow(
                         id: "book-\(book.id.uuidString)",
                         payload: .book(book),
                         typeFilter: .txt,
                         title: book.title,
-                        creator: "TXT 电子书",
+                        creator: L10n.tr("TXT 电子书"),
                         venueOrHost: "",
                         citationKey: "",
                         year: formattedYear(book.importedAt),
@@ -208,7 +218,7 @@ struct ZoteroLibraryWorkspaceView: View {
 
         for note in notebooks {
             let linkedCount = library.booksLinked(to: note.id).count
-            let meta = linkedCount > 0 ? "已关联 \(linkedCount) 本" : "\(note.paperTemplate.title) · \(note.paperTone.title)"
+            let meta = linkedCount > 0 ? L10n.fmt("已关联 %lld 本", linkedCount) : "\(note.paperTemplate.title) · \(note.paperTone.title)"
             items.append(
                 TableRow(
                     id: "note-\(note.id.uuidString)",
@@ -216,10 +226,10 @@ struct ZoteroLibraryWorkspaceView: View {
                     typeFilter: .note,
                     title: note.title,
                     creator: meta,
-                    venueOrHost: "手写笔记",
+                    venueOrHost: L10n.tr("手写笔记"),
                     citationKey: "",
                     year: formattedYear(note.updatedAt),
-                    statusText: "\(note.pageCount) 页",
+                    statusText: L10n.fmt("%lld 页", note.pageCount),
                     statusIsHighlighted: true,
                     sizeOrCount: note.paperTemplate.title,
                     activityDate: note.activityDate,
@@ -243,9 +253,9 @@ struct ZoteroLibraryWorkspaceView: View {
                     venueOrHost: latest,
                     citationKey: "",
                     year: formattedYear(feed.lastFetchedAt ?? feed.updatedAt),
-                    statusText: unread > 0 ? "\(unread) 未读" : (total > 0 ? "已读完" : "待拉取"),
+                    statusText: unread > 0 ? L10n.fmt("%lld 未读", unread) : (total > 0 ? L10n.tr("已读完") : L10n.tr("待拉取")),
                     statusIsHighlighted: unread > 0,
-                    sizeOrCount: "\(total) 篇",
+                    sizeOrCount: L10n.fmt("%lld 篇", total),
                     activityDate: feed.activityDate,
                     categories: library.categories(for: feed),
                     accentColor: Color(hex: feed.accentHex)
@@ -480,8 +490,8 @@ struct ZoteroLibraryWorkspaceView: View {
 
     private func compactToolbarPill(
         icon: String,
-        label: String?,
-        accessibility: String,
+        label: LocalizedStringKey?,
+        accessibility: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -508,7 +518,7 @@ struct ZoteroLibraryWorkspaceView: View {
         systemImage: String,
         isAccent: Bool = false,
         showBadge: Bool = false,
-        accessibility: String,
+        accessibility: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -542,7 +552,7 @@ struct ZoteroLibraryWorkspaceView: View {
                         let selected = typeFilter == item && selectedCategoryKey == "all"
                         sidebarItemRow(
                             icon: item.icon,
-                            title: item == .all ? "全部条目" : item.rawValue,
+                            title: item == .all ? L10n.tr("全部条目") : item.title,
                             count: count(for: item),
                             dotHex: nil,
                             isSelected: selected
@@ -589,7 +599,7 @@ struct ZoteroLibraryWorkspaceView: View {
                     if !library.categories.isEmpty && library.uncategorizedBookCount() > 0 {
                         sidebarItemRow(
                             icon: "tray",
-                            title: "未分类",
+                            title: L10n.tr("未分类"),
                             count: library.uncategorizedBookCount(),
                             dotHex: nil,
                             isSelected: selectedCategoryKey == "uncategorized"
@@ -620,7 +630,7 @@ struct ZoteroLibraryWorkspaceView: View {
         .shadow(color: .black.opacity(theme == .night ? 0.28 : 0.06), radius: 14, y: 4)
     }
 
-    private func sidebarSectionTitle(_ text: String) -> some View {
+    private func sidebarSectionTitle(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.system(size: 10.5, weight: .semibold))
             .foregroundStyle(theme.secondaryInkColor)
@@ -689,7 +699,7 @@ struct ZoteroLibraryWorkspaceView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: item.icon)
                                     .font(.system(size: 10, weight: .semibold))
-                                Text(item.rawValue)
+                                Text(item.title)
                                     .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                 Text("\(count(for: item))")
                                     .font(.system(size: 10, weight: .medium))
@@ -717,7 +727,7 @@ struct ZoteroLibraryWorkspaceView: View {
                             .overlay(hairline)
                             .padding(.horizontal, 2)
 
-                        compactCategoryTab(title: "全部分类", dotHex: nil, isSelected: selectedCategoryKey == "all") {
+                        compactCategoryTab(title: L10n.tr("全部分类"), dotHex: nil, isSelected: selectedCategoryKey == "all") {
                             selectedCategoryKey = "all"
                         }
 
@@ -733,7 +743,7 @@ struct ZoteroLibraryWorkspaceView: View {
 
                         if library.uncategorizedBookCount() > 0 {
                             compactCategoryTab(
-                                title: "未分类",
+                                title: L10n.tr("未分类"),
                                 dotHex: nil,
                                 isSelected: selectedCategoryKey == "uncategorized"
                             ) {
@@ -904,7 +914,7 @@ struct ZoteroLibraryWorkspaceView: View {
     }
 
     private func sortableColumnHeader(
-        _ title: String,
+        _ title: LocalizedStringKey,
         column: SortColumn,
         alignment: Alignment
     ) -> some View {

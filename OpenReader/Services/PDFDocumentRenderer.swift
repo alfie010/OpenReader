@@ -10,9 +10,9 @@ enum PDFLoadingError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadable: "无法读取这个 PDF 文件。"
-        case .locked: "这份 PDF 已加密，暂不支持阅读。"
-        case .noPages: "这份 PDF 没有可显示的页面。"
+        case .unreadable: L10n.tr("无法读取这个 PDF 文件。")
+        case .locked: L10n.tr("这份 PDF 已加密，暂不支持阅读。")
+        case .noPages: L10n.tr("这份 PDF 没有可显示的页面。")
         }
     }
 }

@@ -9,7 +9,7 @@ nonisolated enum LLMAPIFormat: String, Codable, CaseIterable, Identifiable, Hash
 
     var title: String {
         switch self {
-        case .openAICompatible: "OpenAI 兼容"
+        case .openAICompatible: L10n.tr("OpenAI 兼容")
         case .anthropic: "Anthropic Claude"
         case .gemini: "Google Gemini"
         }
@@ -55,64 +55,66 @@ struct LLMPresetTemplate: Identifiable, Hashable {
     let baseURL: String
     let model: String
 
-    static let all: [LLMPresetTemplate] = [
-        LLMPresetTemplate(
-            id: "deepseek",
-            title: "DeepSeek",
-            apiFormat: .openAICompatible,
-            baseURL: "https://api.deepseek.com/v1",
-            model: "deepseek-chat"
-        ),
-        LLMPresetTemplate(
-            id: "openai",
-            title: "OpenAI",
-            apiFormat: .openAICompatible,
-            baseURL: "https://api.openai.com/v1",
-            model: "gpt-4o-mini"
-        ),
-        LLMPresetTemplate(
-            id: "claude",
-            title: "Claude",
-            apiFormat: .anthropic,
-            baseURL: "https://api.anthropic.com/v1",
-            model: "claude-sonnet-4-20250514"
-        ),
-        LLMPresetTemplate(
-            id: "gemini",
-            title: "Gemini",
-            apiFormat: .gemini,
-            baseURL: "https://generativelanguage.googleapis.com/v1beta",
-            model: "gemini-4-hydrogen"
-        ),
-        LLMPresetTemplate(
-            id: "qwen",
-            title: "通义千问",
-            apiFormat: .openAICompatible,
-            baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            model: "qwen-plus"
-        ),
-        LLMPresetTemplate(
-            id: "kimi",
-            title: "Kimi",
-            apiFormat: .openAICompatible,
-            baseURL: "https://api.moonshot.cn/v1",
-            model: "moonshot-v1-auto"
-        ),
-        LLMPresetTemplate(
-            id: "ollama",
-            title: "本地 Ollama",
-            apiFormat: .openAICompatible,
-            baseURL: "http://127.0.0.1:11434/v1",
-            model: "qwen2.5:7b"
-        ),
-        LLMPresetTemplate(
-            id: "custom",
-            title: "自定义",
-            apiFormat: .openAICompatible,
-            baseURL: "",
-            model: ""
-        )
-    ]
+    static var all: [LLMPresetTemplate] {
+        [
+            LLMPresetTemplate(
+                id: "deepseek",
+                title: "DeepSeek",
+                apiFormat: .openAICompatible,
+                baseURL: "https://api.deepseek.com/v1",
+                model: "deepseek-chat"
+            ),
+            LLMPresetTemplate(
+                id: "openai",
+                title: "OpenAI",
+                apiFormat: .openAICompatible,
+                baseURL: "https://api.openai.com/v1",
+                model: "gpt-4o-mini"
+            ),
+            LLMPresetTemplate(
+                id: "claude",
+                title: "Claude",
+                apiFormat: .anthropic,
+                baseURL: "https://api.anthropic.com/v1",
+                model: "claude-sonnet-4-20250514"
+            ),
+            LLMPresetTemplate(
+                id: "gemini",
+                title: "Gemini",
+                apiFormat: .gemini,
+                baseURL: "https://generativelanguage.googleapis.com/v1beta",
+                model: "gemini-4-hydrogen"
+            ),
+            LLMPresetTemplate(
+                id: "qwen",
+                title: L10n.tr("通义千问"),
+                apiFormat: .openAICompatible,
+                baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                model: "qwen-plus"
+            ),
+            LLMPresetTemplate(
+                id: "kimi",
+                title: "Kimi",
+                apiFormat: .openAICompatible,
+                baseURL: "https://api.moonshot.cn/v1",
+                model: "moonshot-v1-auto"
+            ),
+            LLMPresetTemplate(
+                id: "ollama",
+                title: L10n.tr("本地 Ollama"),
+                apiFormat: .openAICompatible,
+                baseURL: "http://127.0.0.1:11434/v1",
+                model: "qwen2.5:7b"
+            ),
+            LLMPresetTemplate(
+                id: "custom",
+                title: L10n.tr("自定义"),
+                apiFormat: .openAICompatible,
+                baseURL: "",
+                model: ""
+            )
+        ]
+    }
 }
 
 nonisolated struct LLMProviderConfig: Identifiable, Codable, Hashable, Sendable {
@@ -190,19 +192,19 @@ nonisolated enum AIThinkingLevel: String, Codable, CaseIterable, Identifiable, H
 
     var title: String {
         switch self {
-        case .off: "关闭"
-        case .low: "轻度"
-        case .medium: "均衡"
-        case .high: "深度"
+        case .off: L10n.tr("关闭")
+        case .low: L10n.tr("轻度")
+        case .medium: L10n.tr("均衡")
+        case .high: L10n.tr("深度")
         }
     }
 
     var badgeTitle: String {
         switch self {
-        case .off: "直出"
-        case .low: "轻度思考"
-        case .medium: "均衡思考"
-        case .high: "深度思考"
+        case .off: L10n.tr("直出")
+        case .low: L10n.tr("轻度思考")
+        case .medium: L10n.tr("均衡思考")
+        case .high: L10n.tr("深度思考")
         }
     }
 
@@ -316,21 +318,21 @@ nonisolated enum AIPageScope: Equatable, Hashable, Sendable {
     func summaryLabel(totalPages: Int, isPDF: Bool) -> String {
         switch self {
         case .all:
-            return isPDF ? "全部 \(totalPages) 页" : "全书内容"
+            return isPDF ? L10n.fmt("全部 %lld 页", totalPages) : L10n.tr("全书内容")
         case .selected(let set):
             let sorted = set.filter { $0 >= 0 && $0 < totalPages }.sorted()
             guard !sorted.isEmpty else {
-                return isPDF ? "全部 \(totalPages) 页" : "全书内容"
+                return isPDF ? L10n.fmt("全部 %lld 页", totalPages) : L10n.tr("全书内容")
             }
             if sorted.count == totalPages {
-                return isPDF ? "全部 \(totalPages) 页" : "全书内容"
+                return isPDF ? L10n.fmt("全部 %lld 页", totalPages) : L10n.tr("全书内容")
             }
             let ranges = Self.compactRangeStrings(from: sorted)
             let joined = ranges.joined(separator: ", ")
             if joined.count <= 16 {
-                return "第 \(joined) 页"
+                return L10n.fmt("第 %@ 页", joined)
             }
-            return "已选 \(sorted.count) 页"
+            return L10n.fmt("已选 %lld 页", sorted.count)
         }
     }
 

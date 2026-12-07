@@ -9,9 +9,9 @@ enum ReaderTheme: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .paper: "纸张"
-        case .sage: "青笺"
-        case .night: "夜色"
+        case .paper: L10n.tr("纸张")
+        case .sage: L10n.tr("青笺")
+        case .night: L10n.tr("夜色")
         }
     }
 
@@ -88,11 +88,11 @@ enum ReaderTypographyPreset: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .compact: "紧凑"
-        case .snug: "偏小"
-        case .normal: "标准"
-        case .comfortable: "舒适"
-        case .relaxed: "宽松"
+        case .compact: L10n.tr("紧凑")
+        case .snug: L10n.tr("偏小")
+        case .normal: L10n.tr("标准")
+        case .comfortable: L10n.tr("舒适")
+        case .relaxed: L10n.tr("宽松")
         }
     }
 

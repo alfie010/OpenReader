@@ -16,27 +16,27 @@ nonisolated enum LLMClientError: LocalizedError, Sendable {
         case .invalidConfiguration(let msg):
             return msg
         case .invalidURL(let url):
-            return "接口地址无效：\(url)"
+            return L10n.fmt("接口地址无效：%@", url)
         case .httpError(let code, let message):
             let hint: String
             switch code {
-            case 401: hint = "（请检查 API Key 是否正确）"
-            case 403: hint = "（权限不足或地区受限）"
-            case 404: hint = "（请检查 Base URL 或模型名称是否正确）"
-            case 429: hint = "（请求过于频繁或额度不足）"
+            case 401: hint = L10n.tr("（请检查 API Key 是否正确）")
+            case 403: hint = L10n.tr("（权限不足或地区受限）")
+            case 404: hint = L10n.tr("（请检查 Base URL 或模型名称是否正确）")
+            case 429: hint = L10n.tr("（请求过于频繁或额度不足）")
             default: hint = ""
             }
             if message.isEmpty {
-                return "请求失败（HTTP \(code)）\(hint)"
+                return L10n.fmt("请求失败（HTTP %lld）%@", code, hint)
             }
-            return "请求失败（HTTP \(code)）\(hint)：\(message)"
+            return L10n.fmt("请求失败（HTTP %lld）%@：%@", code, hint, message)
         case .emptyResponse(let detail):
             if let detail, !detail.isEmpty {
-                return "模型未返回有效内容（\(detail)）"
+                return L10n.fmt("模型未返回有效内容（%@）", detail)
             }
-            return "模型未返回有效内容"
+            return L10n.tr("模型未返回有效内容")
         case .cancelled:
-            return "已停止生成"
+            return L10n.tr("已停止生成")
         }
     }
 }

@@ -552,6 +552,7 @@ struct RSSReaderView: View {
         case unread = "未读"
         case starred = "收藏"
         var id: String { rawValue }
+        var title: String { L10n.tr(rawValue) }
     }
 
     @State private var filter: ArticleFilter = .all
@@ -847,7 +848,7 @@ struct RSSReaderView: View {
                     if unreadCount > 0 {
                         Button {
                             library.rssStore.markAllRead(in: feedID)
-                            showToast("已全部标为已读")
+                            showToast(L10n.tr("已全部标为已读"))
                         } label: {
                             Image(systemName: "checkmark.circle")
                                 .font(.system(size: 14, weight: .semibold))
@@ -937,7 +938,7 @@ struct RSSReaderView: View {
                             }
                         } label: {
                             HStack(spacing: 4) {
-                                Text(item.rawValue)
+                                Text(item.title)
                                     .font(.system(size: 12, weight: selected ? .semibold : .medium))
                                 if let badge, badge > 0 {
                                     Text("\(badge)")
@@ -1021,9 +1022,9 @@ struct RSSReaderView: View {
 
     private var emptyListTitle: String {
         switch filter {
-        case .all: return searchQuery.isEmpty ? "暂无文章" : "没有匹配的文章"
-        case .unread: return "所有文章都已读完"
-        case .starred: return "还没有收藏的文章"
+        case .all: return searchQuery.isEmpty ? L10n.tr("暂无文章") : L10n.tr("没有匹配的文章")
+        case .unread: return L10n.tr("所有文章都已读完")
+        case .starred: return L10n.tr("还没有收藏的文章")
         }
     }
 
@@ -1129,7 +1130,7 @@ struct RSSReaderView: View {
 
                 Button {
                     copyToClipboard(article.link)
-                    showToast("已复制文章链接")
+                    showToast(L10n.tr("已复制文章链接"))
                 } label: {
                     Label("复制链接", systemImage: "doc.on.doc")
                 }
@@ -1202,7 +1203,7 @@ struct RSSReaderView: View {
                         HStack(spacing: 8) {
                             articleActionPill(
                                 icon: article.isStarred ? "star.fill" : "star",
-                                title: article.isStarred ? "已收藏" : "收藏",
+                                title: article.isStarred ? L10n.tr("已收藏") : L10n.tr("收藏"),
                                 tint: article.isStarred ? Color.orange : nil
                             ) {
                                 library.rssStore.toggleArticleStar(article.id, in: feedID)
@@ -1210,27 +1211,27 @@ struct RSSReaderView: View {
 
                             articleActionPill(
                                 icon: article.isRead ? "envelope.badge" : "checkmark.circle",
-                                title: article.isRead ? "标为未读" : "标为已读"
+                                title: article.isRead ? L10n.tr("标为未读") : L10n.tr("标为已读")
                             ) {
                                 library.rssStore.markArticleRead(article.id, in: feedID, isRead: !article.isRead)
                             }
 
                             articleActionPill(
                                 icon: "sparkles",
-                                title: "AI 解读",
+                                title: L10n.tr("AI 解读"),
                                 tint: theme.accentColor
                             ) {
                                 aiTargetArticle = article
                             }
 
                             if let url = URL(string: article.link), !article.link.isEmpty {
-                                articleActionPill(icon: "safari", title: "查看原文") {
+                                articleActionPill(icon: "safari", title: L10n.tr("查看原文")) {
                                     openURL(url)
                                 }
 
-                                articleActionPill(icon: "doc.on.doc", title: "复制链接") {
+                                articleActionPill(icon: "doc.on.doc", title: L10n.tr("复制链接")) {
                                     copyToClipboard(article.link)
-                                    showToast("已复制原文链接")
+                                    showToast(L10n.tr("已复制原文链接"))
                                 }
                             }
                         }

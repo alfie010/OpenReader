@@ -13,12 +13,12 @@ nonisolated enum FreeTranslationError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .emptyInput:
-            return "未选中可翻译的文本"
+            return L10n.tr("未选中可翻译的文本")
         case .allProvidersFailed(let detail):
             if detail.isEmpty {
-                return "翻译服务暂时不可用，请检查网络连接后重试"
+                return L10n.tr("翻译服务暂时不可用，请检查网络连接后重试")
             }
-            return "翻译失败（\(detail)），请检查网络连接后重试"
+            return L10n.fmt("翻译失败（%@），请检查网络连接后重试", detail)
         }
     }
 }

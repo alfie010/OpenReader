@@ -128,7 +128,7 @@ struct LibraryView: View {
                             },
                             onCopyFeedURL: { feed in
                                 copyToClipboard(feed.feedURL)
-                                showToast("已复制 RSS 订阅地址")
+                                showToast(L10n.tr("已复制 RSS 订阅地址"))
                             },
                             onDeleteFeed: { feed in activeAlert = .deleteRSSFeed(feed) }
                         )
@@ -262,7 +262,7 @@ struct LibraryView: View {
                         theme: activeTheme,
                         onApplyTitleToBook: { newTitle in
                             library.renameBook(liveBook.id, title: newTitle)
-                            showToast("已同步标题到书库")
+                            showToast(L10n.tr("已同步标题到书库"))
                         }
                     )
                 }
@@ -324,11 +324,11 @@ struct LibraryView: View {
                         theme: activeTheme,
                         initialCategoryID: preselectedCategory,
                         onSubscribed: { feed in
-                            showToast("已订阅「\(feed.title)」")
+                            showToast(L10n.fmt("已订阅「%@」", feed.title))
                             path.append(.rssFeed(feed.id))
                         },
                         onImportedOPML: { count in
-                            showToast("已导入 \(count) 个 RSS 订阅")
+                            showToast(L10n.fmt("已导入 %lld 个 RSS 订阅", count))
                         }
                     )
                     #if os(macOS)
@@ -526,13 +526,13 @@ struct LibraryView: View {
         let noteCount = library.notebookStore.notebooks.count
         let feedCount = library.rssStore.feeds.count
         var parts: [String] = []
-        if bookCount > 0 { parts.append("\(bookCount) 本书") }
-        if noteCount > 0 { parts.append("\(noteCount) 篇笔记") }
-        if feedCount > 0 { parts.append("\(feedCount) 个订阅") }
+        if bookCount > 0 { parts.append(L10n.fmt("%lld 本书", bookCount)) }
+        if noteCount > 0 { parts.append(L10n.fmt("%lld 篇笔记", noteCount)) }
+        if feedCount > 0 { parts.append(L10n.fmt("%lld 个订阅", feedCount)) }
         if parts.isEmpty {
-            return "把想读的、想写的、想追的，留在这里。"
+            return L10n.tr("把想读的、想写的、想追的，留在这里。")
         }
-        return "共 \(parts.joined(separator: "、")) · 在字里行间，慢慢读。"
+        return L10n.fmt("共 %@ · 在字里行间，慢慢读。", parts.joined(separator: L10n.tr("、")))
     }
 
     private var trimmedSearchQuery: String {
@@ -815,7 +815,7 @@ struct LibraryView: View {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                 categoryFilterPill(
-                    title: "全部",
+                    title: L10n.tr("全部"),
                     count: library.books.count + library.notebookStore.notebooks.count + library.rssStore.feeds.count,
                     dotHex: nil,
                     isSelected: activeCategoryFilter == .all
@@ -856,7 +856,7 @@ struct LibraryView: View {
 
                 if !library.categories.isEmpty && library.uncategorizedBookCount() > 0 {
                     categoryFilterPill(
-                        title: "未分类",
+                        title: L10n.tr("未分类"),
                         count: library.uncategorizedBookCount(),
                         dotHex: nil,
                         isSelected: activeCategoryFilter == .uncategorized
@@ -997,8 +997,8 @@ struct LibraryView: View {
             if !pdfBooks.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     sectionHeader(
-                        title: "PDF 文献",
-                        countText: "\(pdfBooks.count) 篇",
+                        title: L10n.tr("PDF 文献"),
+                        countText: L10n.fmt("%lld 篇", pdfBooks.count),
                         systemImage: "doc.richtext"
                     )
 
@@ -1013,8 +1013,8 @@ struct LibraryView: View {
             if !txtBooks.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     sectionHeader(
-                        title: "TXT 书籍",
-                        countText: "\(txtBooks.count) 本",
+                        title: L10n.tr("TXT 书籍"),
+                        countText: L10n.fmt("%lld 本", txtBooks.count),
                         systemImage: "book.closed"
                     )
 
@@ -1029,8 +1029,8 @@ struct LibraryView: View {
             if !filteredNotebooks.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     sectionHeader(
-                        title: "手写笔记",
-                        countText: "\(filteredNotebooks.count) 篇",
+                        title: L10n.tr("手写笔记"),
+                        countText: L10n.fmt("%lld 篇", filteredNotebooks.count),
                         systemImage: "note.text"
                     )
 
@@ -1046,8 +1046,8 @@ struct LibraryView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         sectionHeader(
-                            title: "RSS 订阅",
-                            countText: "\(filteredFeeds.count) 个",
+                            title: L10n.tr("RSS 订阅"),
+                            countText: L10n.fmt("%lld 个", filteredFeeds.count),
                             systemImage: "dot.radiowaves.up.forward"
                         )
 
@@ -1438,7 +1438,7 @@ struct LibraryView: View {
         if authors.count <= 3 {
             return authors.joined(separator: ", ")
         }
-        return "\(authors.prefix(3).joined(separator: ", ")) 等 \(authors.count) 人"
+        return L10n.fmt("%@ 等 %lld 人", authors.prefix(3).joined(separator: ", "), authors.count)
     }
 
     private func formattedFileSize(_ bytes: Int64) -> String {
@@ -2104,7 +2104,7 @@ struct LibraryView: View {
 
         Button {
             copyToClipboard(feed.feedURL)
-            showToast("已复制 RSS 订阅地址")
+            showToast(L10n.tr("已复制 RSS 订阅地址"))
         } label: {
             Label("复制订阅地址", systemImage: "doc.on.doc")
         }
@@ -2140,9 +2140,9 @@ struct LibraryView: View {
         Task {
             do {
                 let delta = try await library.rssStore.refreshFeed(feed.id)
-                showToast(delta > 0 ? "「\(feed.title)」更新了 \(delta) 篇新文章" : "「\(feed.title)」已是最新")
+                showToast(delta > 0 ? L10n.fmt("「%@」更新了 %lld 篇新文章", feed.title, delta) : L10n.fmt("「%@」已是最新", feed.title))
             } catch {
-                showToast("刷新失败：\(error.localizedDescription)")
+                showToast(L10n.fmt("刷新失败：%@", error.localizedDescription))
             }
         }
     }
@@ -2154,11 +2154,11 @@ struct LibraryView: View {
             defer { isRefreshingAllRSS = false }
             let result = await library.rssStore.refreshAllFeeds()
             if result.newArticles > 0 {
-                showToast("已刷新 \(result.refreshed) 个订阅，新增 \(result.newArticles) 篇文章")
+                showToast(L10n.fmt("已刷新 %lld 个订阅，新增 %lld 篇文章", result.refreshed, result.newArticles))
             } else if result.failed > 0 {
-                showToast("已刷新 \(result.refreshed) 个订阅，\(result.failed) 个失败")
+                showToast(L10n.fmt("已刷新 %lld 个订阅，%lld 个失败", result.refreshed, result.failed))
             } else {
-                showToast("全部订阅均已是最新")
+                showToast(L10n.tr("全部订阅均已是最新"))
             }
         }
     }
@@ -2186,24 +2186,24 @@ struct LibraryView: View {
                 bib.title = trimmed
                 library.bibTeXStore.save(bib, for: target.id)
             }
-            showToast("已重命名")
+            showToast(L10n.tr("已重命名"))
         } else if let noteTarget = renameNotebookTarget {
             renameNotebookTarget = nil
             guard !trimmed.isEmpty else { return }
             library.notebookStore.renameNotebook(noteTarget.id, title: trimmed)
-            showToast("已重命名")
+            showToast(L10n.tr("已重命名"))
         } else if let feedTarget = renameFeedTarget {
             renameFeedTarget = nil
             guard !trimmed.isEmpty else { return }
             library.rssStore.renameFeed(feedTarget.id, title: trimmed)
-            showToast("已重命名")
+            showToast(L10n.tr("已重命名"))
         }
     }
 
     private func progressLabel(for book: ReaderBook) -> String {
         let percent = Int((book.progress * 100).rounded())
-        if percent >= 100 { return "已读完" }
-        return "已读 \(max(0, percent))%"
+        if percent >= 100 { return L10n.tr("已读完") }
+        return L10n.fmt("已读 %lld%%", max(0, percent))
     }
 
     private var emptyState: some View {
@@ -2277,7 +2277,7 @@ struct LibraryView: View {
             HStack(spacing: 10) {
                 FormatBadge(title: "TXT", palette: palette)
                 FormatBadge(title: "PDF", palette: palette)
-                FormatBadge(title: "笔记", palette: palette)
+                FormatBadge(title: L10n.tr("笔记"), palette: palette)
                 FormatBadge(title: "RSS", palette: palette)
             }
         }
@@ -2351,16 +2351,16 @@ struct LibraryView: View {
         Task {
             if let existing = await library.bibTeXStore.loadIfNeeded(for: book.id) {
                 copyToClipboard(existing.renderedBibTeX)
-                showToast("已复制 BibTeX（\(existing.resolvedCitationKey)）")
+                showToast(L10n.fmt("已复制 BibTeX（%@）", existing.resolvedCitationKey))
             } else {
-                showToast("正在检索 BibTeX…")
+                showToast(L10n.tr("正在检索 BibTeX…"))
                 let (entry, _) = await BibTeXLookupService.lookup(
                     pdfURL: library.fileURL(for: book),
                     fallbackTitle: book.title
                 )
                 library.bibTeXStore.save(entry, for: book.id)
                 copyToClipboard(entry.renderedBibTeX)
-                showToast("已检索并复制 BibTeX")
+                showToast(L10n.tr("已检索并复制 BibTeX"))
             }
         }
     }
@@ -2375,10 +2375,10 @@ struct LibraryView: View {
         Task {
             let combined = await library.bibTeXStore.exportCombinedBibTeX(for: pdfIDs)
             if combined.isEmpty {
-                showToast("尚未生成 BibTeX，请先打开文献检索")
+                showToast(L10n.tr("尚未生成 BibTeX，请先打开文献检索"))
             } else {
                 copyToClipboard(combined)
-                showToast(isFiltered ? "已复制当前分类 BibTeX 到剪贴板" : "已复制全部 BibTeX 到剪贴板")
+                showToast(isFiltered ? L10n.tr("已复制当前分类 BibTeX 到剪贴板") : L10n.tr("已复制全部 BibTeX 到剪贴板"))
             }
         }
     }

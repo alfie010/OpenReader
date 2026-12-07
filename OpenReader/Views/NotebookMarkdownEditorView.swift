@@ -14,14 +14,14 @@ enum NotebookInputMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .handwriting: "手写"
+        case .handwriting: L10n.tr("手写")
         case .markdown: "Markdown"
         }
     }
 
     var compactTitle: String {
         switch self {
-        case .handwriting: "手写"
+        case .handwriting: L10n.tr("手写")
         case .markdown: "MD"
         }
     }
@@ -44,9 +44,9 @@ enum NotebookMarkdownSubmode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .edit: "编辑"
-        case .split: "分栏"
-        case .preview: "预览"
+        case .edit: L10n.tr("编辑")
+        case .split: L10n.tr("分栏")
+        case .preview: L10n.tr("预览")
         }
     }
 
@@ -120,17 +120,17 @@ struct NotebookMarkdownEditorView: View {
         [
             QuickInsertItem(id: "h1", label: "H1", icon: nil, snippet: "# ", requiresNewLine: true),
             QuickInsertItem(id: "h2", label: "H2", icon: nil, snippet: "## ", requiresNewLine: true),
-            QuickInsertItem(id: "bold", label: "粗体", icon: "bold", snippet: "**重点**", requiresNewLine: false),
-            QuickInsertItem(id: "italic", label: "斜体", icon: "italic", snippet: "*斜体*", requiresNewLine: false),
-            QuickInsertItem(id: "bullet", label: "列表", icon: "list.bullet", snippet: "- ", requiresNewLine: true),
-            QuickInsertItem(id: "task", label: "待办", icon: "checklist", snippet: "- [ ] ", requiresNewLine: true),
-            QuickInsertItem(id: "quote", label: "引用", icon: "text.quote", snippet: "> ", requiresNewLine: true),
-            QuickInsertItem(id: "inlineCode", label: "行内代码", icon: "chevron.left.forwardslash.chevron.right", snippet: "`code`", requiresNewLine: false),
-            QuickInsertItem(id: "codeBlock", label: "代码块", icon: "curlybraces", snippet: "```\n\n```", requiresNewLine: true),
-            QuickInsertItem(id: "inlineMath", label: "公式", icon: "function", snippet: "$x_0$", requiresNewLine: false),
-            QuickInsertItem(id: "blockMath", label: "公式块", icon: "sum", snippet: "$$\n\\pi_0 = \\arg\\max \\mathbb{E}[R]\n$$", requiresNewLine: true),
-            QuickInsertItem(id: "table", label: "表格", icon: "tablecells", snippet: "| 项目 | 说明 |\n| --- | --- |\n|  |  |", requiresNewLine: true),
-            QuickInsertItem(id: "divider", label: "分割线", icon: "minus", snippet: "---\n", requiresNewLine: true),
+            QuickInsertItem(id: "bold", label: L10n.tr("粗体"), icon: "bold", snippet: L10n.tr("**重点**"), requiresNewLine: false),
+            QuickInsertItem(id: "italic", label: L10n.tr("斜体"), icon: "italic", snippet: L10n.tr("*斜体*"), requiresNewLine: false),
+            QuickInsertItem(id: "bullet", label: L10n.tr("列表"), icon: "list.bullet", snippet: "- ", requiresNewLine: true),
+            QuickInsertItem(id: "task", label: L10n.tr("待办"), icon: "checklist", snippet: "- [ ] ", requiresNewLine: true),
+            QuickInsertItem(id: "quote", label: L10n.tr("引用"), icon: "text.quote", snippet: "> ", requiresNewLine: true),
+            QuickInsertItem(id: "inlineCode", label: L10n.tr("行内代码"), icon: "chevron.left.forwardslash.chevron.right", snippet: "`code`", requiresNewLine: false),
+            QuickInsertItem(id: "codeBlock", label: L10n.tr("代码块"), icon: "curlybraces", snippet: "```\n\n```", requiresNewLine: true),
+            QuickInsertItem(id: "inlineMath", label: L10n.tr("公式"), icon: "function", snippet: "$x_0$", requiresNewLine: false),
+            QuickInsertItem(id: "blockMath", label: L10n.tr("公式块"), icon: "sum", snippet: "$$\n\\pi_0 = \\arg\\max \\mathbb{E}[R]\n$$", requiresNewLine: true),
+            QuickInsertItem(id: "table", label: L10n.tr("表格"), icon: "tablecells", snippet: L10n.tr("| 项目 | 说明 |\n| --- | --- |\n|  |  |"), requiresNewLine: true),
+            QuickInsertItem(id: "divider", label: L10n.tr("分割线"), icon: "minus", snippet: "---\n", requiresNewLine: true),
         ]
     }
 
@@ -357,7 +357,7 @@ struct NotebookMarkdownEditorView: View {
     private var editorPane: some View {
         ZStack(alignment: .topLeading) {
             if draftText.isEmpty {
-                Text(verbatim: "使用 Markdown 记笔记…\n支持 # 标题、**粗体**、列表、代码块、表格与 $LaTeX$ 公式")
+                Text(verbatim: L10n.tr("使用 Markdown 记笔记…\n支持 # 标题、**粗体**、列表、代码块、表格与 $LaTeX$ 公式"))
                     .font(.system(size: isCompactContainer ? 13.5 : 15))
                     .lineSpacing(5)
                     .foregroundStyle(surfaceSecondaryInkColor.opacity(0.68))

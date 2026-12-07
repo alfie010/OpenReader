@@ -17,9 +17,9 @@ enum BibTeXLookupError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notFound:
-            "未能从 arXiv / Crossref / DBLP 检索到匹配的文献记录，已保留从 PDF 本地提取的基础信息。"
+            L10n.tr("未能从 arXiv / Crossref / DBLP 检索到匹配的文献记录，已保留从 PDF 本地提取的基础信息。")
         case .networkFailure(let detail):
-            "网络检索失败：\(detail)"
+            L10n.fmt("网络检索失败：%@", detail)
         }
     }
 }

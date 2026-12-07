@@ -16,15 +16,15 @@ struct ICloudSyncSheetView: View {
 
     private var syncedScopeTags: [(icon: String, label: String)] {
         [
-            ("doc.richtext", "PDF / TXT 书籍"),
-            ("note.text", "手写笔记与纸张"),
-            ("dot.radiowaves.up.forward", "RSS 订阅与文章"),
-            ("bookmark", "阅读进度"),
-            ("highlighter", "标注与笔记"),
-            ("pencil.tip", "手写批注"),
+            ("doc.richtext", L10n.tr("PDF / TXT 书籍")),
+            ("note.text", L10n.tr("笔记与纸张")),
+            ("dot.radiowaves.up.forward", L10n.tr("RSS 订阅与文章")),
+            ("bookmark", L10n.tr("阅读进度")),
+            ("highlighter", L10n.tr("标注与笔记")),
+            ("pencil.tip", L10n.tr("手写批注")),
             ("graduationcap", "BibTeX"),
-            ("sparkles", "AI 问答与模型"),
-            ("folder", "分类与设置")
+            ("sparkles", L10n.tr("AI 问答与模型")),
+            ("folder", L10n.tr("分类与设置"))
         ]
     }
 
@@ -182,17 +182,17 @@ struct ICloudSyncSheetView: View {
             HStack(spacing: 10) {
                 statPill(
                     title: "HEAD",
-                    value: sync.currentHeadCommitID.map { "#\($0.prefix(7))" } ?? "未提交",
+                    value: sync.currentHeadCommitID.map { "#\($0.prefix(7))" } ?? L10n.tr("未提交"),
                     monospaced: true
                 )
                 statPill(
-                    title: "本地变更",
+                    title: L10n.tr("本地变更"),
                     value: sync.workingDiff.badgeText,
                     highlight: sync.workingDiff.hasChanges
                 )
                 statPill(
-                    title: "数据规模",
-                    value: "\(sync.workingDiff.totalTrackedFiles) 项 · \(formattedBytes(sync.workingDiff.totalTrackedBytes))"
+                    title: L10n.tr("数据规模"),
+                    value: L10n.fmt("%lld 项 · %@", sync.workingDiff.totalTrackedFiles, formattedBytes(sync.workingDiff.totalTrackedBytes))
                 )
             }
 

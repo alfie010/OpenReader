@@ -22,8 +22,8 @@ struct BibTeXSheetView: View {
 
         var title: String {
             switch self {
-            case .fields: "文献信息"
-            case .rawBibTeX: "BibTeX 源码"
+            case .fields: L10n.tr("文献信息")
+            case .rawBibTeX: L10n.tr("BibTeX 源码")
             }
         }
     }
@@ -204,7 +204,7 @@ struct BibTeXSheetView: View {
                    entry.title != book.title {
                     Button {
                         onApplyTitleToBook(entry.title)
-                        statusMessage = "已将论文正式标题同步到书库"
+                        statusMessage = L10n.tr("已将论文正式标题同步到书库")
                         isErrorStatus = false
                     } label: {
                         HStack(spacing: 4) {
@@ -400,11 +400,11 @@ struct BibTeXSheetView: View {
                     if let parsed = BibTeXParser.parse(rawBibText) {
                         syncUI(with: parsed)
                         bibStore.save(parsed, for: book.id)
-                        statusMessage = "已解析 BibTeX 并保存"
+                        statusMessage = L10n.tr("已解析 BibTeX 并保存")
                         isErrorStatus = false
                         mode = .fields
                     } else {
-                        statusMessage = "BibTeX 格式无法解析，请检查 @type{key, ...} 结构"
+                        statusMessage = L10n.tr("BibTeX 格式无法解析，请检查 @type{key, ...} 结构")
                         isErrorStatus = true
                     }
                 }
@@ -415,13 +415,13 @@ struct BibTeXSheetView: View {
         }
     }
 
-    private func fieldLabel(_ title: String) -> some View {
+    private func fieldLabel(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(theme.secondaryInkColor)
     }
 
-    private func labeledTextField(_ title: String, placeholder: String, text: Binding<String>) -> some View {
+    private func labeledTextField(_ title: LocalizedStringKey, placeholder: LocalizedStringKey, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             fieldLabel(title)
             TextField(placeholder, text: text)
@@ -460,7 +460,7 @@ struct BibTeXSheetView: View {
             let idNote = !result.entry.arxivID.isEmpty
                 ? "arXiv:\(result.entry.arxivID)"
                 : (!result.entry.doi.isEmpty ? "DOI:\(result.entry.doi)" : result.entry.resolvedCitationKey)
-            statusMessage = "已通过 \(result.entry.source) 自动补全（\(idNote)）"
+            statusMessage = L10n.fmt("已通过 %@ 自动补全（%@）", result.entry.source, idNote)
             isErrorStatus = false
         }
     }

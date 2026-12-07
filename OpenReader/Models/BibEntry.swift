@@ -13,13 +13,13 @@ nonisolated enum BibEntryType: String, Codable, CaseIterable, Identifiable, Hash
 
     var title: String {
         switch self {
-        case .article: "期刊文章 (@article)"
-        case .inproceedings: "会议论文 (@inproceedings)"
-        case .misc: "预印本 / 其他 (@misc)"
-        case .book: "书籍 (@book)"
-        case .incollection: "文集章节 (@incollection)"
-        case .phdthesis: "博士论文 (@phdthesis)"
-        case .techreport: "技术报告 (@techreport)"
+        case .article: L10n.tr("期刊文章 (@article)")
+        case .inproceedings: L10n.tr("会议论文 (@inproceedings)")
+        case .misc: L10n.tr("预印本 / 其他 (@misc)")
+        case .book: L10n.tr("书籍 (@book)")
+        case .incollection: L10n.tr("文集章节 (@incollection)")
+        case .phdthesis: L10n.tr("博士论文 (@phdthesis)")
+        case .techreport: L10n.tr("技术报告 (@techreport)")
         }
     }
 

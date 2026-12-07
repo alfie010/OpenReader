@@ -101,7 +101,7 @@ struct AnnotationsSheetView: View {
         .tint(theme.accentColor)
     }
 
-    private func filterChip(title: String, target: Filter) -> some View {
+    private func filterChip(title: LocalizedStringKey, target: Filter) -> some View {
         let selected = (filter == target)
         return Button {
             filter = target

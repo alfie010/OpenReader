@@ -8,22 +8,22 @@ enum LibraryViewMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .compact: "简洁封面"
-        case .detailed: "详细列表"
+        case .compact: L10n.tr("简洁封面")
+        case .detailed: L10n.tr("详细列表")
         }
     }
 
     var shortTitle: String {
         switch self {
-        case .compact: "简洁"
-        case .detailed: "详细"
+        case .compact: L10n.tr("简洁")
+        case .detailed: L10n.tr("详细")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .compact: "书架卡片视图"
-        case .detailed: "Zotero 紧凑文献表"
+        case .compact: L10n.tr("书架卡片视图")
+        case .detailed: L10n.tr("Zotero 紧凑文献表")
         }
     }
 
@@ -44,8 +44,13 @@ struct ReaderSettingsView: View {
     @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
     @AppStorage(ReaderSettingsKeys.typographyPreset) private var typographyPresetRawValue: String = ReaderTypographyPreset.normal.rawValue
     @AppStorage("library.viewMode") private var libraryViewModeRawValue: String = LibraryViewMode.compact.rawValue
+    @AppStorage(AppLanguageKeys.preference) private var appLanguageRawValue: String = AppLanguage.system.rawValue
     @State private var isLLMSettingsPresented = false
     @State private var isICloudSyncPresented = false
+
+    private var appLanguage: AppLanguage {
+        AppLanguage(rawValue: appLanguageRawValue) ?? .system
+    }
 
     private var theme: ReaderTheme {
         ReaderTheme(rawValue: themeRawValue) ?? .paper
@@ -62,7 +67,7 @@ struct ReaderSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(title)
+                Text(LocalizedStringKey(title))
                     .font(.system(size: 23, weight: .medium, design: .serif))
                     .foregroundStyle(theme.inkColor)
 
@@ -91,6 +96,8 @@ struct ReaderSettingsView: View {
                     typographySection
 
                     themeSection
+
+                    languageSection
 
                     aiModelSection
 
@@ -164,6 +171,52 @@ struct ReaderSettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(mode.title)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private var languageSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("语言")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+
+                Spacer()
+
+                Text("仅本机 · 实时切换")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+
+            GlassEffectContainer(spacing: 7) {
+                HStack(spacing: 7) {
+                    ForEach(AppLanguage.allCases) { option in
+                        let isSelected = appLanguage == option
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                appLanguageRawValue = option.rawValue
+                            }
+                        } label: {
+                            Text(option.displayTitle)
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(
+                                    isSelected
+                                        ? theme.pageColor
+                                        : theme.secondaryInkColor
+                                )
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 36)
+                                .liquidGlassCapsule(
+                                    tint: isSelected ? theme.inkColor : nil,
+                                    interactive: true
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(option.displayTitle)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }

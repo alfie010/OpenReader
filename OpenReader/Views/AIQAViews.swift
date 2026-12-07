@@ -68,17 +68,17 @@ struct BookAIQASheetView: View {
     private var starterCards: [(icon: String, title: String, prompt: String)] {
         if isPDF {
             return [
-                ("lightbulb", "核心贡献与创新", "总结这篇论文的核心贡献与创新点"),
-                ("list.bullet.rectangle.portrait", "方法与实验结论", "梳理文章的研究方法与实验结论"),
-                ("doc.text.magnifyingglass", "精读第 \(currentPage + 1) 页", "解释第 \(currentPage + 1) 页的重点内容"),
-                ("arrow.triangle.branch", "局限与未来方向", "这篇文章有哪些局限性或未来方向？")
+                ("lightbulb", L10n.tr("核心贡献与创新"), L10n.tr("总结这篇论文的核心贡献与创新点")),
+                ("list.bullet.rectangle.portrait", L10n.tr("方法与实验结论"), L10n.tr("梳理文章的研究方法与实验结论")),
+                ("doc.text.magnifyingglass", L10n.fmt("精读第 %lld 页", currentPage + 1), L10n.fmt("解释第 %lld 页的重点内容", currentPage + 1)),
+                ("arrow.triangle.branch", L10n.tr("局限与未来方向"), L10n.tr("这篇文章有哪些局限性或未来方向？"))
             ]
         } else {
             return [
-                ("book.pages", "情节与脉络梳理", "总结目前读到的主要情节与脉络"),
-                ("person.2", "人物关系图谱", "梳理书中的主要人物及其关系"),
-                ("sparkles", "主题与伏笔分析", "分析当前章节的核心主题与伏笔"),
-                ("text.alignleft", "全书核心速览", "用简洁要点概括这本书的核心内容")
+                ("book.pages", L10n.tr("情节与脉络梳理"), L10n.tr("总结目前读到的主要情节与脉络")),
+                ("person.2", L10n.tr("人物关系图谱"), L10n.tr("梳理书中的主要人物及其关系")),
+                ("sparkles", L10n.tr("主题与伏笔分析"), L10n.tr("分析当前章节的核心主题与伏笔")),
+                ("text.alignleft", L10n.tr("全书核心速览"), L10n.tr("用简洁要点概括这本书的核心内容"))
             ]
         }
     }
@@ -1553,13 +1553,13 @@ private struct AIThinkingLevelPopoverView: View {
     private var levelSubtitle: String {
         switch selection {
         case .off:
-            return "直接快速回答，不启用额外推理链"
+            return L10n.tr("直接快速回答，不启用额外推理链")
         case .low:
-            return "轻量推理，兼顾响应速度与准确度"
+            return L10n.tr("轻量推理，兼顾响应速度与准确度")
         case .medium:
-            return "推荐强度，适合日常书籍与论文问答"
+            return L10n.tr("推荐强度，适合日常书籍与论文问答")
         case .high:
-            return "深度链式思考，适合复杂论证与公式推导"
+            return L10n.tr("深度链式思考，适合复杂论证与公式推导")
         }
     }
 

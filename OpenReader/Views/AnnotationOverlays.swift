@@ -54,7 +54,7 @@ struct AnnotationActionBar: View {
                     HStack(spacing: 2) {
                         toolbarButton(
                             systemName: activeStyle == .highlight ? "underline" : "highlighter",
-                            label: activeStyle == .highlight ? "切换为下划线" : "切换为高亮",
+                            label: activeStyle == .highlight ? L10n.tr("切换为下划线") : L10n.tr("切换为高亮"),
                             isActive: isExisting
                         ) {
                             onToggleStyle(activeStyle == .highlight ? .underline : .highlight)
@@ -62,7 +62,7 @@ struct AnnotationActionBar: View {
 
                         toolbarButton(
                             systemName: hasNote ? "note.text.badge.plus" : "note.text",
-                            label: hasNote ? "编辑笔记" : "写笔记",
+                            label: hasNote ? L10n.tr("编辑笔记") : L10n.tr("写笔记"),
                             isActive: hasNote
                         ) {
                             onEditNote()
@@ -71,7 +71,7 @@ struct AnnotationActionBar: View {
                         if let onBindNote {
                             toolbarButton(
                                 systemName: hasLinkedNote ? "pencil.and.outline" : "square.and.pencil",
-                                label: hasLinkedNote ? "打开绑定手写笔记" : "绑定手写笔记",
+                                label: hasLinkedNote ? L10n.tr("打开绑定手写笔记") : L10n.tr("绑定手写笔记"),
                                 isActive: hasLinkedNote,
                                 action: onBindNote
                             )
@@ -80,7 +80,7 @@ struct AnnotationActionBar: View {
                         if let onTranslate {
                             toolbarButton(
                                 systemName: "translate",
-                                label: "翻译为中文",
+                                label: L10n.tr("翻译为中文"),
                                 isActive: false,
                                 action: onTranslate
                             )
@@ -89,7 +89,7 @@ struct AnnotationActionBar: View {
                         if let onAskAI {
                             toolbarButton(
                                 systemName: "sparkles",
-                                label: "AI 提问",
+                                label: L10n.tr("AI 提问"),
                                 isActive: true,
                                 action: onAskAI
                             )
@@ -97,7 +97,7 @@ struct AnnotationActionBar: View {
 
                         toolbarButton(
                             systemName: "doc.on.doc",
-                            label: "复制",
+                            label: L10n.tr("复制"),
                             isActive: false
                         ) {
                             onCopy()
@@ -106,7 +106,7 @@ struct AnnotationActionBar: View {
                         if let onDelete {
                             toolbarButton(
                                 systemName: "trash",
-                                label: "删除标注",
+                                label: L10n.tr("删除标注"),
                                 isActive: false,
                                 isDestructive: true,
                                 action: onDelete

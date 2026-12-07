@@ -128,7 +128,7 @@ struct ReaderLibrarySidebarView: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         if !pdfBooks.isEmpty {
                             bookSection(
-                                title: "PDF 文献",
+                                title: L10n.tr("PDF 文献"),
                                 count: "\(pdfBooks.count)",
                                 icon: "doc.richtext",
                                 books: pdfBooks
@@ -137,7 +137,7 @@ struct ReaderLibrarySidebarView: View {
 
                         if !txtBooks.isEmpty {
                             bookSection(
-                                title: "TXT 书籍",
+                                title: L10n.tr("TXT 书籍"),
                                 count: "\(txtBooks.count)",
                                 icon: "book.closed",
                                 books: txtBooks
@@ -224,7 +224,7 @@ struct ReaderLibrarySidebarView: View {
     private var categoryStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                categoryChip(title: "全部", dotHex: nil, isSelected: activeCategoryFilter == .all) {
+                categoryChip(title: L10n.tr("全部"), dotHex: nil, isSelected: activeCategoryFilter == .all) {
                     withAnimation(.snappy(duration: 0.2)) {
                         selectedCategoryKey = "all"
                     }
@@ -244,7 +244,7 @@ struct ReaderLibrarySidebarView: View {
 
                 if library.uncategorizedBookCount() > 0 {
                     categoryChip(
-                        title: "未分类",
+                        title: L10n.tr("未分类"),
                         dotHex: nil,
                         isSelected: activeCategoryFilter == .uncategorized
                     ) {

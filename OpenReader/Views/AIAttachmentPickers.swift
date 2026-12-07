@@ -300,7 +300,7 @@ struct AIPageScopePickerSheet: View {
         .tint(theme.accentColor)
     }
 
-    private func quickChip(_ title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+    private func quickChip(_ title: LocalizedStringKey, isActive: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: isActive ? .semibold : .medium))

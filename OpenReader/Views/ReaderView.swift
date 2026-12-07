@@ -687,7 +687,7 @@ struct ReaderView: View {
                 theme: theme,
                 onApplyTitleToBook: { newTitle in
                     library.renameBook(book.id, title: newTitle)
-                    showToast("已同步标题到书库")
+                    showToast(L10n.tr("已同步标题到书库"))
                 }
             )
         }
@@ -1729,7 +1729,7 @@ struct ReaderView: View {
         NSPasteboard.general.setString(text, forType: .string)
         #endif
         clearAnnotationInteraction()
-        showToast("已复制")
+        showToast(L10n.tr("已复制"))
     }
 
     private func jumpToChapter(_ chapter: TextChapter) {
@@ -2844,7 +2844,7 @@ struct ReaderView: View {
         NSPasteboard.general.setString(text, forType: .string)
         #endif
         clearAnnotationInteraction()
-        showToast("已复制")
+        showToast(L10n.tr("已复制"))
     }
 
     // MARK: - PDF Full-Text Search
@@ -2994,7 +2994,7 @@ struct ReaderView: View {
                         .tint(theme.accentColor)
                 } else if !trimmed.isEmpty {
                     let statusText: String = {
-                        guard !pdfSearchMatches.isEmpty else { return "无匹配" }
+                        guard !pdfSearchMatches.isEmpty else { return L10n.tr("无匹配") }
                         let current = (activePDFSearchIndex ?? 0) + 1
                         return "\(current) / \(pdfSearchMatches.count)"
                     }()
@@ -3643,7 +3643,7 @@ struct ReaderView: View {
                 floatingNoteContext = .wholeBook
                 activeFloatingAnnotationID = nil
             }
-            showToast("已绑定整书笔记")
+            showToast(L10n.tr("已绑定整书笔记"))
 
         case .txtAnnotation(let ann):
             _ = library.annotationStore.update(
@@ -3656,7 +3656,7 @@ struct ReaderView: View {
                 floatingNoteContext = .annotation(quote: ann.quote)
                 activeFloatingAnnotationID = ann.id
             }
-            showToast("已为标注绑定笔记")
+            showToast(L10n.tr("已为标注绑定笔记"))
 
         case .txtSelection(let range, let quote):
             let saved = library.annotationStore.upsert(
@@ -3672,7 +3672,7 @@ struct ReaderView: View {
                 floatingNoteContext = .annotation(quote: saved.quote)
                 activeFloatingAnnotationID = saved.id
             }
-            showToast("已创建标注并绑定笔记")
+            showToast(L10n.tr("已创建标注并绑定笔记"))
 
         case .pdfAnnotation(let item):
             _ = library.pdfAnnotationStore.update(
@@ -3685,7 +3685,7 @@ struct ReaderView: View {
                 floatingNoteContext = .annotation(quote: item.quote)
                 activeFloatingAnnotationID = item.id
             }
-            showToast("已为标注绑定笔记")
+            showToast(L10n.tr("已为标注绑定笔记"))
 
         case .pdfSelection(let sel):
             let saved = library.pdfAnnotationStore.add(
@@ -3702,7 +3702,7 @@ struct ReaderView: View {
                 floatingNoteContext = .annotation(quote: saved.quote)
                 activeFloatingAnnotationID = saved.id
             }
-            showToast("已创建标注并绑定笔记")
+            showToast(L10n.tr("已创建标注并绑定笔记"))
         }
     }
 
@@ -3715,7 +3715,7 @@ struct ReaderView: View {
                     activeFloatingNotebookID = nil
                 }
             }
-            showToast("已解除整书笔记绑定")
+            showToast(L10n.tr("已解除整书笔记绑定"))
         case .txtAnnotation(let ann):
             _ = library.annotationStore.update(id: ann.id, bookID: book.id, linkedNotebookID: .some(nil))
             if activeFloatingAnnotationID == ann.id {
@@ -3724,7 +3724,7 @@ struct ReaderView: View {
                     activeFloatingAnnotationID = nil
                 }
             }
-            showToast("已解除标注笔记绑定")
+            showToast(L10n.tr("已解除标注笔记绑定"))
         case .pdfAnnotation(let item):
             _ = library.pdfAnnotationStore.update(id: item.id, bookID: book.id, linkedNotebookID: .some(nil))
             if activeFloatingAnnotationID == item.id {
@@ -3733,7 +3733,7 @@ struct ReaderView: View {
                     activeFloatingAnnotationID = nil
                 }
             }
-            showToast("已解除标注笔记绑定")
+            showToast(L10n.tr("已解除标注笔记绑定"))
         case .txtSelection, .pdfSelection:
             break
         }
@@ -4320,13 +4320,13 @@ struct ReaderView: View {
             return "已读 \(percent)%，正在计算总页数"
         }
         return canJumpToPage
-            ? "第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页，点击输入页码跳转"
+            ? L10n.fmt("第 %lld 页，共 %lld 页，点击输入页码跳转", pager.currentPage + 1, pager.pageCount)
             : "第 \(pager.currentPage + 1) 页，共 \(pager.pageCount) 页"
     }
 
     private func chromeButton(
         systemName: String,
-        label: String,
+        label: LocalizedStringKey,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -4367,7 +4367,7 @@ struct ReaderView: View {
         }
     }
 
-    private func loadingState(title: String) -> some View {
+    private func loadingState(title: LocalizedStringKey) -> some View {
         VStack(spacing: 16) {
             ProgressView()
                 .controlSize(.regular)

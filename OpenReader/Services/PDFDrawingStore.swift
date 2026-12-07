@@ -11,9 +11,9 @@ nonisolated enum HandwritingToolKind: String, Codable, CaseIterable, Identifiabl
 
     var title: String {
         switch self {
-        case .pen: "钢笔"
-        case .marker: "荧光笔"
-        case .eraser: "橡皮"
+        case .pen: L10n.tr("钢笔")
+        case .marker: L10n.tr("荧光笔")
+        case .eraser: L10n.tr("橡皮")
         }
     }
 
@@ -37,11 +37,11 @@ nonisolated enum HandwritingInkColor: String, Codable, CaseIterable, Identifiabl
 
     var title: String {
         switch self {
-        case .ink: "墨黑"
-        case .crimson: "朱红"
-        case .cobalt: "靛蓝"
-        case .forest: "松绿"
-        case .amber: "琥珀"
+        case .ink: L10n.tr("墨黑")
+        case .crimson: L10n.tr("朱红")
+        case .cobalt: L10n.tr("靛蓝")
+        case .forest: L10n.tr("松绿")
+        case .amber: L10n.tr("琥珀")
         }
     }
 

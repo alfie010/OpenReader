@@ -43,8 +43,8 @@ nonisolated enum AnnotationStyle: String, Codable, CaseIterable, Identifiable, H
 
     var title: String {
         switch self {
-        case .highlight: "高亮"
-        case .underline: "下划线"
+        case .highlight: L10n.tr("高亮")
+        case .underline: L10n.tr("下划线")
         }
     }
 
@@ -67,11 +67,11 @@ nonisolated enum AnnotationColor: String, Codable, CaseIterable, Identifiable, H
 
     var title: String {
         switch self {
-        case .amber: "琥珀"
-        case .sage: "青绿"
-        case .rose: "朱砂"
-        case .sky: "晴蓝"
-        case .lavender: "浅紫"
+        case .amber: L10n.tr("琥珀")
+        case .sage: L10n.tr("青绿")
+        case .rose: L10n.tr("朱砂")
+        case .sky: L10n.tr("晴蓝")
+        case .lavender: L10n.tr("浅紫")
         }
     }
 

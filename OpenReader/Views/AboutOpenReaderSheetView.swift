@@ -26,73 +26,77 @@ struct AboutOpenReaderSheetView: View {
         let urlString: String?
     }
 
-    private let features: [FeatureHighlight] = [
-        FeatureHighlight(
-            icon: "book.pages",
-            title: "TXT / PDF 深度阅读",
-            detail: "Core Text 精准分页与章节自动识别，横屏双栏排版与多主题护眼体验。"
-        ),
-        FeatureHighlight(
-            icon: "pencil.and.outline",
-            title: "多纸张手写笔记",
-            detail: "空白、横线、方格、点阵、康奈尔 5 种纸张材质；支持独立打开、标注或整书绑定悬浮手写及贴边隐藏。"
-        ),
-        FeatureHighlight(
-            icon: "icloud",
-            title: "Git 式 iCloud 多端同步",
-            detail: "基于 SHA-256 内容寻址与三路语义合并，书籍、手写笔记、标注与 AI 记录在 iPad 与 Mac 间增量同步。"
-        ),
-        FeatureHighlight(
-            icon: "sparkles",
-            title: "AI 问答与学术 BibTeX",
-            detail: "支持 OpenAI / Anthropic / Gemini 协议流式问答与思考深度调节，内置 arXiv / Crossref / DBLP 文献补全。"
-        )
-    ]
+    private var features: [FeatureHighlight] {
+        [
+            FeatureHighlight(
+                icon: "book.pages",
+                title: L10n.tr("TXT / PDF 深度阅读"),
+                detail: L10n.tr("Core Text 精准分页与章节自动识别，横屏双栏排版与多主题护眼体验。")
+            ),
+            FeatureHighlight(
+                icon: "pencil.and.outline",
+                title: L10n.tr("多纸张手写与 Markdown 笔记"),
+                detail: L10n.tr("空白、横线、方格、点阵、康奈尔 5 种纸张材质；同页支持手写与 Markdown/LaTeX 打字，可独立全屏、悬浮贴边或右侧停靠。")
+            ),
+            FeatureHighlight(
+                icon: "icloud",
+                title: L10n.tr("Git 式 iCloud 多端同步"),
+                detail: L10n.tr("基于 SHA-256 内容寻址与三路语义合并，书籍、笔记、RSS、标注与 AI 记录在 iPad 与 Mac 间增量同步。")
+            ),
+            FeatureHighlight(
+                icon: "sparkles",
+                title: L10n.tr("AI 问答与学术 BibTeX"),
+                detail: L10n.tr("支持 OpenAI / Anthropic / Gemini 协议流式问答与思考深度调节，内置 arXiv / Crossref / DBLP 文献补全。")
+            )
+        ]
+    }
 
-    private let references: [OpenSourceReference] = [
-        OpenSourceReference(
-            name: "OpenReader",
-            role: "本应用开源代码仓库（欢迎 Star 与 Issue 反馈）",
-            licenseOrNote: "Open Source · GitHub",
-            urlString: "https://github.com/alfie010/OpenReader"
-        ),
-        OpenSourceReference(
-            name: "Git Content-Addressable Storage",
-            role: "增量同步引擎架构参考：SHA-256 对象寻址、索引缓存与三路合并思想",
-            licenseOrNote: "GPL-2.0 Concept Reference",
-            urlString: "https://git-scm.com"
-        ),
-        OpenSourceReference(
-            name: "arXiv API",
-            role: "学术论文预印本元数据、摘要与 BibTeX 自动检索接口",
-            licenseOrNote: "Open Access API",
-            urlString: "https://info.arxiv.org/help/api/"
-        ),
-        OpenSourceReference(
-            name: "Crossref REST API",
-            role: "DOI 文献标识与期刊/会议出版信息检索服务",
-            licenseOrNote: "Open Metadata API",
-            urlString: "https://www.crossref.org"
-        ),
-        OpenSourceReference(
-            name: "DBLP Bibliography",
-            role: "计算机科学论文与会议录检索接口",
-            licenseOrNote: "CC0 Public Domain",
-            urlString: "https://dblp.org"
-        ),
-        OpenSourceReference(
-            name: "OpenAI / Anthropic / Gemini API",
-            role: "兼容主流开放大模型流式对话与推理协议",
-            licenseOrNote: "Standard REST / SSE",
-            urlString: "https://platform.openai.com/docs/api-reference"
-        ),
-        OpenSourceReference(
-            name: "Apple 原生系统框架",
-            role: "SwiftUI · PDFKit · PencilKit · CoreText · CryptoKit（零第三方二进制依赖，隐私完全留存本机）",
-            licenseOrNote: "Apple SDK",
-            urlString: nil
-        )
-    ]
+    private var references: [OpenSourceReference] {
+        [
+            OpenSourceReference(
+                name: "OpenReader",
+                role: L10n.tr("本应用开源代码仓库（MIT License，欢迎 Star 与 Issue 反馈）"),
+                licenseOrNote: "MIT License · GitHub",
+                urlString: "https://github.com/alfie010/OpenReader"
+            ),
+            OpenSourceReference(
+                name: "Git Content-Addressable Storage",
+                role: L10n.tr("增量同步引擎架构参考：SHA-256 对象寻址、索引缓存与三路合并思想"),
+                licenseOrNote: "GPL-2.0 Concept Reference",
+                urlString: "https://git-scm.com"
+            ),
+            OpenSourceReference(
+                name: "arXiv API",
+                role: L10n.tr("学术论文预印本元数据、摘要与 BibTeX 自动检索接口"),
+                licenseOrNote: "Open Access API",
+                urlString: "https://info.arxiv.org/help/api/"
+            ),
+            OpenSourceReference(
+                name: "Crossref REST API",
+                role: L10n.tr("DOI 文献标识与期刊/会议出版信息检索服务"),
+                licenseOrNote: "Open Metadata API",
+                urlString: "https://www.crossref.org"
+            ),
+            OpenSourceReference(
+                name: "DBLP Bibliography",
+                role: L10n.tr("计算机科学论文与会议录检索接口"),
+                licenseOrNote: "CC0 Public Domain",
+                urlString: "https://dblp.org"
+            ),
+            OpenSourceReference(
+                name: "OpenAI / Anthropic / Gemini API",
+                role: L10n.tr("兼容主流开放大模型流式对话与推理协议"),
+                licenseOrNote: "Standard REST / SSE",
+                urlString: "https://platform.openai.com/docs/api-reference"
+            ),
+            OpenSourceReference(
+                name: L10n.tr("Apple 原生系统框架"),
+                role: L10n.tr("SwiftUI · PDFKit · PencilKit · CoreText · CryptoKit（零第三方二进制依赖，隐私完全留存本机）"),
+                licenseOrNote: "Apple SDK",
+                urlString: nil
+            )
+        ]
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -228,7 +232,7 @@ struct AboutOpenReaderSheetView: View {
         .background(cardBackground)
     }
 
-    private func infoBadge(label: String, value: String, icon: String) -> some View {
+    private func infoBadge(label: LocalizedStringKey, value: String, icon: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .semibold))
