@@ -1071,14 +1071,14 @@ a {
   color: var(--ink-2);
 }
 
-/* Bento Grid */
+/* Bento Grid — Precision 6-Column Layout (zero empty trailing columns) */
 .features {
   padding-bottom: 84px;
 }
 
 .bento-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 18px;
 }
 
@@ -1090,14 +1090,31 @@ a {
   gap: 20px;
   position: relative;
   overflow: hidden;
+  min-width: 0;
 }
 
 .bento-card:hover {
   transform: translateY(-4px);
 }
 
-.bento-wide {
+.bento-span-4 {
+  grid-column: span 4;
+}
+
+.bento-span-3 {
+  grid-column: span 3;
+}
+
+.bento-span-2 {
   grid-column: span 2;
+}
+
+.bento-full {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 28px;
 }
 
 .bento-tag {
@@ -1335,7 +1352,42 @@ a {
   overflow-x: auto;
 }
 
-/* Encoding Pills */
+/* TXT Preview + Encoding Pills */
+.txt-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 14px;
+  background: var(--page);
+  border: 1px solid var(--glass-hairline);
+  padding: 14px;
+}
+
+.txt-preview-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tpl-ch {
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+
+.tpl-l {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--code-bg);
+}
+
+.tpl-l.w95 { width: 95%; }
+.tpl-l.w88 { width: 88%; }
+.tpl-l.w72 { width: 72%; }
+
 .encoding-pills {
   display: flex;
   flex-wrap: wrap;
@@ -1344,11 +1396,11 @@ a {
 
 .encoding-pills span {
   font-family: "JetBrains Mono", monospace;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 6px 11px;
-  border-radius: 10px;
-  background: var(--page);
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--code-bg);
   border: 1px solid var(--glass-hairline);
 }
 
@@ -1629,8 +1681,17 @@ a.ack-item:hover {
     grid-template-columns: 1fr;
   }
 
-  .bento-wide {
+  .bento-span-4,
+  .bento-span-3,
+  .bento-span-2,
+  .bento-full {
     grid-column: span 1;
+  }
+
+  .bento-full {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .nb-editor {

@@ -80,9 +80,9 @@
         </p>
 
         <div class="hero-actions">
-          <a class="btn-primary" href="#build">
-            <span data-i18n="hero.ctaPrimary">Build from Source</span>
-            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg>
+          <a class="btn-primary" href="https://github.com/alfie010/OpenReader/releases/tag/v1.0" target="_blank" rel="noopener">
+            <span data-i18n="hero.ctaPrimary">Download v1.0</span>
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4v9m0 0-4-4m4 4 4-4M4 16h12"/></svg>
           </a>
           <a class="btn-glass" href="https://github.com/alfie010/OpenReader" target="_blank" rel="noopener">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.03c-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.92.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.82.58A12 12 0 0 0 12 .5Z"/></svg>
@@ -344,8 +344,8 @@ $$
       </div>
 
       <div class="bento-grid">
-        <!-- Bento 1: Wide Card — Hybrid Notebooks with Interactive Paper Tone Switcher -->
-        <article class="bento-card bento-wide glass-surface reveal">
+        <!-- Row 1 (4 + 2 = 6): Hybrid Notebooks + Dual Library Views -->
+        <article class="bento-card bento-span-4 glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.nbTag">Hybrid Notebooks</span>
             <h3 data-i18n="bento.nbTitle">Apple Pencil handwriting meets live Markdown &amp; LaTeX.</h3>
@@ -376,7 +376,7 @@ $$
         </article>
 
         <!-- Bento 2: Dual Library Views -->
-        <article class="bento-card glass-surface reveal">
+        <article class="bento-card bento-span-2 glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.libTag">Dual Layouts</span>
             <h3 data-i18n="bento.libTitle">Compact shelf or reference table.</h3>
@@ -401,8 +401,8 @@ $$
           </div>
         </article>
 
-        <!-- Bento 3: PDF & BibTeX -->
-        <article class="bento-card glass-surface reveal">
+        <!-- Row 2 (3 + 3 = 6): Academic PDF + TXT Core Text Engine -->
+        <article class="bento-card bento-span-3 glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.pdfTag">Academic PDF</span>
             <h3 data-i18n="bento.pdfTitle">Direct PDF ink &amp; instant BibTeX lookup.</h3>
@@ -421,23 +421,31 @@ $$
         </article>
 
         <!-- Bento 4: TXT Core Text Engine -->
-        <article class="bento-card glass-surface reveal">
+        <article class="bento-card bento-span-3 glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.txtTag">TXT Engine</span>
-            <h3 data-i18n="bento.txtTitle">Core Text pagination that never loses your place.</h3>
-            <p data-i18n="bento.txtDesc">Auto-detects UTF-8, UTF-16/32, GB18030, and Big5. Smooth continuous 3D page turns that never bounce back, rotation-stable landscape dual columns, and auto chapter parsing.</p>
+            <h3 data-i18n="bento.txtTitle">Core Text pagination &amp; natural book-curl reading.</h3>
+            <p data-i18n="bento.txtDesc">Auto-detects UTF-8, UTF-16/32, GB18030, and Big5. Native Apple Books-style page curl on iOS &amp; iPadOS, rotation-stable landscape dual columns, and automatic chapter parsing.</p>
           </div>
-          <div class="encoding-pills">
-            <span>UTF-8</span><span>UTF-16</span><span>GB18030</span><span>Big5</span><span>Core Text</span>
+          <div class="txt-preview-box">
+            <div class="txt-preview-lines" aria-hidden="true">
+              <span class="tpl-ch">Chapter 04 · Dawn at the Coast</span>
+              <span class="tpl-l w95"></span>
+              <span class="tpl-l w88"></span>
+              <span class="tpl-l w72"></span>
+            </div>
+            <div class="encoding-pills">
+              <span>UTF-8</span><span>UTF-16</span><span>GB18030</span><span>Big5</span><span>Core Text</span>
+            </div>
           </div>
         </article>
 
-        <!-- Bento 5: RSS + BYOK AI -->
-        <article class="bento-card bento-wide glass-surface reveal">
+        <!-- Row 3 (6 / 6 full-width showcase): RSS WebView + BYOK AI -->
+        <article class="bento-card bento-full glass-surface reveal">
           <div class="bento-top">
             <span class="bento-tag" data-i18n="bento.aiTag">RSS &amp; BYOK AI</span>
-            <h3 data-i18n="bento.aiTitle">Native RSS feeds paired with private, multi-protocol AI.</h3>
-            <p data-i18n="bento.aiDesc">Subscribe to RSS 2.0, Atom, or JSON Feeds with auto-discovery and OPML import. Ask streaming, context-aware questions on any book, paper, figure crop, or article using your own keys — or run 100% offline with local Ollama.</p>
+            <h3 data-i18n="bento.aiTitle">In-app RSS WebView with one-tap PDF import &amp; unified multi-LLM AI.</h3>
+            <p data-i18n="bento.aiDesc">Subscribe to RSS 2.0, Atom, or JSON Feeds with OPML import, browse full articles in-app, and download detected PDF / arXiv papers straight into your library. Ask streaming AI questions across PDF, TXT, and RSS with model switching and reasoning effort controls — or run 100% offline via Ollama.</p>
           </div>
           <div class="protocol-grid">
             <div class="proto-chip"><strong>OpenAI</strong><span>GPT · DeepSeek · Qwen · Kimi</span></div>
