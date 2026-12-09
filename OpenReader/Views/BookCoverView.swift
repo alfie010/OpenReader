@@ -11,19 +11,26 @@ struct BookCoverView: View {
     }
 
     var body: some View {
-        ZStack {
-            GeneratedBookCover(book: book, palette: palette)
+        // Use a fixed 0.72 aspect-ratio base frame and render the cover inside `.overlay`
+        // so high-resolution PDF cover images (`.scaledToFill()`) NEVER expand the card
+        // beyond the exact same cover dimensions as TXT books, notebooks, and RSS cards.
+        Color.clear
+            .aspectRatio(0.72, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .background(palette.startColor)
+            .overlay {
+                ZStack {
+                    GeneratedBookCover(book: book, palette: palette)
 
-            if let coverImage {
-                coverImageElement(coverImage)
-                    .scaledToFill()
-                    .transition(.opacity)
+                    if let coverImage {
+                        coverImageElement(coverImage)
+                            .scaledToFill()
+                            .transition(.opacity)
+                    }
+                }
             }
-        }
-        .aspectRatio(0.72, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .background(palette.startColor)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.7)

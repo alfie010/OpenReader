@@ -35,16 +35,24 @@ enum NotebookInputMode: String, CaseIterable, Identifiable {
 }
 
 /// Reusable Markdown split-view editor for a notebook page.
-/// Left pane edits Markdown source; right pane previews the live handwritten notebook page
-/// (paper texture, ruled-line-aligned Markdown, and PencilKit/macOS handwriting strokes).
+/// Left pane edits Markdown source; right pane renders the exact same live, interactive
+/// `NotebookPageCanvasView` as handwriting mode (paper lines, ruled-line-aligned Markdown,
+/// live Apple Pencil / mouse drawing, erasing, zoom & pan).
 struct NotebookMarkdownEditorView: View {
     let notebookID: UUID
     let pageIndex: Int
     let paperTemplate: NotePaperTemplate
     let paperTone: NotePaperTone
     let store: NotebookStore
+    var toolController: HandwritingToolController
+    var viewport: NotebookViewportState
     let theme: ReaderTheme
     var isCompactContainer: Bool = false
+    /// Optional fixed unzoomed page size (used by floating notebook so resizing the window
+    /// never scales the page content).
+    var fixedCanvasPageSize: CGSize? = nil
+    /// Reports `(stageSize, pageSize)` of the live right-hand canvas so external zoom controls stay accurate.
+    var onCanvasMetricsChange: ((CGSize, CGSize) -> Void)? = nil
 
     @State private var draftText: String = ""
     @State private var activeNotebookID: UUID?
@@ -323,11 +331,15 @@ struct NotebookMarkdownEditorView: View {
 
     private var handwrittenPreviewPane: some View {
         GeometryReader { previewProxy in
-            let inset: CGFloat = isCompactContainer ? 10 : 18
-            let availW = max(1, previewProxy.size.width - inset * 2)
-            let availH = max(1, previewProxy.size.height - inset * 2)
-            let ratio = NotebookCanvasMetrics.aspectRatio
+            let stageSize = previewProxy.size
             let fitted: CGSize = {
+                if let fixedCanvasPageSize {
+                    return fixedCanvasPageSize
+                }
+                let inset: CGFloat = isCompactContainer ? 10 : 18
+                let availW = max(1, stageSize.width - inset * 2)
+                let availH = max(1, stageSize.height - inset * 2)
+                let ratio = NotebookCanvasMetrics.aspectRatio
                 if availW / availH > ratio {
                     return CGSize(width: availH * ratio, height: availH)
                 } else {
@@ -335,22 +347,28 @@ struct NotebookMarkdownEditorView: View {
                 }
             }()
 
-            ZStack {
-                theme.backgroundColor.opacity(paperTone.isDark ? 0.55 : 0.72)
-
-                NotebookHandwrittenPagePreview(
-                    notebookID: notebookID,
-                    pageIndex: pageIndex,
-                    paperTemplate: paperTemplate,
-                    paperTone: paperTone,
-                    markdownText: draftText,
-                    store: store,
-                    pageSize: fitted,
-                    cornerRadius: isCompactContainer ? 8 : 12
-                )
+            NotebookPageCanvasView(
+                notebookID: notebookID,
+                pageIndex: pageIndex,
+                paperTemplate: paperTemplate,
+                paperTone: paperTone,
+                store: store,
+                toolController: toolController,
+                viewport: viewport,
+                markdownOverride: draftText,
+                basePageSize: fitted,
+                stageBackgroundColor: theme.backgroundColor,
+                showsPaperCardChrome: true,
+                resetPillBottomPadding: isCompactContainer ? 10 : 14,
+                interactive: true
+            )
+            .frame(width: stageSize.width, height: stageSize.height)
+            .onChange(of: stageSize, initial: true) { _, newStage in
+                onCanvasMetricsChange?(newStage, fitted)
             }
-            .frame(width: previewProxy.size.width, height: previewProxy.size.height)
-            .clipped()
+            .onChange(of: fitted, initial: true) { _, newFitted in
+                onCanvasMetricsChange?(stageSize, newFitted)
+            }
         }
     }
 

@@ -128,8 +128,14 @@ struct NotebookEditorView: View {
                                 paperTemplate: notebook.paperTemplate,
                                 paperTone: notebook.paperTone,
                                 store: library.notebookStore,
+                                toolController: toolController,
+                                viewport: viewport,
                                 theme: theme,
-                                isCompactContainer: false
+                                isCompactContainer: false,
+                                onCanvasMetricsChange: { stage, page in
+                                    latestStageSize = stage
+                                    latestPageSize = page
+                                }
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             .overlay {
@@ -144,20 +150,18 @@ struct NotebookEditorView: View {
                                 radius: 18,
                                 y: 8
                             )
-                            .frame(maxWidth: 1120, maxHeight: .infinity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.top, 58)
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 14)
+                            .padding(.bottom, 76)
                             .zIndex(0)
                         }
 
-                        // Floating top & bottom chrome
+                        // Floating top & bottom chrome (handwriting toolbar stays active in split Markdown mode too)
                         VStack {
                             topBar(for: notebook, availableWidth: contentWidth)
                             Spacer()
-                            if inputMode == .handwriting {
-                                bottomBar(for: notebook)
-                            }
+                            bottomBar(for: notebook)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
@@ -298,9 +302,7 @@ struct NotebookEditorView: View {
                             linkedBooksMenu(isCompactBar: true, height: 34)
                         }
 
-                        if inputMode == .handwriting {
-                            zoomControlPill(isCompactBar: true, height: 34)
-                        }
+                        zoomControlPill(isCompactBar: true, height: 34)
 
                         Spacer(minLength: 4)
 
@@ -338,9 +340,7 @@ struct NotebookEditorView: View {
 
                     inputModeSwitcher(isWideBar: isWideBar, height: 36)
 
-                    if inputMode == .handwriting {
-                        zoomControlPill(isCompactBar: isCompactBar, height: 36)
-                    }
+                    zoomControlPill(isCompactBar: isCompactBar, height: 36)
 
                     paperPickerButton(notebook, isCompactBar: isCompactBar, height: 36)
 
@@ -467,11 +467,11 @@ struct NotebookEditorView: View {
                 } label: {
                     Image(systemName: "minus")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(viewport.scale > 1.01 ? 1 : 0.28))
+                        .foregroundStyle(theme.inkColor.opacity(viewport.scale > viewport.minScale + 0.01 ? 1 : 0.28))
                         .frame(width: 26, height: height - 2)
                 }
                 .buttonStyle(.plain)
-                .disabled(viewport.scale <= 1.01)
+                .disabled(viewport.scale <= viewport.minScale + 0.01)
                 .accessibilityLabel("缩小笔记")
             }
 

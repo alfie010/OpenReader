@@ -1789,50 +1789,55 @@ struct LibraryView: View {
             path.append(.notebook(notebook.id))
         } label: {
             VStack(alignment: .leading, spacing: 10) {
-                ZStack(alignment: .topLeading) {
-                    NotePaperBackgroundView(
-                        template: notebook.paperTemplate,
-                        tone: notebook.paperTone,
-                        isThumbnail: true
-                    )
+                Color.clear
+                    .aspectRatio(0.72, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        ZStack(alignment: .topLeading) {
+                            NotePaperBackgroundView(
+                                template: notebook.paperTemplate,
+                                tone: notebook.paperTone,
+                                isThumbnail: true
+                            )
 
-                    Rectangle()
-                        .fill(notebook.paperTone.marginAccentColor.opacity(0.55))
-                        .frame(width: 4)
+                            Rectangle()
+                                .fill(notebook.paperTone.marginAccentColor.opacity(0.55))
+                                .frame(width: 4)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("NOTE")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(notebook.paperTone.inkColor.opacity(0.70))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(
-                                    notebook.paperTone.inkColor.opacity(0.08),
-                                    in: Capsule()
-                                )
-                            Spacer()
-                            Image(systemName: notebook.paperTemplate.systemImage)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(notebook.paperTone.inkColor.opacity(0.55))
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text("NOTE")
+                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(notebook.paperTone.inkColor.opacity(0.70))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            notebook.paperTone.inkColor.opacity(0.08),
+                                            in: Capsule()
+                                        )
+                                    Spacer()
+                                    Image(systemName: notebook.paperTemplate.systemImage)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(notebook.paperTone.inkColor.opacity(0.55))
+                                }
+
+                                Spacer()
+
+                                Text(notebook.title)
+                                    .font(.system(size: 15, weight: .semibold, design: .serif))
+                                    .foregroundStyle(notebook.paperTone.inkColor)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+
+                                Text("\(notebook.paperTemplate.title) · \(notebook.paperTone.title)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(notebook.paperTone.inkColor.opacity(0.62))
+                            }
+                            .padding(12)
                         }
-
-                        Spacer()
-
-                        Text(notebook.title)
-                            .font(.system(size: 15, weight: .semibold, design: .serif))
-                            .foregroundStyle(notebook.paperTone.inkColor)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-
-                        Text("\(notebook.paperTemplate.title) · \(notebook.paperTone.title)")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(notebook.paperTone.inkColor.opacity(0.62))
                     }
-                    .padding(12)
-                }
-                .aspectRatio(0.72, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(palette.hairline, lineWidth: 0.8)
@@ -1938,82 +1943,87 @@ struct LibraryView: View {
             path.append(.rssFeed(feed.id))
         } label: {
             VStack(alignment: .leading, spacing: 10) {
-                ZStack(alignment: .topLeading) {
-                    LinearGradient(
-                        colors: [
-                            accent.opacity(activeTheme == .night ? 0.34 : 0.17),
-                            activeTheme == .night ? Color(hex: 0x1D201D) : Color(hex: 0xFBF6EC)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                Color.clear
+                    .aspectRatio(0.72, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .overlay {
+                        ZStack(alignment: .topLeading) {
+                            LinearGradient(
+                                colors: [
+                                    accent.opacity(activeTheme == .night ? 0.34 : 0.17),
+                                    activeTheme == .night ? Color(hex: 0x1D201D) : Color(hex: 0xFBF6EC)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
 
-                    Rectangle()
-                        .fill(accent.opacity(0.85))
-                        .frame(width: 4.5)
+                            Rectangle()
+                                .fill(accent.opacity(0.85))
+                                .frame(width: 4.5)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 5) {
-                            Text("RSS")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(accent, in: Capsule())
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 5) {
+                                    Text("RSS")
+                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(accent, in: Capsule())
 
-                            Spacer()
+                                    Spacer()
 
-                            if isRefreshing {
-                                ProgressView()
-                                    .controlSize(.mini)
-                            } else if unread > 0 {
-                                Text("\(unread)")
-                                    .font(.system(size: 9.5, weight: .bold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(accent.opacity(0.14), in: Capsule())
-                            } else {
-                                Image(systemName: "dot.radiowaves.up.forward")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(accent.opacity(0.75))
+                                    if isRefreshing {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                    } else if unread > 0 {
+                                        Text("\(unread)")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(accent)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(accent.opacity(0.14), in: Capsule())
+                                    } else {
+                                        Image(systemName: "dot.radiowaves.up.forward")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(accent.opacity(0.75))
+                                    }
+                                }
+
+                                Spacer(minLength: 6)
+
+                                Text(feed.title)
+                                    .font(.system(size: 15, weight: .semibold, design: .serif))
+                                    .foregroundStyle(palette.ink)
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+
+                                if let latest, !latest.isEmpty {
+                                    Text(latest)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(palette.secondaryInk)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                } else if !feed.summary.isEmpty {
+                                    Text(feed.summary)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(palette.secondaryInk)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                }
+
+                                Spacer(minLength: 2)
+
+                                Text(feed.hostDisplay.uppercased())
+                                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(palette.secondaryInk.opacity(0.75))
+                                    .lineLimit(1)
                             }
+                            .padding(12)
                         }
-
-                        Spacer(minLength: 6)
-
-                        Text(feed.title)
-                            .font(.system(size: 15, weight: .semibold, design: .serif))
-                            .foregroundStyle(palette.ink)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-
-                        if let latest, !latest.isEmpty {
-                            Text(latest)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        } else if !feed.summary.isEmpty {
-                            Text(feed.summary)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(palette.secondaryInk)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-
-                        Spacer(minLength: 2)
-
-                        Text(feed.hostDisplay.uppercased())
-                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(palette.secondaryInk.opacity(0.75))
-                            .lineLimit(1)
                     }
-                    .padding(12)
-                }
-                .aspectRatio(0.72, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(palette.hairline, lineWidth: 0.8)
@@ -2645,44 +2655,48 @@ struct MiniBookThumbnail: View {
     let coverURL: URL?
 
     var body: some View {
-        ZStack {
-            if let coverURL, let coverImage = loadPlatformImage(from: coverURL) {
-                coverImage
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                LinearGradient(
-                    colors: book.format == .pdf
-                        ? [Color(hex: 0x3D546B), Color(hex: 0x253545)]
-                        : [Color(hex: 0x47524A), Color(hex: 0x2A322C)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+        Color.clear
+            .overlay {
+                ZStack {
+                    if let coverURL, let coverImage = loadPlatformImage(from: coverURL) {
+                        coverImage
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        LinearGradient(
+                            colors: book.format == .pdf
+                                ? [Color(hex: 0x3D546B), Color(hex: 0x253545)]
+                                : [Color(hex: 0x47524A), Color(hex: 0x2A322C)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
 
-                HStack(spacing: 0) {
-                    Rectangle()
-                        .fill(Color.black.opacity(0.18))
-                        .frame(width: 4)
-                    Spacer(minLength: 0)
+                        HStack(spacing: 0) {
+                            Rectangle()
+                                .fill(Color.black.opacity(0.18))
+                                .frame(width: 4)
+                            Spacer(minLength: 0)
+                        }
+
+                        VStack(spacing: 5) {
+                            Image(systemName: book.format == .pdf ? "doc.richtext" : "book.closed")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Color.white.opacity(0.82))
+
+                            Text(book.format.title)
+                                .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                .tracking(0.6)
+                                .foregroundStyle(Color.white.opacity(0.9))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color.black.opacity(0.24), in: Capsule())
+                        }
+                        .padding(.leading, 3)
+                    }
                 }
-
-                VStack(spacing: 5) {
-                    Image(systemName: book.format == .pdf ? "doc.richtext" : "book.closed")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.82))
-
-                    Text(book.format.title)
-                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                        .tracking(0.6)
-                        .foregroundStyle(Color.white.opacity(0.9))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Color.black.opacity(0.24), in: Capsule())
-                }
-                .padding(.leading, 3)
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(Color.black.opacity(0.10), lineWidth: 0.6)

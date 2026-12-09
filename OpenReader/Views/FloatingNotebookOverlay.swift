@@ -40,11 +40,21 @@ struct FloatingNotebookOverlay: View {
     @Environment(LibraryStore.self) private var library
     @State private var inputMode: NotebookInputMode = .handwriting
     @State private var toolController = HandwritingToolController()
-    @State private var viewport = NotebookViewportState()
+    /// Floating card supports manual zoom from 50% to 400%, completely independent of card resize.
+    @State private var viewport = NotebookViewportState(minScale: 0.5)
 
-    @State private var cardSize: CGSize = CGSize(width: 360, height: 460)
+    @State private var cardSize: CGSize = CGSize(width: 380, height: 480)
     @State private var cardCenter: CGPoint = .zero
     @State private var hasInitializedGeometry = false
+    @State private var latestCanvasStageSize: CGSize = CGSize(width: 380, height: 380)
+    @State private var hasAlignedInitialViewport = false
+
+    /// Fixed unzoomed page size inside the floating card so dragging `resizeGrabber`
+    /// reveals more/less of the page without stretching or scaling paper/text/ink.
+    private let floatingBasePageSize = CGSize(
+        width: 420,
+        height: 420 / NotebookCanvasMetrics.aspectRatio
+    )
 
     @State private var dragStartCenter: CGPoint?
     @State private var resizeStartSize: CGSize?
@@ -64,8 +74,8 @@ struct FloatingNotebookOverlay: View {
     private var minCardSize: CGSize { CGSize(width: 348, height: 320) }
 
     private var maxCardSize: CGSize {
-        let maxW = max(minCardSize.width, min(540, containerSize.width - 36))
-        let maxH = max(minCardSize.height, min(680, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 90))
+        let maxW = max(minCardSize.width, min(760, containerSize.width - 36))
+        let maxH = max(minCardSize.height, min(760, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 90))
         return CGSize(width: maxW, height: maxH)
     }
 
@@ -96,6 +106,7 @@ struct FloatingNotebookOverlay: View {
         .onChange(of: notebookID) { _, newID in
             pageIndex = 0
             viewport.reset()
+            viewport.alignToTop(pageSize: floatingBasePageSize, viewportSize: latestCanvasStageSize)
             syncInitialInputMode(for: newID, page: 0)
             if dockedEdge != nil {
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
@@ -105,6 +116,7 @@ struct FloatingNotebookOverlay: View {
         }
         .onChange(of: pageIndex) { _, _ in
             viewport.reset()
+            viewport.alignToTop(pageSize: floatingBasePageSize, viewportSize: latestCanvasStageSize)
         }
         .onChange(of: containerSize) { _, _ in
             if hasInitializedGeometry {
@@ -134,33 +146,21 @@ struct FloatingNotebookOverlay: View {
                     .zIndex(2)
             }
 
-            if inputMode == .handwriting {
-                NotebookCompactToolStrip(
-                    notebook: notebook,
-                    pageIndex: $pageIndex,
-                    toolController: toolController,
-                    theme: theme,
-                    onAddPage: {
-                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                            pageIndex = newIdx
-                        }
+            NotebookCompactToolStrip(
+                notebook: notebook,
+                pageIndex: $pageIndex,
+                toolController: toolController,
+                viewport: viewport,
+                zoomPageSize: floatingBasePageSize,
+                zoomViewportSize: latestCanvasStageSize,
+                theme: theme,
+                onAddPage: {
+                    if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                        pageIndex = newIdx
                     }
-                )
-                .zIndex(2)
-            } else {
-                NotebookCompactMarkdownPageStrip(
-                    notebook: notebook,
-                    pageIndex: $pageIndex,
-                    inputMode: $inputMode,
-                    theme: theme,
-                    onAddPage: {
-                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                            pageIndex = newIdx
-                        }
-                    }
-                )
-                .zIndex(2)
-            }
+                }
+            )
+            .zIndex(2)
 
             Rectangle()
                 .fill(theme.inkColor.opacity(0.08))
@@ -169,17 +169,30 @@ struct FloatingNotebookOverlay: View {
 
             let clampedPageIndex = min(pageIndex, max(0, notebook.pageCount - 1))
             if inputMode == .handwriting {
-                // Handwritable paper canvas (supports pinch zoom & pan; strictly clipped to zIndex 0)
-                NotebookPageCanvasView(
-                    notebookID: notebook.id,
-                    pageIndex: clampedPageIndex,
-                    paperTemplate: notebook.paperTemplate,
-                    paperTone: notebook.paperTone,
-                    store: library.notebookStore,
-                    toolController: toolController,
-                    viewport: viewport,
-                    interactive: true
-                )
+                // Handwritable paper canvas with fixed `basePageSize` so resizing the floating
+                // card reveals more/less of the page without scaling content; zoom stays manual.
+                GeometryReader { canvasProxy in
+                    NotebookPageCanvasView(
+                        notebookID: notebook.id,
+                        pageIndex: clampedPageIndex,
+                        paperTemplate: notebook.paperTemplate,
+                        paperTone: notebook.paperTone,
+                        store: library.notebookStore,
+                        toolController: toolController,
+                        viewport: viewport,
+                        basePageSize: floatingBasePageSize,
+                        stageBackgroundColor: theme.backgroundColor.opacity(0.7),
+                        showsPaperCardChrome: true,
+                        interactive: true
+                    )
+                    .onChange(of: canvasProxy.size, initial: true) { _, newStage in
+                        latestCanvasStageSize = newStage
+                        if !hasAlignedInitialViewport, newStage.width > 10, newStage.height > 10 {
+                            hasAlignedInitialViewport = true
+                            viewport.alignToTop(pageSize: floatingBasePageSize, viewportSize: newStage)
+                        }
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     resizeGrabber
                 }
@@ -191,8 +204,14 @@ struct FloatingNotebookOverlay: View {
                     paperTemplate: notebook.paperTemplate,
                     paperTone: notebook.paperTone,
                     store: library.notebookStore,
+                    toolController: toolController,
+                    viewport: viewport,
                     theme: theme,
-                    isCompactContainer: true
+                    isCompactContainer: true,
+                    fixedCanvasPageSize: floatingBasePageSize,
+                    onCanvasMetricsChange: { stage, _ in
+                        latestCanvasStageSize = stage
+                    }
                 )
                 .overlay(alignment: .bottomTrailing) {
                     resizeGrabber
@@ -594,218 +613,194 @@ struct FloatingNotebookOverlay: View {
     }
 }
 
-// MARK: - Shared Compact Markdown Page Strip
-
-private struct NotebookCompactMarkdownPageStrip: View {
-    let notebook: ReaderNotebook
-    @Binding var pageIndex: Int
-    @Binding var inputMode: NotebookInputMode
-    let theme: ReaderTheme
-    let onAddPage: () -> Void
-
-    var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 2) {
-                ForEach(NotebookInputMode.allCases) { mode in
-                    let active = inputMode == mode
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            inputMode = mode
-                        }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: mode.systemImage)
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(mode.compactTitle)
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.75))
-                        .padding(.horizontal, 7)
-                        .frame(height: 22)
-                        .background {
-                            if active {
-                                Capsule().fill(theme.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(2)
-            .background(Capsule().fill(theme.inkColor.opacity(0.06)))
-
-            Spacer(minLength: 4)
-
-            HStack(spacing: 2) {
-                Button {
-                    if pageIndex > 0 { pageIndex -= 1 }
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
-                        .frame(width: 18, height: 22)
-                }
-                .buttonStyle(.plain)
-                .disabled(pageIndex <= 0)
-
-                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(theme.secondaryInkColor)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                Button {
-                    if pageIndex + 1 < notebook.pageCount {
-                        pageIndex += 1
-                    } else {
-                        onAddPage()
-                    }
-                } label: {
-                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.accentColor)
-                        .frame(width: 18, height: 22)
-                }
-                .buttonStyle(.plain)
-                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(theme.pageColor.opacity(0.88))
-    }
-}
-
 // MARK: - Shared Compact Handwriting Tool Strip
 
 private struct NotebookCompactToolStrip: View {
     let notebook: ReaderNotebook
     @Binding var pageIndex: Int
     @Bindable var toolController: HandwritingToolController
+    var viewport: NotebookViewportState? = nil
+    var zoomPageSize: CGSize? = nil
+    var zoomViewportSize: CGSize? = nil
     let theme: ReaderTheme
     let onAddPage: () -> Void
 
     var body: some View {
-        HStack(spacing: 5) {
-            // Pen / Marker / Eraser
-            HStack(spacing: 2) {
-                ForEach(HandwritingToolKind.allCases) { kind in
-                    let active = toolController.tool == kind
-                    Button {
-                        toolController.tool = kind
-                    } label: {
-                        Image(systemName: kind.systemImage)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.78))
-                            .frame(width: 24, height: 22)
-                            .background {
-                                if active {
-                                    Capsule().fill(theme.accentColor)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if toolController.tool != .eraser {
-                Rectangle()
-                    .fill(theme.inkColor.opacity(0.12))
-                    .frame(width: 0.7, height: 14)
-
-                HStack(spacing: 4) {
-                    ForEach(HandwritingInkColor.allCases) { color in
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                // Pen / Marker / Eraser
+                HStack(spacing: 2) {
+                    ForEach(HandwritingToolKind.allCases) { kind in
+                        let active = toolController.tool == kind
                         Button {
-                            toolController.inkColor = color
+                            toolController.tool = kind
                         } label: {
-                            ZStack {
-                                Circle()
-                                    .fill(Color(hex: color.hex))
-                                    .frame(width: 13, height: 13)
-                                if toolController.inkColor == color {
-                                    Circle()
-                                        .strokeBorder(theme.inkColor, lineWidth: 1.4)
-                                        .frame(width: 17, height: 17)
+                            Image(systemName: kind.systemImage)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(active ? theme.pageColor : theme.inkColor.opacity(0.78))
+                                .frame(width: 24, height: 22)
+                                .background {
+                                    if active {
+                                        Capsule().fill(theme.accentColor)
+                                    }
                                 }
-                            }
-                            .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-            }
 
-            Spacer(minLength: 4)
+                if toolController.tool != .eraser {
+                    Rectangle()
+                        .fill(theme.inkColor.opacity(0.12))
+                        .frame(width: 0.7, height: 14)
 
-            #if canImport(UIKit)
-            Button {
-                toolController.toggleFingerDrawingManually()
-            } label: {
-                Image(systemName: toolController.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(
-                        toolController.allowFingerDrawing ? theme.accentColor : theme.inkColor.opacity(0.45)
-                    )
-                    .frame(width: 22, height: 22)
-                    .background {
-                        if toolController.allowFingerDrawing {
-                            Circle().fill(theme.accentColor.opacity(0.14))
+                    HStack(spacing: 4) {
+                        ForEach(HandwritingInkColor.allCases) { color in
+                            Button {
+                                toolController.inkColor = color
+                            } label: {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(hex: color.hex))
+                                        .frame(width: 13, height: 13)
+                                    if toolController.inkColor == color {
+                                        Circle()
+                                            .strokeBorder(theme.inkColor, lineWidth: 1.4)
+                                            .frame(width: 17, height: 17)
+                                    }
+                                }
+                                .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(toolController.allowFingerDrawing ? "关闭手指绘制（仅 Pencil 绘制）" : "开启手指绘制")
-            #endif
+                }
 
-            // Undo
-            Button {
-                toolController.triggerUndo()
-            } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.inkColor.opacity(toolController.canUndo ? 0.85 : 0.28))
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.plain)
-            .disabled(!toolController.canUndo)
+                Rectangle()
+                    .fill(theme.inkColor.opacity(0.12))
+                    .frame(width: 0.7, height: 14)
 
-            // Page switcher
-            HStack(spacing: 2) {
+                #if canImport(UIKit)
                 Button {
-                    if pageIndex > 0 { pageIndex -= 1 }
+                    toolController.toggleFingerDrawingManually()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
-                        .frame(width: 18, height: 22)
+                    Image(systemName: toolController.allowFingerDrawing ? "hand.draw.fill" : "hand.draw")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(
+                            toolController.allowFingerDrawing ? theme.accentColor : theme.inkColor.opacity(0.45)
+                        )
+                        .frame(width: 22, height: 22)
+                        .background {
+                            if toolController.allowFingerDrawing {
+                                Circle().fill(theme.accentColor.opacity(0.14))
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
-                .disabled(pageIndex <= 0)
+                .accessibilityLabel(toolController.allowFingerDrawing ? "关闭手指绘制（仅 Pencil 绘制）" : "开启手指绘制")
+                #endif
 
-                Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(theme.secondaryInkColor)
-                    .fixedSize(horizontal: true, vertical: false)
-
+                // Undo
                 Button {
-                    if pageIndex + 1 < notebook.pageCount {
-                        pageIndex += 1
-                    } else {
-                        onAddPage()
+                    toolController.triggerUndo()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(toolController.canUndo ? 0.85 : 0.28))
+                        .frame(width: 22, height: 22)
+                }
+                .buttonStyle(.plain)
+                .disabled(!toolController.canUndo)
+
+                // Manual Zoom Controls (independent of floating window resize)
+                if let viewport {
+                    let effViewport = zoomViewportSize ?? CGSize(width: 360, height: 400)
+                    let effPage = zoomPageSize ?? effViewport
+                    HStack(spacing: 1) {
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                viewport.stepZoom(by: -0.25, pageSize: effPage, viewportSize: effViewport)
+                            }
+                        } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(theme.inkColor.opacity(viewport.scale > viewport.minScale + 0.01 ? 0.82 : 0.25))
+                                .frame(width: 18, height: 20)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewport.scale <= viewport.minScale + 0.01)
+
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                viewport.reset()
+                                if zoomPageSize != nil {
+                                    viewport.alignToTop(pageSize: effPage, viewportSize: effViewport)
+                                }
+                            }
+                        } label: {
+                            Text(viewport.percentLabel)
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(abs(viewport.scale - 1.0) > 0.01 ? theme.accentColor : theme.secondaryInkColor)
+                                .frame(minWidth: 30, minHeight: 20)
+                        }
+                        .buttonStyle(.plain)
+                        .help("重置缩放到 100%")
+
+                        Button {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                viewport.stepZoom(by: 0.25, pageSize: effPage, viewportSize: effViewport)
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(theme.inkColor.opacity(viewport.scale < NotebookViewportState.maxScale - 0.01 ? 0.82 : 0.25))
+                                .frame(width: 18, height: 20)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewport.scale >= NotebookViewportState.maxScale - 0.01)
                     }
-                } label: {
-                    Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.accentColor)
-                        .frame(width: 18, height: 22)
+                    .padding(.horizontal, 3)
+                    .background(Capsule().fill(theme.inkColor.opacity(0.06)))
                 }
-                .buttonStyle(.plain)
-                .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
+
+                // Page switcher
+                HStack(spacing: 2) {
+                    Button {
+                        if pageIndex > 0 { pageIndex -= 1 }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(theme.inkColor.opacity(pageIndex > 0 ? 0.8 : 0.25))
+                            .frame(width: 18, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(pageIndex <= 0)
+
+                    Text("\(min(pageIndex + 1, notebook.pageCount))/\(notebook.pageCount)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(theme.secondaryInkColor)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Button {
+                        if pageIndex + 1 < notebook.pageCount {
+                            pageIndex += 1
+                        } else {
+                            onAddPage()
+                        }
+                    } label: {
+                        Image(systemName: pageIndex + 1 < notebook.pageCount ? "chevron.right" : "plus")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                            .frame(width: 18, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                    .help(pageIndex + 1 < notebook.pageCount ? "下一页" : "新建一页")
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
         .background(theme.pageColor.opacity(0.88))
     }
 }
@@ -863,33 +858,19 @@ struct DockedNotebookSidebarView: View {
                     .frame(height: 0.6)
                     .zIndex(2)
 
-                if inputMode == .handwriting {
-                    NotebookCompactToolStrip(
-                        notebook: notebook,
-                        pageIndex: $pageIndex,
-                        toolController: toolController,
-                        theme: theme,
-                        onAddPage: {
-                            if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                                pageIndex = newIdx
-                            }
+                NotebookCompactToolStrip(
+                    notebook: notebook,
+                    pageIndex: $pageIndex,
+                    toolController: toolController,
+                    viewport: viewport,
+                    theme: theme,
+                    onAddPage: {
+                        if let newIdx = library.notebookStore.addPage(to: notebook.id) {
+                            pageIndex = newIdx
                         }
-                    )
-                    .zIndex(2)
-                } else {
-                    NotebookCompactMarkdownPageStrip(
-                        notebook: notebook,
-                        pageIndex: $pageIndex,
-                        inputMode: $inputMode,
-                        theme: theme,
-                        onAddPage: {
-                            if let newIdx = library.notebookStore.addPage(to: notebook.id) {
-                                pageIndex = newIdx
-                            }
-                        }
-                    )
-                    .zIndex(2)
-                }
+                    }
+                )
+                .zIndex(2)
 
                 Rectangle()
                     .fill(theme.inkColor.opacity(0.08))
@@ -916,6 +897,8 @@ struct DockedNotebookSidebarView: View {
                             paperTemplate: notebook.paperTemplate,
                             paperTone: notebook.paperTone,
                             store: library.notebookStore,
+                            toolController: toolController,
+                            viewport: viewport,
                             theme: theme,
                             isCompactContainer: true
                         )
