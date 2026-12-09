@@ -820,10 +820,20 @@ struct DockedNotebookSidebarView: View {
     @Environment(LibraryStore.self) private var library
     @State private var inputMode: NotebookInputMode = .handwriting
     @State private var toolController = HandwritingToolController()
-    @State private var viewport = NotebookViewportState()
+    /// Right-docked sidebar supports manual zoom (50%–400%) independent of sidebar resize.
+    @State private var viewport = NotebookViewportState(minScale: 0.5)
+    @State private var latestCanvasStageSize: CGSize = CGSize(width: 380, height: 600)
+    @State private var hasAlignedInitialViewport = false
     @State private var isShowingPaperPicker = false
     @State private var isRenaming = false
     @State private var renameDraft = ""
+
+    /// Fixed unzoomed page size matching the floating card so resizing the right sidebar
+    /// (or switching between floating & docked) never auto-scales paper/text/strokes.
+    private let sidebarBasePageSize = CGSize(
+        width: 420,
+        height: 420 / NotebookCanvasMetrics.aspectRatio
+    )
 
     private var notebook: ReaderNotebook? {
         let _ = library.notebookStore.revision
@@ -863,6 +873,8 @@ struct DockedNotebookSidebarView: View {
                     pageIndex: $pageIndex,
                     toolController: toolController,
                     viewport: viewport,
+                    zoomPageSize: sidebarBasePageSize,
+                    zoomViewportSize: latestCanvasStageSize,
                     theme: theme,
                     onAddPage: {
                         if let newIdx = library.notebookStore.addPage(to: notebook.id) {
@@ -880,16 +892,28 @@ struct DockedNotebookSidebarView: View {
                 let clampedPageIndex = min(pageIndex, max(0, notebook.pageCount - 1))
                 Group {
                     if inputMode == .handwriting {
-                        NotebookPageCanvasView(
-                            notebookID: notebook.id,
-                            pageIndex: clampedPageIndex,
-                            paperTemplate: notebook.paperTemplate,
-                            paperTone: notebook.paperTone,
-                            store: library.notebookStore,
-                            toolController: toolController,
-                            viewport: viewport,
-                            interactive: true
-                        )
+                        GeometryReader { canvasProxy in
+                            NotebookPageCanvasView(
+                                notebookID: notebook.id,
+                                pageIndex: clampedPageIndex,
+                                paperTemplate: notebook.paperTemplate,
+                                paperTone: notebook.paperTone,
+                                store: library.notebookStore,
+                                toolController: toolController,
+                                viewport: viewport,
+                                basePageSize: sidebarBasePageSize,
+                                stageBackgroundColor: theme.backgroundColor.opacity(0.7),
+                                showsPaperCardChrome: true,
+                                interactive: true
+                            )
+                            .onChange(of: canvasProxy.size, initial: true) { _, newStage in
+                                latestCanvasStageSize = newStage
+                                if !hasAlignedInitialViewport, newStage.width > 10, newStage.height > 10 {
+                                    hasAlignedInitialViewport = true
+                                    viewport.alignToTop(pageSize: sidebarBasePageSize, viewportSize: newStage)
+                                }
+                            }
+                        }
                     } else {
                         NotebookMarkdownEditorView(
                             notebookID: notebook.id,
@@ -900,7 +924,11 @@ struct DockedNotebookSidebarView: View {
                             toolController: toolController,
                             viewport: viewport,
                             theme: theme,
-                            isCompactContainer: true
+                            isCompactContainer: true,
+                            fixedCanvasPageSize: sidebarBasePageSize,
+                            onCanvasMetricsChange: { stage, _ in
+                                latestCanvasStageSize = stage
+                            }
                         )
                     }
                 }
@@ -929,10 +957,12 @@ struct DockedNotebookSidebarView: View {
         .onChange(of: notebookID) { _, newID in
             pageIndex = 0
             viewport.reset()
+            viewport.alignToTop(pageSize: sidebarBasePageSize, viewportSize: latestCanvasStageSize)
             syncInitialInputMode(for: newID, page: 0)
         }
         .onChange(of: pageIndex) { _, _ in
             viewport.reset()
+            viewport.alignToTop(pageSize: sidebarBasePageSize, viewportSize: latestCanvasStageSize)
         }
         .alert("重命名笔记", isPresented: $isRenaming) {
             TextField("笔记名称", text: $renameDraft)
