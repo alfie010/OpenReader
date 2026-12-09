@@ -87,6 +87,90 @@ final class NotebookViewportState {
     }
 }
 
+// MARK: - Shared Canonical Paper Grid Metrics
+
+/// Single source of truth for paper ruled lines and Markdown baseline alignment.
+/// All non-thumbnail values scale strictly linearly with `pageSize.width / 1000.0` so that
+/// small previews, full-screen pages, and 400% zoomed views keep identical line counts,
+/// identical wrapping, and crisp vector rendering.
+struct NotebookPaperGridMetrics: Equatable {
+    let template: NotePaperTemplate
+    let pageSize: CGSize
+    let scale: CGFloat
+    let linePitch: CGFloat
+    let firstLineY: CGFloat
+    let leadingInset: CGFloat
+    let trailingInset: CGFloat
+    let bottomInset: CGFloat
+    let sideRuleInset: CGFloat
+    let marginX: CGFloat
+    let headerY: CGFloat
+    let summaryY: CGFloat
+    let cueX: CGFloat
+
+    /// Top Y offset for `MarkdownContentView` so line 1's baseline sits neatly right on
+    /// `firstLineY`, and every subsequent line sits on `firstLineY + k * linePitch`.
+    var markdownTopInset: CGFloat {
+        max(0, firstLineY - linePitch * 0.833)
+    }
+
+    /// Proportional body font size locked to `linePitch`.
+    var markdownBodyFontSize: CGFloat {
+        linePitch * 0.54
+    }
+
+    init(template: NotePaperTemplate, pageSize: CGSize) {
+        self.template = template
+        self.pageSize = pageSize
+        let s = max(pageSize.width, 1) / NotebookCanvasMetrics.canonicalSize.width
+        self.scale = s
+        self.sideRuleInset = 44 * s
+        self.marginX = pageSize.width * 0.115
+        self.headerY = pageSize.height * 0.12
+        self.summaryY = pageSize.height * 0.80
+        self.cueX = pageSize.width * 0.28
+
+        switch template {
+        case .lined:
+            self.linePitch = 42 * s
+            self.firstLineY = 88 * s
+            self.leadingInset = self.marginX + 18 * s
+            self.trailingInset = self.sideRuleInset + 8 * s
+            self.bottomInset = 28 * s
+
+        case .cornell:
+            self.linePitch = 40 * s
+            self.firstLineY = self.headerY + self.linePitch
+            self.leadingInset = self.cueX + 18 * s
+            self.trailingInset = 24 * s
+            self.bottomInset = max(20 * s, pageSize.height - self.summaryY + 6 * s)
+
+        case .grid:
+            let step = 36 * s
+            self.linePitch = step
+            self.firstLineY = step * 2
+            self.leadingInset = step
+            self.trailingInset = step
+            self.bottomInset = step
+
+        case .dotGrid:
+            let step = 38 * s
+            self.linePitch = step
+            self.firstLineY = step * 2
+            self.leadingInset = step
+            self.trailingInset = step
+            self.bottomInset = step
+
+        case .blank:
+            self.linePitch = 40 * s
+            self.firstLineY = 80 * s
+            self.leadingInset = 56 * s
+            self.trailingInset = 56 * s
+            self.bottomInset = 48 * s
+        }
+    }
+}
+
 // MARK: - Crisp Vector Paper Texture Renderer
 
 struct NotePaperBackgroundView: View {
@@ -100,7 +184,8 @@ struct NotePaperBackgroundView: View {
 
             Canvas { context, size in
                 guard size.width > 4, size.height > 4 else { return }
-                let scale = size.width / NotebookCanvasMetrics.canonicalSize.width
+                let metrics = NotebookPaperGridMetrics(template: template, pageSize: size)
+                let scale = metrics.scale
                 let lineColor = tone.ruleLineColor
                 let accentColor = tone.marginAccentColor
 
@@ -126,10 +211,10 @@ struct NotePaperBackgroundView: View {
                     break
 
                 case .lined:
-                    let spacing = max(isThumbnail ? 5.5 : 22, 42 * scale)
-                    let topInset = max(isThumbnail ? 8 : 34, 88 * scale)
-                    let sideInset = max(isThumbnail ? 4 : 18, 44 * scale)
-                    let strokeWidth = max(0.5, (isThumbnail ? 0.55 : 0.85))
+                    let spacing = isThumbnail ? max(5.5, 42 * scale) : metrics.linePitch
+                    let topInset = isThumbnail ? max(8, 88 * scale) : metrics.firstLineY
+                    let sideInset = isThumbnail ? max(4, 44 * scale) : metrics.sideRuleInset
+                    let strokeWidth = isThumbnail ? 0.55 : max(0.65, min(1.5, 0.95 * scale))
 
                     var lines = Path()
                     var y = topInset
@@ -141,16 +226,16 @@ struct NotePaperBackgroundView: View {
                     context.stroke(lines, with: .color(lineColor.opacity(0.68)), lineWidth: strokeWidth)
 
                     // Subtle vertical left margin line
-                    let marginX = max(sideInset + 10, size.width * 0.115)
+                    let marginX = isThumbnail ? max(sideInset + 10, size.width * 0.115) : metrics.marginX
                     var margin = Path()
                     margin.move(to: CGPoint(x: marginX, y: 0))
                     margin.addLine(to: CGPoint(x: marginX, y: size.height))
                     context.stroke(margin, with: .color(accentColor.opacity(0.42)), lineWidth: strokeWidth)
 
                 case .grid:
-                    let step = max(isThumbnail ? 6.5 : 18, 36 * scale)
-                    let thinWidth = max(0.45, (isThumbnail ? 0.45 : 0.65))
-                    let majorWidth = max(0.65, (isThumbnail ? 0.65 : 1.0))
+                    let step = isThumbnail ? max(6.5, 36 * scale) : metrics.linePitch
+                    let thinWidth = isThumbnail ? 0.45 : max(0.5, min(1.2, 0.72 * scale))
+                    let majorWidth = isThumbnail ? 0.65 : max(0.75, min(1.7, 1.12 * scale))
 
                     var minor = Path()
                     var major = Path()
@@ -189,8 +274,8 @@ struct NotePaperBackgroundView: View {
                     context.stroke(major, with: .color(lineColor.opacity(0.82)), lineWidth: majorWidth)
 
                 case .dotGrid:
-                    let step = max(isThumbnail ? 7 : 20, 38 * scale)
-                    let radius = max(isThumbnail ? 0.65 : 1.15, 2.0 * scale)
+                    let step = isThumbnail ? max(7, 38 * scale) : metrics.linePitch
+                    let radius = isThumbnail ? max(0.65, 2.0 * scale) : max(0.85, 2.0 * scale)
                     var dots = Path()
                     var y = step
                     while y < size.height - step * 0.4 {
@@ -209,26 +294,28 @@ struct NotePaperBackgroundView: View {
                     context.fill(dots, with: .color(lineColor.opacity(0.88)))
 
                 case .cornell:
-                    let headerY = size.height * 0.12
-                    let summaryY = size.height * 0.80
-                    let cueX = size.width * 0.28
-                    let spacing = max(isThumbnail ? 5.5 : 22, 40 * scale)
-                    let lineW = max(0.5, isThumbnail ? 0.55 : 0.85)
-                    let dividerW = max(0.8, isThumbnail ? 0.8 : 1.35)
+                    let headerY = metrics.headerY
+                    let summaryY = metrics.summaryY
+                    let cueX = metrics.cueX
+                    let spacing = isThumbnail ? max(5.5, 40 * scale) : metrics.linePitch
+                    let lineW = isThumbnail ? 0.55 : max(0.65, min(1.5, 0.95 * scale))
+                    let dividerW = isThumbnail ? 0.8 : max(0.85, min(2.0, 1.35 * scale))
+                    let cueGap = isThumbnail ? 2.0 : 10 * scale
+                    let edgeGap = isThumbnail ? 4.0 : 18 * scale
 
                     // Ruled lines inside main note area
                     var notesLines = Path()
                     var y = headerY + spacing
                     while y < summaryY - spacing * 0.35 {
-                        notesLines.move(to: CGPoint(x: cueX + (isThumbnail ? 2 : 10), y: y))
-                        notesLines.addLine(to: CGPoint(x: size.width - (isThumbnail ? 4 : 18), y: y))
+                        notesLines.move(to: CGPoint(x: cueX + cueGap, y: y))
+                        notesLines.addLine(to: CGPoint(x: size.width - edgeGap, y: y))
                         y += spacing
                     }
                     // Summary lines
                     var sy = summaryY + spacing
                     while sy < size.height - spacing * 0.35 {
-                        notesLines.move(to: CGPoint(x: isThumbnail ? 4 : 18, y: sy))
-                        notesLines.addLine(to: CGPoint(x: size.width - (isThumbnail ? 4 : 18), y: sy))
+                        notesLines.move(to: CGPoint(x: edgeGap, y: sy))
+                        notesLines.addLine(to: CGPoint(x: size.width - edgeGap, y: sy))
                         sy += spacing
                     }
                     context.stroke(notesLines, with: .color(lineColor.opacity(0.58)), lineWidth: lineW)
@@ -245,6 +332,96 @@ struct NotePaperBackgroundView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Line-Aligned Notebook Markdown Layer
+
+struct NotebookAlignedMarkdownLayer: View {
+    let markdown: String
+    let template: NotePaperTemplate
+    let tone: NotePaperTone
+    let pageSize: CGSize
+
+    private var previewTheme: ReaderTheme {
+        switch tone {
+        case .nightSlate: .night
+        case .sage: .sage
+        case .ivory, .warmCream, .kraft: .paper
+        }
+    }
+
+    var body: some View {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, pageSize.width > 8, pageSize.height > 8 {
+            let metrics = NotebookPaperGridMetrics(template: template, pageSize: pageSize)
+            MarkdownContentView(
+                markdown: markdown,
+                theme: previewTheme,
+                baseFontSize: metrics.markdownBodyFontSize,
+                isCompact: false,
+                ruledLinePitch: metrics.linePitch,
+                allowsTextSelection: false
+            )
+            .padding(.top, metrics.markdownTopInset)
+            .padding(.leading, metrics.leadingInset)
+            .padding(.trailing, metrics.trailingInset)
+            .padding(.bottom, metrics.bottomInset)
+            .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+            .clipped()
+        }
+    }
+}
+
+// MARK: - Static Handwritten + Markdown Notebook Page Preview (For Split Editor)
+
+struct NotebookHandwrittenPagePreview: View {
+    let notebookID: UUID
+    let pageIndex: Int
+    let paperTemplate: NotePaperTemplate
+    let paperTone: NotePaperTone
+    let markdownText: String
+    let store: NotebookStore
+    let pageSize: CGSize
+    var cornerRadius: CGFloat = 12
+
+    var body: some View {
+        let _ = store.drawingRevision
+
+        ZStack(alignment: .topLeading) {
+            NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
+
+            NotebookAlignedMarkdownLayer(
+                markdown: markdownText,
+                template: paperTemplate,
+                tone: paperTone,
+                pageSize: pageSize
+            )
+
+            #if canImport(PencilKit) && canImport(UIKit)
+            NotebookPKStaticOverlay(
+                drawingData: store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
+                displaySize: pageSize,
+                revision: store.drawingRevision
+            )
+            #else
+            NotebookMacStaticOverlay(
+                strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
+                displaySize: pageSize
+            )
+            #endif
+        }
+        .frame(width: pageSize.width, height: pageSize.height)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
+        }
+        .shadow(
+            color: Color.black.opacity(paperTone.isDark ? 0.34 : 0.11),
+            radius: 14,
+            y: 6
+        )
     }
 }
 
@@ -277,41 +454,31 @@ struct NotebookPageCanvasView: View {
             let stageSize = proxy.size
             let pageSize = basePageSize ?? stageSize
             let vp = activeViewport
-            let paperCornerRadius: CGFloat = showsPaperCardChrome ? 14 : 0
+            let scaledPageSize = CGSize(
+                width: max(1, pageSize.width * vp.scale),
+                height: max(1, pageSize.height * vp.scale)
+            )
+            let paperCornerRadius: CGFloat = showsPaperCardChrome ? 14 * vp.scale : 0
             let _ = store.markdownRevision
             let pageMarkdown = store.markdownText(notebookID: notebookID, pageIndex: pageIndex)
-            let hasPageMarkdown = !pageMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
             ZStack {
                 (stageBackgroundColor ?? paperTone.backgroundColor)
                     .allowsHitTesting(false)
 
+                // Render paper lines and Markdown text directly at `scaledPageSize` (never `.scaleEffect`)
+                // so lines and glyphs stay 100% vector-sharp up to 400% zoom.
                 ZStack(alignment: .topLeading) {
                     NotePaperBackgroundView(template: paperTemplate, tone: paperTone)
 
-                    if hasPageMarkdown {
-                        let previewTheme: ReaderTheme = {
-                            switch paperTone {
-                            case .nightSlate: .night
-                            case .sage: .sage
-                            case .ivory, .warmCream, .kraft: .paper
-                            }
-                        }()
-                        let pad = max(14, min(28, pageSize.width * 0.042))
-                        let fontSize = max(10.5, min(15, pageSize.width * 0.022))
-
-                        MarkdownContentView(
-                            markdown: pageMarkdown,
-                            theme: previewTheme,
-                            baseFontSize: fontSize,
-                            isCompact: pageSize.width < 460
-                        )
-                        .padding(pad)
-                        .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
-                        .clipped()
-                    }
+                    NotebookAlignedMarkdownLayer(
+                        markdown: pageMarkdown,
+                        template: paperTemplate,
+                        tone: paperTone,
+                        pageSize: scaledPageSize
+                    )
                 }
-                .frame(width: pageSize.width, height: pageSize.height)
+                .frame(width: scaledPageSize.width, height: scaledPageSize.height)
                 .clipShape(RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous))
                 .overlay {
                     if showsPaperCardChrome {
@@ -324,7 +491,6 @@ struct NotebookPageCanvasView: View {
                     radius: showsPaperCardChrome ? 18 : 0,
                     y: showsPaperCardChrome ? 8 : 0
                 )
-                .scaleEffect(vp.scale)
                 .offset(vp.offset)
                 .allowsHitTesting(false)
 
@@ -343,10 +509,9 @@ struct NotebookPageCanvasView: View {
                 } else {
                     NotebookPKStaticOverlay(
                         drawingData: store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
-                        displaySize: pageSize,
+                        displaySize: scaledPageSize,
                         revision: store.drawingRevision
                     )
-                    .scaleEffect(vp.scale)
                     .offset(vp.offset)
                 }
                 #else
@@ -363,9 +528,8 @@ struct NotebookPageCanvasView: View {
                 } else {
                     NotebookMacStaticOverlay(
                         strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
-                        displaySize: pageSize
+                        displaySize: scaledPageSize
                     )
-                    .scaleEffect(vp.scale)
                     .offset(vp.offset)
                 }
                 #endif
@@ -419,29 +583,65 @@ struct NotebookPageCanvasView: View {
 // MARK: - iOS / iPadOS PencilKit Notebook Canvas (Native Zoom & Pan)
 
 #if canImport(PencilKit) && canImport(UIKit)
-private struct NotebookPKStaticOverlay: View {
+struct NotebookPKStaticOverlay: View {
     let drawingData: Data?
     let displaySize: CGSize
     let revision: Int
 
     @Environment(\.displayScale) private var displayScale
+    @State private var renderedImage: UIImage?
+
+    private struct RenderKey: Equatable {
+        let revision: Int
+        let dataCount: Int
+        let dataHash: Int
+        let widthBucket: Int
+        let heightBucket: Int
+        let scaleBucket: Int
+    }
+
+    private var renderKey: RenderKey {
+        RenderKey(
+            revision: revision,
+            dataCount: drawingData?.count ?? 0,
+            dataHash: drawingData?.hashValue ?? 0,
+            widthBucket: Int((displaySize.width / 8).rounded()),
+            heightBucket: Int((displaySize.height / 8).rounded()),
+            scaleBucket: Int((displayScale * 10).rounded())
+        )
+    }
 
     var body: some View {
-        if let drawingData,
-           displaySize.width > 1,
-           displaySize.height > 1,
-           let drawing = try? PKDrawing(data: drawingData),
-           !drawing.strokes.isEmpty {
-            let image = drawing.image(
-                from: CGRect(origin: .zero, size: NotebookCanvasMetrics.canonicalSize),
-                scale: min(displayScale, 2.5)
-            )
-            Image(uiImage: image)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: displaySize.width, height: displaySize.height)
-                .allowsHitTesting(false)
+        Group {
+            if let renderedImage, displaySize.width > 1, displaySize.height > 1 {
+                Image(uiImage: renderedImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: displaySize.width, height: displaySize.height)
+                    .allowsHitTesting(false)
+            }
         }
+        .onChange(of: renderKey, initial: true) { _, _ in
+            rebuildImage()
+        }
+    }
+
+    private func rebuildImage() {
+        guard let drawingData,
+              displaySize.width > 1,
+              displaySize.height > 1,
+              let drawing = try? PKDrawing(data: drawingData),
+              !drawing.strokes.isEmpty
+        else {
+            renderedImage = nil
+            return
+        }
+        let zoomRatio = max(1.0, displaySize.width / NotebookCanvasMetrics.canonicalSize.width)
+        let renderScale = min(max(displayScale * zoomRatio, displayScale), 3.5)
+        renderedImage = drawing.image(
+            from: CGRect(origin: .zero, size: NotebookCanvasMetrics.canonicalSize),
+            scale: renderScale
+        )
     }
 }
 
@@ -1046,7 +1246,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
 // MARK: - macOS Vector Ink Notebook Canvas
 
-private struct NotebookMacStaticOverlay: View {
+struct NotebookMacStaticOverlay: View {
     let strokes: [PortableInkStroke]
     let displaySize: CGSize
 
@@ -1081,17 +1281,22 @@ private struct NotebookMacInkCanvas: View {
     @State private var scrollMonitor: Any?
 
     var body: some View {
+        let scaledPageSize = CGSize(
+            width: max(1, pageSize.width * viewport.scale),
+            height: max(1, pageSize.height * viewport.scale)
+        )
+
         ZStack {
+            // Render ink strokes directly at zoomed resolution (no `.scaleEffect`) so strokes stay vector-sharp.
             Canvas { context, _ in
                 for stroke in strokes {
-                    drawNotebookStroke(stroke, in: &context, size: pageSize)
+                    drawNotebookStroke(stroke, in: &context, size: scaledPageSize)
                 }
                 if let activeStroke {
-                    drawNotebookStroke(activeStroke, in: &context, size: pageSize)
+                    drawNotebookStroke(activeStroke, in: &context, size: scaledPageSize)
                 }
             }
-            .frame(width: pageSize.width, height: pageSize.height)
-            .scaleEffect(viewport.scale)
+            .frame(width: scaledPageSize.width, height: scaledPageSize.height)
             .offset(viewport.offset)
             .allowsHitTesting(false)
         }

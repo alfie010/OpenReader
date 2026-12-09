@@ -34,36 +34,13 @@ enum NotebookInputMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// View layout submode inside the Markdown editor.
-enum NotebookMarkdownSubmode: String, CaseIterable, Identifiable {
-    case edit
-    case split
-    case preview
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .edit: L10n.tr("编辑")
-        case .split: L10n.tr("分栏")
-        case .preview: L10n.tr("预览")
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .edit: "square.and.pencil"
-        case .split: "rectangle.split.2x1"
-        case .preview: "eye"
-        }
-    }
-}
-
-/// Reusable Markdown typing & live-preview editor for a notebook page.
-/// Supports headings, lists, task checklists, tables, code blocks, CJK bold/italic, and native LaTeX math.
+/// Reusable Markdown split-view editor for a notebook page.
+/// Left pane edits Markdown source; right pane previews the live handwritten notebook page
+/// (paper texture, ruled-line-aligned Markdown, and PencilKit/macOS handwriting strokes).
 struct NotebookMarkdownEditorView: View {
     let notebookID: UUID
     let pageIndex: Int
+    let paperTemplate: NotePaperTemplate
     let paperTone: NotePaperTone
     let store: NotebookStore
     let theme: ReaderTheme
@@ -72,19 +49,9 @@ struct NotebookMarkdownEditorView: View {
     @State private var draftText: String = ""
     @State private var activeNotebookID: UUID?
     @State private var activePageIndex: Int = 0
-    @State private var submode: NotebookMarkdownSubmode = .edit
-    @State private var hasAppliedInitialSubmode = false
     @State private var pendingSaveTask: Task<Void, Never>?
     @State private var didCopyMarkdown = false
     @FocusState private var isEditorFocused: Bool
-
-    private var previewTheme: ReaderTheme {
-        switch paperTone {
-        case .nightSlate: .night
-        case .sage: .sage
-        case .ivory, .warmCream, .kraft: .paper
-        }
-    }
 
     private var surfaceInkColor: Color {
         paperTone.inkColor
@@ -136,42 +103,27 @@ struct NotebookMarkdownEditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let allowsSplit = !isCompactContainer && proxy.size.width >= 720
-            let effectiveSubmode: NotebookMarkdownSubmode = (!allowsSplit && submode == .split) ? .edit : submode
+            let isSideBySide = proxy.size.width >= 480
 
             VStack(spacing: 0) {
-                headerStrip(allowsSplit: allowsSplit, effectiveSubmode: effectiveSubmode)
+                headerStrip
 
                 Rectangle()
                     .fill(surfaceDividerColor)
                     .frame(height: 0.6)
 
-                if effectiveSubmode != .preview {
-                    quickInsertBar
-                    Rectangle()
-                        .fill(surfaceDividerColor)
-                        .frame(height: 0.6)
-                }
+                quickInsertBar
 
-                contentStage(effectiveSubmode: effectiveSubmode)
+                Rectangle()
+                    .fill(surfaceDividerColor)
+                    .frame(height: 0.6)
+
+                contentStage(isSideBySide: isSideBySide)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .background(paperTone.backgroundColor)
             .onAppear {
-                if !hasAppliedInitialSubmode {
-                    hasAppliedInitialSubmode = true
-                    if allowsSplit {
-                        submode = .split
-                    } else {
-                        submode = .edit
-                    }
-                }
                 loadCurrentPageFromStore()
-            }
-            .onChange(of: allowsSplit) { _, canSplit in
-                if !canSplit && submode == .split {
-                    submode = .edit
-                }
             }
         }
         .onChange(of: notebookID) { _, _ in
@@ -199,43 +151,26 @@ struct NotebookMarkdownEditorView: View {
         }
     }
 
-    // MARK: - Submode & Status Header
+    // MARK: - Status Header
 
-    private func headerStrip(allowsSplit: Bool, effectiveSubmode: NotebookMarkdownSubmode) -> some View {
-        let modes: [NotebookMarkdownSubmode] = allowsSplit ? [.edit, .split, .preview] : [.edit, .preview]
-
-        return HStack(spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(modes) { mode in
-                    let selected = effectiveSubmode == mode
-                    Button {
-                        withAnimation(.snappy(duration: 0.18)) {
-                            submode = mode
-                        }
-                        if mode == .preview {
-                            isEditorFocused = false
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: mode.systemImage)
-                                .font(.system(size: isCompactContainer ? 10.5 : 11, weight: .semibold))
-                            Text(mode.title)
-                                .font(.system(size: isCompactContainer ? 11 : 12, weight: .semibold))
-                        }
-                        .foregroundStyle(selected ? theme.pageColor : surfaceInkColor.opacity(0.78))
-                        .padding(.horizontal, isCompactContainer ? 8 : 10)
-                        .frame(height: isCompactContainer ? 24 : 27)
-                        .background {
-                            if selected {
-                                Capsule().fill(theme.accentColor)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+    private var headerStrip: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: isCompactContainer ? 10.5 : 11, weight: .semibold))
+                    .foregroundStyle(theme.accentColor)
+                Text("分栏")
+                    .font(.system(size: isCompactContainer ? 11 : 12, weight: .semibold))
+                    .foregroundStyle(surfaceInkColor.opacity(0.86))
+                Text("·")
+                    .font(.system(size: isCompactContainer ? 11 : 12, weight: .medium))
+                    .foregroundStyle(surfaceSecondaryInkColor.opacity(0.55))
+                Text(paperTemplate.title)
+                    .font(.system(size: isCompactContainer ? 10.5 : 11.5, weight: .medium))
+                    .foregroundStyle(surfaceSecondaryInkColor)
             }
-            .padding(2)
+            .padding(.horizontal, isCompactContainer ? 8 : 10)
+            .frame(height: isCompactContainer ? 24 : 26)
             .background(Capsule().fill(surfaceControlFill))
 
             Spacer(minLength: 6)
@@ -330,16 +265,11 @@ struct NotebookMarkdownEditorView: View {
         }
     }
 
-    // MARK: - Editor / Split / Preview Stage
+    // MARK: - Split Stage (Left: Markdown Editor, Right: Live Handwritten Page Preview)
 
     @ViewBuilder
-    private func contentStage(effectiveSubmode: NotebookMarkdownSubmode) -> some View {
-        switch effectiveSubmode {
-        case .edit:
-            editorPane
-        case .preview:
-            previewPane
-        case .split:
+    private func contentStage(isSideBySide: Bool) -> some View {
+        if isSideBySide {
             HStack(spacing: 0) {
                 editorPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -348,7 +278,19 @@ struct NotebookMarkdownEditorView: View {
                     .fill(surfaceDividerColor)
                     .frame(width: 0.8)
 
-                previewPane
+                handwrittenPreviewPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            VStack(spacing: 0) {
+                editorPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Rectangle()
+                    .fill(surfaceDividerColor)
+                    .frame(height: 0.8)
+
+                handwrittenPreviewPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -379,36 +321,37 @@ struct NotebookMarkdownEditorView: View {
         .background(paperTone.backgroundColor)
     }
 
-    private var previewPane: some View {
-        ScrollView {
-            if draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "doc.richtext")
-                        .font(.system(size: isCompactContainer ? 24 : 30, weight: .light))
-                        .foregroundStyle(surfaceSecondaryInkColor.opacity(0.55))
-                    Text("本页暂无 Markdown 内容")
-                        .font(.system(size: isCompactContainer ? 12.5 : 14, weight: .medium))
-                        .foregroundStyle(surfaceSecondaryInkColor)
-                    Text("切换到「编辑」或「分栏」开始打字")
-                        .font(.system(size: isCompactContainer ? 11 : 12))
-                        .foregroundStyle(surfaceSecondaryInkColor.opacity(0.75))
+    private var handwrittenPreviewPane: some View {
+        GeometryReader { previewProxy in
+            let inset: CGFloat = isCompactContainer ? 10 : 18
+            let availW = max(1, previewProxy.size.width - inset * 2)
+            let availH = max(1, previewProxy.size.height - inset * 2)
+            let ratio = NotebookCanvasMetrics.aspectRatio
+            let fitted: CGSize = {
+                if availW / availH > ratio {
+                    return CGSize(width: availH * ratio, height: availH)
+                } else {
+                    return CGSize(width: availW, height: availW / ratio)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, isCompactContainer ? 48 : 80)
-                .padding(.horizontal, 20)
-            } else {
-                MarkdownContentView(
-                    markdown: draftText,
-                    theme: previewTheme,
-                    baseFontSize: isCompactContainer ? 13.5 : 15.5,
-                    isCompact: false
+            }()
+
+            ZStack {
+                theme.backgroundColor.opacity(paperTone.isDark ? 0.55 : 0.72)
+
+                NotebookHandwrittenPagePreview(
+                    notebookID: notebookID,
+                    pageIndex: pageIndex,
+                    paperTemplate: paperTemplate,
+                    paperTone: paperTone,
+                    markdownText: draftText,
+                    store: store,
+                    pageSize: fitted,
+                    cornerRadius: isCompactContainer ? 8 : 12
                 )
-                .padding(.horizontal, isCompactContainer ? 14 : 24)
-                .padding(.vertical, isCompactContainer ? 14 : 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(width: previewProxy.size.width, height: previewProxy.size.height)
+            .clipped()
         }
-        .background(paperTone.backgroundColor)
     }
 
     // MARK: - Persistence & Helpers

@@ -494,6 +494,11 @@ struct MarkdownContentView: View {
     var baseFontSize: CGFloat = 15
     var isCompact: Bool = false
     var depth: Int = 0
+    /// When set (e.g. on lined/grid/dotGrid/cornell notebook paper), every text line uses
+    /// an exact fixed line box of `ruledLinePitch` and block spacing snaps to integer multiples
+    /// of `ruledLinePitch` so Markdown stays locked to paper lines at all sizes and zoom levels.
+    var ruledLinePitch: CGFloat? = nil
+    var allowsTextSelection: Bool = true
 
     private var blocks: [MarkdownBlock] {
         MarkdownBlockParser.parse(markdown)
@@ -504,20 +509,61 @@ struct MarkdownContentView: View {
     }
 
     private var blockSpacing: CGFloat {
-        isCompact ? 6 : 10
+        if ruledLinePitch != nil { return 0 }
+        return isCompact ? 6 : 10
     }
 
     private var lineSpacing: CGFloat {
         isCompact ? 3.5 : 5.5
     }
 
+    private var ruledScale: CGFloat {
+        guard let pitch = ruledLinePitch else { return 1.0 }
+        return max(pitch / 28.0, 0.25)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: blockSpacing) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                blockView(block)
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                if let pitch = ruledLinePitch {
+                    let needsLeadingBlankLine: Bool = {
+                        guard index > 0 else { return false }
+                        if case .heading = blocks[index - 1] {
+                            return false
+                        }
+                        return true
+                    }()
+                    blockView(block)
+                        .padding(.top, needsLeadingBlankLine ? pitch : 0)
+                } else {
+                    blockView(block)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func styledText<V: View>(_ view: V, pitchOverride: CGFloat? = nil) -> some View {
+        if let pitch = pitchOverride ?? ruledLinePitch {
+            if allowsTextSelection {
+                view
+                    .lineHeight(.exact(points: pitch))
+                    .textSelection(.enabled)
+            } else {
+                view
+                    .lineHeight(.exact(points: pitch))
+            }
+        } else {
+            if allowsTextSelection {
+                view
+                    .lineSpacing(lineSpacing)
+                    .textSelection(.enabled)
+            } else {
+                view
+                    .lineSpacing(lineSpacing)
+            }
+        }
     }
 
     @ViewBuilder
@@ -527,26 +573,53 @@ struct MarkdownContentView: View {
             headingView(level: level, text: text)
 
         case .paragraph(let text):
-            inlineMarkdownText(text, fontSize: baseFontSize)
-                .foregroundStyle(bodyColor)
-                .lineSpacing(lineSpacing)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            styledText(
+                inlineMarkdownText(text, fontSize: baseFontSize)
+                    .foregroundStyle(bodyColor)
+            )
+            .fixedSize(horizontal: false, vertical: true)
 
         case .codeBlock(let language, let code):
-            MarkdownCodeBlockView(
-                language: language,
-                code: code,
-                theme: theme,
-                fontSize: max(baseFontSize - 2, 11.5)
-            )
+            if let pitch = ruledLinePitch {
+                RuledGridSnapContainer(pitch: pitch) {
+                    MarkdownCodeBlockView(
+                        language: language,
+                        code: code,
+                        theme: theme,
+                        fontSize: pitch * 0.45,
+                        chromeScale: ruledScale,
+                        allowsTextSelection: allowsTextSelection
+                    )
+                }
+            } else {
+                MarkdownCodeBlockView(
+                    language: language,
+                    code: code,
+                    theme: theme,
+                    fontSize: max(baseFontSize - 2, 11.5),
+                    allowsTextSelection: allowsTextSelection
+                )
+            }
 
         case .mathBlock(let latex):
-            MarkdownMathBlockView(
-                latex: latex,
-                theme: theme,
-                fontSize: baseFontSize + 1
-            )
+            if let pitch = ruledLinePitch {
+                RuledGridSnapContainer(pitch: pitch) {
+                    MarkdownMathBlockView(
+                        latex: latex,
+                        theme: theme,
+                        fontSize: pitch * 0.56,
+                        chromeScale: ruledScale,
+                        allowsTextSelection: allowsTextSelection
+                    )
+                }
+            } else {
+                MarkdownMathBlockView(
+                    latex: latex,
+                    theme: theme,
+                    fontSize: baseFontSize + 1,
+                    allowsTextSelection: allowsTextSelection
+                )
+            }
 
         case .blockquote(let content):
             blockquoteView(content)
@@ -555,113 +628,206 @@ struct MarkdownContentView: View {
             listView(items)
 
         case .table(let headers, let alignments, let rows):
-            tableView(headers: headers, alignments: alignments, rows: rows)
+            if let pitch = ruledLinePitch {
+                RuledGridSnapContainer(pitch: pitch) {
+                    tableView(headers: headers, alignments: alignments, rows: rows)
+                }
+            } else {
+                tableView(headers: headers, alignments: alignments, rows: rows)
+            }
 
         case .divider:
-            Divider()
-                .overlay(theme.inkColor.opacity(0.14))
-                .padding(.vertical, 3)
-        }
-    }
-
-    private func headingView(level: Int, text: String) -> some View {
-        let size: CGFloat = {
-            switch level {
-            case 1: return baseFontSize + 5
-            case 2: return baseFontSize + 3
-            case 3: return baseFontSize + 1.5
-            default: return baseFontSize + 0.5
-            }
-        }()
-        let weight: Font.Weight = level <= 2 ? .semibold : .semibold
-        let topPad: CGFloat = level <= 2 ? 6 : 4
-
-        return VStack(alignment: .leading, spacing: 5) {
-            inlineMarkdownText(text, fontSize: size, fontWeight: weight, design: level <= 2 ? .serif : .default)
-                .foregroundStyle(theme.inkColor)
-                .lineSpacing(3)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if level == 1 {
-                Rectangle()
-                    .fill(theme.inkColor.opacity(0.11))
-                    .frame(height: 0.7)
-            }
-        }
-        .padding(.top, topPad)
-    }
-
-    private func blockquoteView(_ content: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(theme.accentColor.opacity(0.55))
-                .frame(width: 3)
-
-            if depth < 2 {
-                MarkdownContentView(
-                    markdown: content,
-                    theme: theme,
-                    baseFontSize: max(baseFontSize - 0.8, 12.5),
-                    isCompact: true,
-                    depth: depth + 1
-                )
+            if let pitch = ruledLinePitch {
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.18))
+                    .frame(height: pitch)
             } else {
-                inlineMarkdownText(content, fontSize: max(baseFontSize - 0.8, 12.5))
-                    .foregroundStyle(theme.secondaryInkColor)
-                    .lineSpacing(lineSpacing)
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.14))
+                    .padding(.vertical, 3)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func headingView(level: Int, text: String) -> some View {
+        if let pitch = ruledLinePitch {
+            let size: CGFloat = {
+                switch level {
+                case 1: return pitch * 0.68
+                case 2: return pitch * 0.62
+                case 3: return pitch * 0.58
+                default: return pitch * 0.55
+                }
+            }()
+            let weight: Font.Weight = level == 1 ? .bold : .semibold
+            styledText(
+                inlineMarkdownText(text, fontSize: size, fontWeight: weight, design: level <= 2 ? .serif : .default)
+                    .foregroundStyle(theme.inkColor),
+                pitchOverride: pitch
+            )
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            let size: CGFloat = {
+                switch level {
+                case 1: return baseFontSize + 5
+                case 2: return baseFontSize + 3
+                case 3: return baseFontSize + 1.5
+                default: return baseFontSize + 0.5
+                }
+            }()
+            let weight: Font.Weight = .semibold
+            let topPad: CGFloat = level <= 2 ? 6 : 4
+
+            VStack(alignment: .leading, spacing: 5) {
+                inlineMarkdownText(text, fontSize: size, fontWeight: weight, design: level <= 2 ? .serif : .default)
+                    .foregroundStyle(theme.inkColor)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+
+                if level == 1 {
+                    Rectangle()
+                        .fill(theme.inkColor.opacity(0.11))
+                        .frame(height: 0.7)
+                }
             }
+            .padding(.top, topPad)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            theme.inkColor.opacity(theme == .night ? 0.06 : 0.035),
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-        )
     }
 
-    private func listView(_ items: [MarkdownListItem]) -> some View {
-        VStack(alignment: .leading, spacing: isCompact ? 4 : 6) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    listMarkerView(item.marker)
-                    inlineMarkdownText(item.text, fontSize: baseFontSize)
-                        .foregroundStyle(bodyColor)
+    @ViewBuilder
+    private func blockquoteView(_ content: String) -> some View {
+        if let pitch = ruledLinePitch {
+            HStack(alignment: .top, spacing: pitch * 0.28) {
+                RoundedRectangle(cornerRadius: max(0.8, pitch * 0.045))
+                    .fill(theme.accentColor.opacity(0.55))
+                    .frame(width: max(1.5, pitch * 0.09))
+
+                if depth < 2 {
+                    MarkdownContentView(
+                        markdown: content,
+                        theme: theme,
+                        baseFontSize: baseFontSize * 0.96,
+                        isCompact: true,
+                        depth: depth + 1,
+                        ruledLinePitch: pitch,
+                        allowsTextSelection: allowsTextSelection
+                    )
+                } else {
+                    styledText(
+                        inlineMarkdownText(content, fontSize: baseFontSize * 0.96)
+                            .foregroundStyle(theme.secondaryInkColor),
+                        pitchOverride: pitch
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, pitch * 0.22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                theme.inkColor.opacity(theme == .night ? 0.055 : 0.03),
+                in: RoundedRectangle(cornerRadius: max(3, pitch * 0.22), style: .continuous)
+            )
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(theme.accentColor.opacity(0.55))
+                    .frame(width: 3)
+
+                if depth < 2 {
+                    MarkdownContentView(
+                        markdown: content,
+                        theme: theme,
+                        baseFontSize: max(baseFontSize - 0.8, 12.5),
+                        isCompact: true,
+                        depth: depth + 1
+                    )
+                } else {
+                    inlineMarkdownText(content, fontSize: max(baseFontSize - 0.8, 12.5))
+                        .foregroundStyle(theme.secondaryInkColor)
                         .lineSpacing(lineSpacing)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.leading, CGFloat(item.indentLevel) * 16)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                theme.inkColor.opacity(theme == .night ? 0.06 : 0.035),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            )
+        }
+    }
+
+    private func listView(_ items: [MarkdownListItem]) -> some View {
+        let itemSpacing: CGFloat = ruledLinePitch != nil ? 0 : (isCompact ? 4 : 6)
+        let markerGap: CGFloat = ruledLinePitch.map { $0 * 0.26 } ?? 8
+        let indentStep: CGFloat = ruledLinePitch.map { $0 * 0.75 } ?? 16
+
+        return VStack(alignment: .leading, spacing: itemSpacing) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: markerGap) {
+                    listMarkerView(item.marker)
+                    styledText(
+                        inlineMarkdownText(item.text, fontSize: baseFontSize)
+                            .foregroundStyle(bodyColor)
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, CGFloat(item.indentLevel) * indentStep)
             }
         }
     }
 
     @ViewBuilder
     private func listMarkerView(_ marker: MarkdownListItem.Marker) -> some View {
-        switch marker {
-        case .bullet:
-            Text("•")
-                .font(.system(size: baseFontSize, weight: .bold))
-                .foregroundStyle(theme.accentColor.opacity(0.85))
-                .frame(minWidth: 12, alignment: .center)
+        if let pitch = ruledLinePitch {
+            switch marker {
+            case .bullet:
+                Text("•")
+                    .font(.system(size: pitch * 0.48, weight: .bold))
+                    .foregroundStyle(theme.accentColor.opacity(0.85))
+                    .frame(minWidth: pitch * 0.44, alignment: .center)
 
-        case .ordered(let number):
-            Text(number)
-                .font(.system(size: baseFontSize - 1, weight: .semibold, design: .rounded))
-                .foregroundStyle(theme.accentColor.opacity(0.9))
-                .monospacedDigit()
-                .frame(minWidth: 18, alignment: .trailing)
+            case .ordered(let number):
+                Text(number)
+                    .font(.system(size: pitch * 0.45, weight: .semibold, design: .rounded))
+                    .foregroundStyle(theme.accentColor.opacity(0.9))
+                    .monospacedDigit()
+                    .frame(minWidth: pitch * 0.72, alignment: .trailing)
 
-        case .task(let checked):
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(.system(size: baseFontSize - 1.5, weight: .medium))
-                .foregroundStyle(checked ? theme.accentColor : theme.secondaryInkColor)
-                .frame(minWidth: 16, alignment: .center)
+            case .task(let checked):
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.system(size: pitch * 0.44, weight: .medium))
+                    .foregroundStyle(checked ? theme.accentColor : theme.secondaryInkColor)
+                    .frame(minWidth: pitch * 0.56, alignment: .center)
+            }
+        } else {
+            switch marker {
+            case .bullet:
+                Text("•")
+                    .font(.system(size: baseFontSize, weight: .bold))
+                    .foregroundStyle(theme.accentColor.opacity(0.85))
+                    .frame(minWidth: 12, alignment: .center)
+
+            case .ordered(let number):
+                Text(number)
+                    .font(.system(size: baseFontSize - 1, weight: .semibold, design: .rounded))
+                    .foregroundStyle(theme.accentColor.opacity(0.9))
+                    .monospacedDigit()
+                    .frame(minWidth: 18, alignment: .trailing)
+
+            case .task(let checked):
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.system(size: baseFontSize - 1.5, weight: .medium))
+                    .foregroundStyle(checked ? theme.accentColor : theme.secondaryInkColor)
+                    .frame(minWidth: 16, alignment: .center)
+            }
         }
     }
 
@@ -670,7 +836,15 @@ struct MarkdownContentView: View {
         alignments: [MarkdownTableAlignment],
         rows: [[String]]
     ) -> some View {
-        let cellFontSize = max(baseFontSize - 1.5, 12.5)
+        let isRuled = ruledLinePitch != nil
+        let s = ruledScale
+        let cellFontSize: CGFloat = isRuled ? (ruledLinePitch! * 0.46) : max(baseFontSize - 1.5, 12.5)
+        let hPad: CGFloat = isRuled ? (9 * s) : 11
+        let headerVPad: CGFloat = isRuled ? (6 * s) : 8
+        let cellVPad: CGFloat = isRuled ? (5 * s) : 7
+        let minColW: CGFloat = isRuled ? (56 * s) : 72
+        let maxColW: CGFloat = isRuled ? (240 * s) : 260
+        let cornerR: CGFloat = isRuled ? (8 * s) : 10
         let borderColor = theme.inkColor.opacity(theme == .night ? 0.16 : 0.11)
         let headerBg = theme.inkColor.opacity(theme == .night ? 0.09 : 0.055)
         let stripeBg = theme.inkColor.opacity(theme == .night ? 0.035 : 0.02)
@@ -680,14 +854,20 @@ struct MarkdownContentView: View {
                 GridRow {
                     ForEach(Array(headers.enumerated()), id: \.offset) { col, header in
                         let align = alignments.indices.contains(col) ? alignments[col] : .leading
-                        inlineMarkdownText(header, fontSize: cellFontSize, fontWeight: .semibold)
+                        let cellText = inlineMarkdownText(header, fontSize: cellFontSize, fontWeight: .semibold)
                             .foregroundStyle(theme.inkColor)
                             .multilineTextAlignment(align.textAlignment)
-                            .textSelection(.enabled)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 8)
-                            .frame(minWidth: 72, maxWidth: 260, alignment: align.frameAlignment)
-                            .background(headerBg)
+                        Group {
+                            if allowsTextSelection {
+                                cellText.textSelection(.enabled)
+                            } else {
+                                cellText
+                            }
+                        }
+                        .padding(.horizontal, hPad)
+                        .padding(.vertical, headerVPad)
+                        .frame(minWidth: minColW, maxWidth: maxColW, alignment: align.frameAlignment)
+                        .background(headerBg)
                     }
                 }
 
@@ -698,22 +878,28 @@ struct MarkdownContentView: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
                             let align = alignments.indices.contains(col) ? alignments[col] : .leading
-                            inlineMarkdownText(cell, fontSize: cellFontSize)
+                            let cellText = inlineMarkdownText(cell, fontSize: cellFontSize)
                                 .foregroundStyle(bodyColor)
                                 .multilineTextAlignment(align.textAlignment)
-                                .textSelection(.enabled)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 7)
-                                .frame(minWidth: 72, maxWidth: 260, alignment: align.frameAlignment)
-                                .background(rowIndex.isMultiple(of: 2) ? Color.clear : stripeBg)
+                            Group {
+                                if allowsTextSelection {
+                                    cellText.textSelection(.enabled)
+                                } else {
+                                    cellText
+                                }
+                            }
+                            .padding(.horizontal, hPad)
+                            .padding(.vertical, cellVPad)
+                            .frame(minWidth: minColW, maxWidth: maxColW, alignment: align.frameAlignment)
+                            .background(rowIndex.isMultiple(of: 2) ? Color.clear : stripeBg)
                         }
                     }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerR, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 0.8)
+                RoundedRectangle(cornerRadius: cornerR, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: max(0.5, 0.8 * s))
             }
         }
     }
@@ -730,9 +916,34 @@ struct MarkdownContentView: View {
             baseWeight: fontWeight,
             design: design,
             accentColor: theme.accentColor,
-            codeBackground: theme.inkColor.opacity(theme == .night ? 0.14 : 0.075)
+            codeBackground: theme.inkColor.opacity(theme == .night ? 0.14 : 0.075),
+            scaleProportionally: ruledLinePitch != nil
         )
         return Text(attributed)
+    }
+}
+
+/// Snaps any tall block (code card, display math card, table) up to an integer multiple
+/// of `pitch` so every paragraph or list after it returns cleanly to the ruled lines.
+private struct RuledGridSnapContainer: Layout {
+    let pitch: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let first = subviews.first, pitch > 1 else { return .zero }
+        let measured = first.sizeThatFits(proposal)
+        let snappedHeight = max(pitch, ceil((measured.height - 0.5) / pitch) * pitch)
+        return CGSize(width: proposal.width ?? measured.width, height: snappedHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        let measured = first.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let yOffset = max(0, (bounds.height - measured.height) * 0.5)
+        first.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + yOffset),
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: measured.height)
+        )
     }
 }
 
@@ -749,6 +960,7 @@ nonisolated enum MarkdownInlineRenderer {
         var accentColor: Color
         var codeBackground: Color
         var linkURL: URL?
+        var scaleProportionally: Bool
 
         var effectiveWeight: Font.Weight {
             if isBold { return .bold }
@@ -767,7 +979,8 @@ nonisolated enum MarkdownInlineRenderer {
         baseWeight: Font.Weight = .regular,
         design: Font.Design = .default,
         accentColor: Color,
-        codeBackground: Color
+        codeBackground: Color,
+        scaleProportionally: Bool = false
     ) -> AttributedString {
         let state = StyleState(
             fontSize: fontSize,
@@ -778,7 +991,8 @@ nonisolated enum MarkdownInlineRenderer {
             isStrikethrough: false,
             accentColor: accentColor,
             codeBackground: codeBackground,
-            linkURL: nil
+            linkURL: nil,
+            scaleProportionally: scaleProportionally
         )
         var output = AttributedString()
         parseInto(&output, chars: Array(source), range: 0..<source.count, state: state, depth: 0)
@@ -853,7 +1067,10 @@ nonisolated enum MarkdownInlineRenderer {
                     }
                     var codeAttr = AttributedString(codeText)
                     let codeWeight: Font.Weight = state.isBold ? .semibold : .regular
-                    codeAttr.font = .system(size: max(state.fontSize - 1, 11.5), weight: codeWeight, design: .monospaced)
+                    let codeSize = state.scaleProportionally
+                        ? max(state.fontSize * 0.90, 4)
+                        : max(state.fontSize - 1, 11.5)
+                    codeAttr.font = .system(size: codeSize, weight: codeWeight, design: .monospaced)
                     codeAttr.backgroundColor = state.codeBackground
                     if let url = state.linkURL {
                         codeAttr.link = url
@@ -1229,6 +1446,8 @@ private struct MarkdownMathBlockView: View {
     let latex: String
     let theme: ReaderTheme
     let fontSize: CGFloat
+    var chromeScale: CGFloat = 1.0
+    var allowsTextSelection: Bool = true
 
     private var surfaceColor: Color {
         theme == .night
@@ -1241,20 +1460,27 @@ private struct MarkdownMathBlockView: View {
     }
 
     var body: some View {
+        let mathText = Text(LaTeXMathRenderer.render(latex, fontSize: fontSize))
+            .foregroundStyle(theme.inkColor)
+            .lineSpacing(6 * chromeScale)
+
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(LaTeXMathRenderer.render(latex, fontSize: fontSize))
-                .foregroundStyle(theme.inkColor)
-                .lineSpacing(6)
-                .textSelection(.enabled)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
+            Group {
+                if allowsTextSelection {
+                    mathText.textSelection(.enabled)
+                } else {
+                    mathText
+                }
+            }
+            .padding(.horizontal, 16 * chromeScale)
+            .padding(.vertical, 10 * chromeScale)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .center)
         }
         .frame(maxWidth: .infinity)
-        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 10 * chromeScale, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 0.7)
+            RoundedRectangle(cornerRadius: 10 * chromeScale, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: max(0.5, 0.7 * chromeScale))
         }
     }
 }
@@ -1266,6 +1492,8 @@ private struct MarkdownCodeBlockView: View {
     let code: String
     let theme: ReaderTheme
     let fontSize: CGFloat
+    var chromeScale: CGFloat = 1.0
+    var allowsTextSelection: Bool = true
 
     @State private var copied = false
 
@@ -1286,52 +1514,61 @@ private struct MarkdownCodeBlockView: View {
     }
 
     var body: some View {
+        let codeText = Text(code)
+            .font(.system(size: fontSize, weight: .regular, design: .monospaced))
+            .foregroundStyle(theme.inkColor.opacity(0.92))
+            .lineSpacing(3.5 * chromeScale)
+
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * chromeScale) {
                 Text((language?.isEmpty == false ? language! : "代码").lowercased())
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11 * chromeScale, weight: .semibold, design: .monospaced))
                     .foregroundStyle(theme.secondaryInkColor)
 
                 Spacer()
 
-                Button {
-                    copyCode()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(copied ? "已复制" : "复制代码")
-                            .font(.system(size: 10.5, weight: .medium))
+                if allowsTextSelection {
+                    Button {
+                        copyCode()
+                    } label: {
+                        HStack(spacing: 4 * chromeScale) {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 10 * chromeScale, weight: .semibold))
+                            Text(copied ? "已复制" : "复制代码")
+                                .font(.system(size: 10.5 * chromeScale, weight: .medium))
+                        }
+                        .foregroundStyle(copied ? theme.accentColor : theme.secondaryInkColor)
+                        .padding(.horizontal, 7 * chromeScale)
+                        .padding(.vertical, 3 * chromeScale)
+                        .background(theme.inkColor.opacity(0.055), in: Capsule())
                     }
-                    .foregroundStyle(copied ? theme.accentColor : theme.secondaryInkColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(theme.inkColor.opacity(0.055), in: Capsule())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 11 * chromeScale)
+            .padding(.vertical, 6 * chromeScale)
             .background(headerColor)
 
             Divider()
                 .overlay(borderColor)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
-                    .font(.system(size: fontSize, weight: .regular, design: .monospaced))
-                    .foregroundStyle(theme.inkColor.opacity(0.92))
-                    .lineSpacing(3.5)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: true, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                Group {
+                    if allowsTextSelection {
+                        codeText.textSelection(.enabled)
+                    } else {
+                        codeText
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: true)
+                .padding(.horizontal, 12 * chromeScale)
+                .padding(.vertical, 10 * chromeScale)
             }
         }
-        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(surfaceColor, in: RoundedRectangle(cornerRadius: 10 * chromeScale, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(borderColor, lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: 10 * chromeScale, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: max(0.5, 0.8 * chromeScale))
         }
     }
 

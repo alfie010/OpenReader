@@ -125,6 +125,7 @@ struct NotebookEditorView: View {
                             NotebookMarkdownEditorView(
                                 notebookID: notebook.id,
                                 pageIndex: clampedPageIndex,
+                                paperTemplate: notebook.paperTemplate,
                                 paperTone: notebook.paperTone,
                                 store: library.notebookStore,
                                 theme: theme,
