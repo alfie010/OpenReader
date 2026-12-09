@@ -1,9 +1,20 @@
 (() => {
   const I18N = {
     en: {
+      "nav.showcase": "Showcase",
       "nav.features": "Features",
       "nav.sync": "Sync & Privacy",
       "nav.build": "Build",
+      "rail.overview": "Overview",
+      "rail.showcase": "Showcase",
+      "rail.features": "Features",
+      "rail.sync": "Sync",
+      "rail.build": "Build",
+      "hero.scrollCue": "Scroll to flip chapters",
+      "chapter.cap0": "One calm reference table for every PDF, book, note, and feed.",
+      "chapter.cap1": "Type live Markdown & LaTeX, then ink directly over it with Apple Pencil.",
+      "chapter.cap2": "Stream multi-model AI answers with adjustable reasoning effort.",
+      "chapter.cap3": "SHA-256 Git-like iCloud sync — while API keys never leave your device.",
       "hero.badge": "Pure SwiftUI · Zero Dependencies · MIT Open Source",
       "hero.title1": "Read deeply.",
       "hero.title2": "Think on paper.",
@@ -98,9 +109,20 @@
       "build.copied": "Copied!"
     },
     zh: {
+      "nav.showcase": "产品演进",
       "nav.features": "核心功能",
       "nav.sync": "同步与隐私",
       "nav.build": "源码构建",
+      "rail.overview": "概览",
+      "rail.showcase": "演示",
+      "rail.features": "功能",
+      "rail.sync": "同步",
+      "rail.build": "构建",
+      "hero.scrollCue": "向下滑动纵向翻阅",
+      "chapter.cap0": "一张通透的 Liquid Glass 文献表，统筹所有 PDF、书籍、笔记与订阅。",
+      "chapter.cap1": "输入实时 Markdown 与 LaTeX 公式，直接用 Apple Pencil 在其上圈画批注。",
+      "chapter.cap2": "跨 PDF、TXT 与 RSS 流式提问，自由切换模型与思考推理强度。",
+      "chapter.cap3": "SHA-256 内容寻址三路合并同步——所有 API Key 严格留存本机。",
       "hero.badge": "纯原生 SwiftUI · 零第三方依赖 · MIT 开源",
       "hero.title1": "沉静阅读，",
       "hero.title2": "落笔成思。",
@@ -238,20 +260,190 @@
     });
   });
 
-  // Hero Interactive Stage Tabs
+  const CHAPTER_KEYS = ["library", "notebook", "reader", "sync"];
+  let activeChapterIndex = 0;
+
+  function updateChapterCaption(idx, animate) {
+    const indexEl = document.getElementById("chapterIndex");
+    const captionEl = document.getElementById("chapterCaption");
+    if (indexEl) indexEl.textContent = `0${idx + 1} / 0${CHAPTER_KEYS.length}`;
+    if (!captionEl) return;
+    const key = `chapter.cap${idx}`;
+    const nextText = I18N[currentLang][key] || "";
+    captionEl.setAttribute("data-i18n", key);
+    if (!animate) {
+      captionEl.textContent = nextText;
+      return;
+    }
+    captionEl.classList.add("is-turning");
+    setTimeout(() => {
+      captionEl.textContent = nextText;
+      captionEl.classList.remove("is-turning");
+    }, 140);
+  }
+
+  function setActiveChapter(idx, animateCaption = true) {
+    const clamped = Math.max(0, Math.min(CHAPTER_KEYS.length - 1, idx));
+    const changed = clamped !== activeChapterIndex;
+    activeChapterIndex = clamped;
+
+    document.querySelectorAll(".stage-tab").forEach((tab) => {
+      const tIdx = Number(tab.dataset.index);
+      const isAct = tIdx === clamped;
+      tab.classList.toggle("is-active", isAct);
+      tab.setAttribute("aria-selected", String(isAct));
+    });
+
+    document.querySelectorAll(".stage-panel").forEach((panel) => {
+      const pIdx = Number(panel.dataset.index);
+      panel.classList.remove("is-active", "is-above", "is-below");
+      if (pIdx === clamped) {
+        panel.classList.add("is-active");
+      } else if (pIdx < clamped) {
+        panel.classList.add("is-above");
+      } else {
+        panel.classList.add("is-below");
+      }
+    });
+
+    if (changed) {
+      updateChapterCaption(clamped, animateCaption);
+    }
+  }
+
+  function isStickyScrollytellingActive() {
+    return (
+      window.innerWidth > 920 &&
+      window.innerHeight > 700 &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  // Hero Interactive Stage Tabs — smooth-scroll to chapter on desktop sticky track, or flip directly on mobile
+  const showcaseTrack = document.getElementById("showcase");
   document.querySelectorAll(".stage-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      const target = tab.dataset.stage;
-      document.querySelectorAll(".stage-tab").forEach((t) => {
-        const active = t === tab;
-        t.classList.toggle("is-active", active);
-        t.setAttribute("aria-selected", String(active));
-      });
-      document.querySelectorAll(".stage-panel").forEach((panel) => {
-        panel.classList.toggle("is-active", panel.dataset.panel === target);
-      });
+      const targetIdx = Number(tab.dataset.index);
+      if (showcaseTrack && isStickyScrollytellingActive()) {
+        const trackTop = showcaseTrack.getBoundingClientRect().top + window.scrollY;
+        const scrollable = Math.max(1, showcaseTrack.offsetHeight - window.innerHeight);
+        const chapterProgress = (targetIdx + 0.12) / CHAPTER_KEYS.length;
+        window.scrollTo({
+          top: trackTop + scrollable * Math.min(chapterProgress, 0.96),
+          behavior: "smooth"
+        });
+      } else {
+        setActiveChapter(targetIdx, true);
+      }
     });
   });
+
+  // Apple-Style Vertical Scroll-Driven Page-Turn Engine (60/120fps rAF)
+  const heroCopy = document.getElementById("heroCopy");
+  const appWindow = document.getElementById("appWindow");
+  const heroWrap = document.getElementById("heroStageWrap");
+  const progressFill = document.getElementById("windowProgressFill");
+  const orb1 = document.querySelector(".orb-1");
+  const orb2 = document.querySelector(".orb-2");
+  const railDots = Array.from(document.querySelectorAll(".rail-dot"));
+  const railSections = ["top", "showcase", "features", "sync", "build"]
+    .map((id) => ({ id, el: document.getElementById(id) }))
+    .filter((s) => s.el);
+
+  let pointerTiltX = 0;
+  let pointerTiltY = 0;
+  let scrollTiltX = 0;
+  let scrollScale = 1;
+  let scrollRafPending = false;
+
+  function applyWindowTransform() {
+    if (!appWindow) return;
+    const rx = (scrollTiltX + pointerTiltX).toFixed(2);
+    const ry = pointerTiltY.toFixed(2);
+    const sc = scrollScale.toFixed(4);
+    appWindow.style.transform = `scale(${sc}) rotateX(${rx}deg) rotateY(${ry}deg)`;
+  }
+
+  function updateScrollChoreography() {
+    scrollRafPending = false;
+    const sy = window.scrollY;
+    const vh = window.innerHeight;
+    const stickyEnabled = isStickyScrollytellingActive();
+
+    // 1. Subtle Hero Receding Exit
+    if (heroCopy && stickyEnabled) {
+      const heroExit = Math.max(0, Math.min(1, sy / (vh * 0.72)));
+      const opacity = 1 - heroExit * 0.85;
+      const scale = 1 - heroExit * 0.055;
+      const translateY = -heroExit * 34;
+      heroCopy.style.opacity = opacity.toFixed(3);
+      heroCopy.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
+    } else if (heroCopy) {
+      heroCopy.style.opacity = "";
+      heroCopy.style.transform = "";
+    }
+
+    // 2. Sticky Vertical 4-Chapter Page-Turn Stage
+    if (showcaseTrack && stickyEnabled) {
+      const rect = showcaseTrack.getBoundingClientRect();
+      const scrollable = Math.max(1, showcaseTrack.offsetHeight - vh);
+      const rawProgress = -rect.top / scrollable;
+      const clamped = Math.max(0, Math.min(1, rawProgress));
+
+      // Entrance tilt & scale as window rises into sticky lock
+      const entrance = Math.max(0, Math.min(1, (vh - rect.top) / (vh * 0.85)));
+      scrollScale = 0.945 + entrance * 0.055;
+      scrollTiltX = (1 - entrance) * 5.5;
+      applyWindowTransform();
+
+      // Drive active vertical page-turn chapter (0..3)
+      const chapterIdx = Math.min(CHAPTER_KEYS.length - 1, Math.floor(clamped * CHAPTER_KEYS.length));
+      if (chapterIdx !== activeChapterIndex) {
+        setActiveChapter(chapterIdx, true);
+      }
+
+      if (progressFill) {
+        const pct = Math.max(8, Math.min(100, (clamped * 0.78 + 0.22) * 100));
+        progressFill.style.width = `${pct.toFixed(1)}%`;
+      }
+    } else {
+      scrollScale = 1;
+      scrollTiltX = 0;
+      if (appWindow) appWindow.style.transform = "";
+      if (progressFill) {
+        progressFill.style.width = `${((activeChapterIndex + 1) / CHAPTER_KEYS.length) * 100}%`;
+      }
+    }
+
+    // 3. Subtle Ambient Orb Parallax
+    if (orb1 && orb2 && stickyEnabled) {
+      orb1.style.transform = `translate3d(0, ${(sy * 0.06).toFixed(1)}px, 0)`;
+      orb2.style.transform = `translate3d(0, ${(-sy * 0.05).toFixed(1)}px, 0)`;
+    }
+
+    // 4. Right-Side Vertical Chapter Rail Active State
+    const probeY = sy + vh * 0.36;
+    let activeRailId = "top";
+    for (const sec of railSections) {
+      const top = sec.el.getBoundingClientRect().top + sy;
+      if (probeY >= top - 40) {
+        activeRailId = sec.id;
+      }
+    }
+    railDots.forEach((dot) => {
+      dot.classList.toggle("is-active", dot.dataset.rail === activeRailId);
+    });
+  }
+
+  function requestScrollUpdate() {
+    if (!scrollRafPending) {
+      scrollRafPending = true;
+      requestAnimationFrame(updateScrollChoreography);
+    }
+  }
+
+  window.addEventListener("scroll", requestScrollUpdate, { passive: true });
+  window.addEventListener("resize", requestScrollUpdate, { passive: true });
 
   // Interactive Paper Tone Demo inside Bento Card
   document.querySelectorAll("[data-tone-set]").forEach((btn) => {
@@ -290,23 +482,25 @@
     }
   });
 
-  // Subtle 3D Tilt on Desktop Hero Window
-  const appWindow = document.getElementById("appWindow");
-  const heroWrap = document.getElementById("heroStageWrap");
+  // Subtle 3D Pointer Tilt Combined with Scroll Perspective
   if (appWindow && heroWrap && window.matchMedia("(pointer: fine)").matches) {
-    let rafId = null;
+    let tiltRaf = null;
     heroWrap.addEventListener("mousemove", (e) => {
       const rect = appWindow.getBoundingClientRect();
       const x = (e.clientX - rect.left) / rect.width - 0.5;
       const y = (e.clientY - rect.top) / rect.height - 0.5;
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        appWindow.style.transform = `rotateX(${(-y * 4.2).toFixed(2)}deg) rotateY(${(x * 5.2).toFixed(2)}deg)`;
+      if (tiltRaf) cancelAnimationFrame(tiltRaf);
+      tiltRaf = requestAnimationFrame(() => {
+        pointerTiltX = -y * 3.6;
+        pointerTiltY = x * 4.4;
+        applyWindowTransform();
       });
     });
     heroWrap.addEventListener("mouseleave", () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      appWindow.style.transform = "rotateX(0deg) rotateY(0deg)";
+      if (tiltRaf) cancelAnimationFrame(tiltRaf);
+      pointerTiltX = 0;
+      pointerTiltY = 0;
+      applyWindowTransform();
     });
   }
 
@@ -320,9 +514,12 @@
         }
       });
     },
-    { threshold: 0.12, rootMargin: "0px 0px -30px 0px" }
+    { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
   );
   document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
 
   applyLanguage(currentLang);
+  setActiveChapter(0, false);
+  updateChapterCaption(0, false);
+  updateScrollChoreography();
 })();

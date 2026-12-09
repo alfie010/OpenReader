@@ -73,7 +73,7 @@ body {
   color: var(--ink);
   background: linear-gradient(165deg, var(--bg-top) 0%, var(--bg) 100%);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background 0.45s ease, color 0.35s ease;
 }
 
@@ -288,11 +288,79 @@ a {
   transform: translateY(-1px);
 }
 
-/* Hero Section */
+/* Right-Side Apple-Style Vertical Chapter Rail */
+.chapter-rail {
+  position: fixed;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 8px;
+}
+
+.rail-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  opacity: 0.34;
+  transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, background 0.25s ease;
+}
+
+.rail-dot:hover {
+  opacity: 0.8;
+}
+
+.rail-dot.is-active {
+  height: 24px;
+  opacity: 1;
+  background: var(--accent);
+}
+
+.rail-tip {
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%) translateX(6px);
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(18px);
+  color: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rail-dot:hover .rail-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* Hero Section — Full-Viewport Editorial Opening */
 .hero {
-  padding-top: 72px;
+  min-height: calc(100vh - 86px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 44px;
   padding-bottom: 52px;
   text-align: center;
+}
+
+.hero-copy {
+  will-change: transform, opacity;
+  transition: opacity 0.12s linear, transform 0.12s linear;
 }
 
 .hero-badge {
@@ -392,7 +460,34 @@ a {
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 44px;
+  margin-bottom: 30px;
+}
+
+.scroll-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  transition: transform 0.22s ease, color 0.22s ease;
+}
+
+.scroll-cue:hover {
+  color: var(--accent);
+  transform: translateY(2px);
+}
+
+.scroll-cue-arrow {
+  display: inline-block;
+  color: var(--accent);
+  animation: scrollBounce 1.9s ease-in-out infinite;
+}
+
+@keyframes scrollBounce {
+  0%, 100% { transform: translateY(-2px); }
+  50%      { transform: translateY(3px); }
 }
 
 .plat-pill {
@@ -409,6 +504,67 @@ a {
   color: var(--accent);
 }
 
+/* Act 2: Apple-Style Sticky Vertical Page-Turn Showcase */
+.showcase-track {
+  position: relative;
+  min-height: 320vh;
+  padding-top: 8px;
+  padding-bottom: 64px;
+}
+
+.showcase-sticky {
+  position: sticky;
+  top: 82px;
+  min-height: calc(100vh - 100px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+
+.showcase-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.chapter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 780px;
+}
+
+.chapter-index {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+
+.chapter-caption {
+  font-family: "Newsreader", Georgia, "Songti SC", serif;
+  font-size: clamp(19px, 2.3vw, 26px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin: 0;
+  color: var(--ink);
+  transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chapter-caption.is-turning {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
 /* Interactive 3D Hero App Stage */
 .hero-stage-wrap {
   perspective: 1400px;
@@ -419,7 +575,6 @@ a {
   align-items: center;
   gap: 4px;
   padding: 5px;
-  margin-bottom: 18px;
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -433,7 +588,7 @@ a {
   padding: 8px 16px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
+  transition: background 0.22s ease, color 0.22s ease, transform 0.2s ease;
 }
 
 .stage-tab:hover {
@@ -446,10 +601,31 @@ a {
 }
 
 .app-window {
+  position: relative;
   text-align: left;
   overflow: hidden;
   transform-style: preserve-3d;
-  transition: transform 0.22s ease-out, background 0.35s ease, border-color 0.35s ease;
+  will-change: transform;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s ease, border-color 0.35s ease;
+}
+
+.window-scroll-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--glass-hairline);
+  z-index: 4;
+}
+
+.window-scroll-progress span {
+  display: block;
+  height: 100%;
+  width: 25%;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #fff));
+  border-radius: 999px;
+  transition: width 0.14s linear;
 }
 
 .window-chrome {
@@ -488,19 +664,45 @@ a {
   color: var(--ink-2);
 }
 
+/* Apple-Style Vertical Page-Turn Deck */
+.stage-panels-stack {
+  display: grid;
+  position: relative;
+  overflow: hidden;
+}
+
 .stage-panel {
-  display: none;
+  grid-area: 1 / 1;
   padding: 18px 20px 22px;
-  animation: panelFadeIn 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 48px, 0) scale(0.965);
+  filter: blur(4px);
+  will-change: transform, opacity, filter;
+  transition:
+    opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.64s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stage-panel.is-above {
+  opacity: 0;
+  transform: translate3d(0, -44px, 0) scale(0.955);
+  filter: blur(4px);
+}
+
+.stage-panel.is-below {
+  opacity: 0;
+  transform: translate3d(0, 48px, 0) scale(0.965);
+  filter: blur(4px);
 }
 
 .stage-panel.is-active {
-  display: block;
-}
-
-@keyframes panelFadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0px);
+  z-index: 2;
 }
 
 /* Mock Panel 1: Reference Library */
@@ -1659,19 +1861,80 @@ a.ack-item:hover {
   color: var(--accent);
 }
 
-/* Scroll Reveal Animation */
+/* Choreographed Apple-Style Scroll Reveal & Elevation */
 .reveal {
   opacity: 0;
-  transform: translateY(24px);
-  transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1), transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 40px, 0) scale(0.972);
+  transition:
+    opacity 0.82s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.88s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
 .reveal.is-visible {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* Responsive */
+.bento-grid .bento-card:nth-child(2) { transition-delay: 0.08s; }
+.bento-grid .bento-card:nth-child(3) { transition-delay: 0.04s; }
+.bento-grid .bento-card:nth-child(4) { transition-delay: 0.12s; }
+.bento-grid .bento-card:nth-child(5) { transition-delay: 0.06s; }
+
+/* Responsive & Compact Viewport Fallback */
+@media (max-width: 1220px) {
+  .chapter-rail {
+    display: none;
+  }
+}
+
+@media (max-width: 920px), (max-height: 700px) {
+  .hero {
+    min-height: auto;
+    padding-top: 56px;
+    padding-bottom: 36px;
+  }
+
+  .showcase-track {
+    min-height: auto;
+    padding-bottom: 40px;
+  }
+
+  .showcase-sticky {
+    position: relative;
+    top: 0;
+    min-height: auto;
+  }
+
+  .scroll-cue {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-track {
+    min-height: auto;
+  }
+
+  .showcase-sticky {
+    position: relative;
+    top: 0;
+    min-height: auto;
+  }
+
+  .stage-panel,
+  .reveal {
+    transition: none;
+    filter: none;
+    transform: none;
+    opacity: 1;
+  }
+
+  .stage-panel:not(.is-active) {
+    display: none;
+  }
+}
+
 @media (max-width: 920px) {
   .bento-grid,
   .privacy-grid,

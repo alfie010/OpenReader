@@ -32,6 +32,7 @@
       </a>
 
       <div class="nav-links">
+        <a href="#showcase" data-i18n="nav.showcase">Showcase</a>
         <a href="#features" data-i18n="nav.features">Features</a>
         <a href="#sync" data-i18n="nav.sync">Sync &amp; Privacy</a>
         <a href="#build" data-i18n="nav.build">Build</a>
@@ -60,10 +61,19 @@
     </nav>
   </header>
 
+  <!-- Right-Side Apple-Style Vertical Chapter Rail -->
+  <nav class="chapter-rail glass-pill" aria-label="Page Chapters" id="chapterRail">
+    <a class="rail-dot is-active" href="#top" data-rail="top" title="Overview"><span class="rail-tip" data-i18n="rail.overview">Overview</span></a>
+    <a class="rail-dot" href="#showcase" data-rail="showcase" title="Showcase"><span class="rail-tip" data-i18n="rail.showcase">Showcase</span></a>
+    <a class="rail-dot" href="#features" data-rail="features" title="Features"><span class="rail-tip" data-i18n="rail.features">Features</span></a>
+    <a class="rail-dot" href="#sync" data-rail="sync" title="Sync & Privacy"><span class="rail-tip" data-i18n="rail.sync">Sync</span></a>
+    <a class="rail-dot" href="#build" data-rail="build" title="Build"><span class="rail-tip" data-i18n="rail.build">Build</span></a>
+  </nav>
+
   <main id="top">
-    <!-- Hero Section -->
-    <section class="hero container">
-      <div class="hero-copy reveal">
+    <!-- Act 1: Opening Full-Viewport Hero -->
+    <section class="hero container" id="heroSection">
+      <div class="hero-copy" id="heroCopy">
         <div class="hero-badge glass-chip">
           <span class="pulse-dot"></span>
           <span data-i18n="hero.badge">Pure SwiftUI · Zero Dependencies · MIT Open Source</span>
@@ -97,28 +107,45 @@
           <span class="plat-pill">visionOS</span>
           <span class="plat-pill plat-pill-accent" data-i18n="hero.liquidGlass">Liquid Glass UI</span>
         </div>
+
+        <a class="scroll-cue glass-chip" href="#showcase">
+          <span data-i18n="hero.scrollCue">Scroll to flip chapters</span>
+          <span class="scroll-cue-arrow" aria-hidden="true">↓</span>
+        </a>
       </div>
+    </section>
 
-      <!-- Interactive 3D Liquid Glass App Window Mockup -->
-      <div class="hero-stage-wrap reveal" id="heroStageWrap">
-        <div class="stage-tabs glass-pill" role="tablist" aria-label="Workspace Preview">
-          <button class="stage-tab is-active" role="tab" aria-selected="true" data-stage="library" data-i18n="stage.tabLibrary">Reference Library</button>
-          <button class="stage-tab" role="tab" aria-selected="false" data-stage="notebook" data-i18n="stage.tabNotebook">Draw + Markdown</button>
-          <button class="stage-tab" role="tab" aria-selected="false" data-stage="reader" data-i18n="stage.tabReader">Reader + AI Q&amp;A</button>
-          <button class="stage-tab" role="tab" aria-selected="false" data-stage="sync" data-i18n="stage.tabSync">Git iCloud Sync</button>
-        </div>
-
-        <div class="app-window glass-surface" id="appWindow">
-          <div class="window-chrome">
-            <div class="traffic-lights" aria-hidden="true">
-              <span></span><span></span><span></span>
-            </div>
-            <div class="window-title">OpenReader</div>
-            <div class="window-theme-hint" data-i18n="stage.tryThemes">Try Paper · Sage · Night ↑</div>
+    <!-- Act 2: Apple-Style Sticky Vertical Page-Turn Showcase -->
+    <section class="showcase-track" id="showcase">
+      <div class="showcase-sticky container">
+        <div class="showcase-header">
+          <div class="chapter-meta">
+            <span class="chapter-index" id="chapterIndex">01 / 04</span>
+            <h2 class="chapter-caption" id="chapterCaption" data-i18n="chapter.cap0">One calm reference table for every PDF, book, note, and feed.</h2>
           </div>
 
-          <!-- Panel 1: Reference Library -->
-          <div class="stage-panel is-active" data-panel="library">
+          <div class="stage-tabs glass-pill" role="tablist" aria-label="Workspace Preview">
+            <button class="stage-tab is-active" role="tab" aria-selected="true" data-stage="library" data-index="0" data-i18n="stage.tabLibrary">Reference Library</button>
+            <button class="stage-tab" role="tab" aria-selected="false" data-stage="notebook" data-index="1" data-i18n="stage.tabNotebook">Draw + Markdown</button>
+            <button class="stage-tab" role="tab" aria-selected="false" data-stage="reader" data-index="2" data-i18n="stage.tabReader">Reader + AI Q&amp;A</button>
+            <button class="stage-tab" role="tab" aria-selected="false" data-stage="sync" data-index="3" data-i18n="stage.tabSync">Git iCloud Sync</button>
+          </div>
+        </div>
+
+        <div class="hero-stage-wrap" id="heroStageWrap">
+          <div class="app-window glass-surface" id="appWindow">
+            <div class="window-scroll-progress"><span id="windowProgressFill"></span></div>
+            <div class="window-chrome">
+              <div class="traffic-lights" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <div class="window-title">OpenReader</div>
+              <div class="window-theme-hint" data-i18n="stage.tryThemes">Try Paper · Sage · Night ↑</div>
+            </div>
+
+            <div class="stage-panels-stack">
+              <!-- Panel 1: Reference Library -->
+              <div class="stage-panel is-active" data-panel="library" data-index="0">
             <div class="mock-toolbar">
               <div class="mock-search">
                 <span class="mock-search-ico">⌕</span>
@@ -198,7 +225,7 @@
           </div>
 
           <!-- Panel 2: Hybrid Draw + Markdown Notebook -->
-          <div class="stage-panel" data-panel="notebook">
+          <div class="stage-panel is-below" data-panel="notebook" data-index="1">
             <div class="nb-topbar">
               <div class="nb-seg">
                 <span data-i18n="mock.nbDraw">Draw</span>
@@ -248,7 +275,7 @@ $$
           </div>
 
           <!-- Panel 3: Reader + Streaming AI Q&A -->
-          <div class="stage-panel" data-panel="reader">
+          <div class="stage-panel is-below" data-panel="reader" data-index="2">
             <div class="reader-mock">
               <div class="reader-paper">
                 <div class="rp-header">
@@ -276,7 +303,7 @@ $$
           </div>
 
           <!-- Panel 4: Git-like iCloud Sync -->
-          <div class="stage-panel" data-panel="sync">
+          <div class="stage-panel is-below" data-panel="sync" data-index="3">
             <div class="sync-stage">
               <div class="sync-node">
                 <div class="sn-icon">💻</div>
@@ -308,8 +335,10 @@ $$
               <span data-i18n="mock.syncShield">API keys (ai_secrets.local.json), layout, theme, and language stay strictly local on each device.</span>
             </div>
           </div>
-        </div>
-      </div>
+            </div><!-- /.stage-panels-stack -->
+          </div><!-- /.app-window -->
+        </div><!-- /.hero-stage-wrap -->
+      </div><!-- /.showcase-sticky -->
     </section>
 
     <!-- Editorial Metrics Bar -->
