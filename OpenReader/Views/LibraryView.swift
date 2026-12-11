@@ -373,6 +373,7 @@ struct LibraryView: View {
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(activeTheme.preferredColorScheme)
         .tint(palette.accent)
+        .macWindowToolbarTheme(backgroundColor: activeTheme.backgroundColor, colorScheme: activeTheme.preferredColorScheme)
     }
 
     private func libraryPage(width: CGFloat) -> some View {

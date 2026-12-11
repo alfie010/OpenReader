@@ -651,10 +651,12 @@ struct RSSReaderView: View {
 
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
+                        #if !os(macOS)
                         topBar(isTwoPane: isTwoPane, canDockAISidebar: canDockAISidebar, isPhoneWidth: isPhoneWidth)
 
                         Divider()
                             .overlay(theme.inkColor.opacity(0.08))
+                        #endif
 
                         if isTwoPane {
                             HStack(spacing: 0) {
@@ -777,7 +779,11 @@ struct RSSReaderView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                #if os(macOS)
+                .padding(.top, 12)
+                #else
                 .padding(.top, 64)
+                #endif
             }
             .onChange(of: isTwoPane) { _, wide in
                 if wide, selectedArticleID == nil, let first = filteredArticles.first {
@@ -814,6 +820,15 @@ struct RSSReaderView: View {
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
+        #if os(macOS)
+        .navigationBarBackButtonHidden(true)
+        .navigationTitle(feed?.title ?? L10n.tr("RSS 订阅"))
+        .navigationSubtitle(unreadCount > 0 ? L10n.fmt("%lld 篇未读", unreadCount) : L10n.tr("全部已读"))
+        .toolbar {
+            macRSSToolbarContent
+        }
+        .macWindowToolbarTheme(backgroundColor: theme.backgroundColor, colorScheme: theme.preferredColorScheme)
+        #endif
         .sheet(isPresented: $isSettingsPresented) {
             ReaderSettingsView(title: "阅读设置")
                 .readerSettingsSheetPresentation()
@@ -854,6 +869,84 @@ struct RSSReaderView: View {
             } : nil
         )
     }
+
+    // MARK: - macOS Native Window Toolbar
+
+    #if os(macOS)
+    @ToolbarContentBuilder
+    private var macRSSToolbarContent: some ToolbarContent {
+        let isRefreshing = library.rssStore.isRefreshing(feedID)
+        let activeArticle = selectedArticle ?? filteredArticles.first
+
+        ToolbarItemGroup(placement: .navigation) {
+            Button {
+                dismiss()
+            } label: {
+                Label("返回书库", systemImage: "chevron.left")
+            }
+            .help("返回书库")
+
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    isLibrarySidebarPresented.toggle()
+                }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .foregroundStyle(isLibrarySidebarPresented ? theme.accentColor : Color.primary)
+            }
+            .help("书库列表")
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                refreshNow(silentIfEmpty: false)
+            } label: {
+                if isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+            .disabled(isRefreshing)
+            .help("刷新订阅")
+
+            if unreadCount > 0 {
+                Button {
+                    library.rssStore.markAllRead(in: feedID)
+                    showToast(L10n.tr("已全部标为已读"))
+                } label: {
+                    Image(systemName: "checkmark.circle")
+                }
+                .help("全部标为已读")
+            }
+
+            if activeArticle != nil {
+                let isAISidebarActive = isRightSidebarEligible && isAIQAPresented
+                Button {
+                    if isRightSidebarEligible {
+                        withAnimation(.snappy(duration: 0.24)) {
+                            isAIQAPresented.toggle()
+                        }
+                    } else {
+                        isAIQAPresented = true
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(isAISidebarActive ? theme.accentColor : Color.primary)
+                }
+                .help("AI 解读当前文章")
+            }
+
+            Button {
+                isSettingsPresented = true
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .help("阅读设置")
+        }
+    }
+    #endif
 
     // MARK: - Top Bar
 

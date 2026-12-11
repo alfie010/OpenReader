@@ -2,6 +2,8 @@ import SwiftUI
 import Observation
 #if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 #if canImport(UIKit)
@@ -151,6 +153,26 @@ extension View {
         #endif
     }
 
+    /// Keeps the macOS window titlebar & toolbar tinted to the active reading theme
+    /// (including across live window resize drags so AppKit never reverts the top bar to white).
+    @ViewBuilder
+    func macWindowToolbarTheme(backgroundColor: Color, colorScheme: ColorScheme?) -> some View {
+        #if os(macOS)
+        self
+            .toolbarBackground(backgroundColor, for: .windowToolbar)
+            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+            .toolbarColorScheme(colorScheme, for: .windowToolbar)
+            .background(
+                MacWindowAppearanceSyncView(
+                    backgroundColor: backgroundColor,
+                    colorScheme: colorScheme
+                )
+            )
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder
     func readerSettingsSheetPresentation() -> some View {
         #if os(iOS)
@@ -228,3 +250,86 @@ extension View {
         }
     }
 }
+
+#if os(macOS)
+private struct MacWindowAppearanceSyncView: NSViewRepresentable {
+    let backgroundColor: Color
+    let colorScheme: ColorScheme?
+
+    func makeNSView(context: Context) -> MacWindowAppearanceObserverNSView {
+        let view = MacWindowAppearanceObserverNSView(frame: .zero)
+        view.apply(backgroundColor: backgroundColor, colorScheme: colorScheme)
+        return view
+    }
+
+    func updateNSView(_ nsView: MacWindowAppearanceObserverNSView, context: Context) {
+        nsView.apply(backgroundColor: backgroundColor, colorScheme: colorScheme)
+    }
+}
+
+private final class MacWindowAppearanceObserverNSView: NSView {
+    private var targetColor: NSColor = .windowBackgroundColor
+    private var targetAppearance: NSAppearance?
+    private var resizeObservers: [NSObjectProtocol] = []
+
+    deinit {
+        removeObservers()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeObservers()
+        guard let window else { return }
+        syncWindow(window)
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            NSWindow.willStartLiveResizeNotification,
+            NSWindow.didResizeNotification,
+            NSWindow.didEndLiveResizeNotification,
+            NSWindow.didBecomeKeyNotification
+        ]
+        resizeObservers = names.map { name in
+            center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let win = self.window else { return }
+                    self.syncWindow(win)
+                }
+            }
+        }
+    }
+
+    func apply(backgroundColor: Color, colorScheme: ColorScheme?) {
+        targetColor = NSColor(backgroundColor)
+        switch colorScheme {
+        case .dark:
+            targetAppearance = NSAppearance(named: .darkAqua)
+        case .light:
+            targetAppearance = NSAppearance(named: .aqua)
+        case nil:
+            targetAppearance = nil
+        @unknown default:
+            targetAppearance = nil
+        }
+        if let window {
+            syncWindow(window)
+        }
+    }
+
+    private func syncWindow(_ window: NSWindow) {
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = targetColor
+        if window.appearance != targetAppearance {
+            window.appearance = targetAppearance
+        }
+        window.contentView?.wantsLayer = true
+    }
+
+    private func removeObservers() {
+        let center = NotificationCenter.default
+        for token in resizeObservers {
+            center.removeObserver(token)
+        }
+        resizeObservers.removeAll()
+    }
+}
+#endif

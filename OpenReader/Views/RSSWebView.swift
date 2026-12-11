@@ -939,6 +939,7 @@ struct LibraryWebBrowserView: View {
         .readerHiddenNavigationBar()
         #if os(macOS)
         .navigationBarBackButtonHidden(true)
+        .macWindowToolbarTheme(backgroundColor: theme.pageColor, colorScheme: theme.preferredColorScheme)
         #endif
         .onAppear {
             webController.onDownloadedDocument = { tempURL, kind, suggestedTitle in

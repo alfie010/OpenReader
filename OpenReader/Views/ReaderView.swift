@@ -690,6 +690,7 @@ struct ReaderView: View {
         .toolbar {
             macReaderToolbarContent
         }
+        .macWindowToolbarTheme(backgroundColor: theme.pageColor, colorScheme: theme.preferredColorScheme)
         #endif
         .sheet(isPresented: $isSettingsPresented) {
             ReaderSettingsView()
@@ -2196,8 +2197,10 @@ struct ReaderView: View {
         let drawingRevision = library.pdfDrawingStore.revision
         let pageAnnotations = library.pdfAnnotationStore.annotations(for: book.id, pageIndex: pageIndex)
         let isCurrentPage = (pageIndex == pager.currentPage)
-        let pageZoom = isCurrentPage ? pdfViewport.scale : 1.0
-        let renderZoom = isCurrentPage ? pdfViewport.settledScale : 1.0
+        // Always render neighbor pages at the active viewport zoom so page turns
+        // slide in ALREADY zoomed and panned without flashing 1x first.
+        let pageZoom = pdfViewport.scale
+        let renderZoom = pdfViewport.settledScale
         let pageSearchRects: [NormalizedRect] = isPDFSearchPresented
             ? pdfSearchMatches
                 .filter { $0.pageIndex == pageIndex }
@@ -2246,9 +2249,10 @@ struct ReaderView: View {
                     drawingData: library.pdfDrawingStore.pkDrawingData(bookID: book.id, pageIndex: pageIndex),
                     canonicalPageSize: placement.canonicalSize,
                     displaySize: placement.baseSize,
-                    renderZoomScale: 1.0,
+                    renderZoomScale: renderZoom,
                     revision: drawingRevision
                 )
+                .scaleEffect(pageZoom)
                 .position(placement.center)
             }
             #else

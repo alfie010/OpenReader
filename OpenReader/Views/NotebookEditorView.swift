@@ -239,6 +239,7 @@ struct NotebookEditorView: View {
         #endif
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
+        .macWindowToolbarTheme(backgroundColor: theme.backgroundColor, colorScheme: theme.preferredColorScheme)
         .onAppear {
             toolController.applyDefaultFingerDrawingPolicy()
             library.notebookStore.markOpened(notebookID)

@@ -277,6 +277,7 @@ struct PDFSlidePager<PageContent: View>: View {
                         let isNeighbor = (relative != 0)
                         content(index)
                             .frame(width: size.width, height: size.height)
+                            .clipped()
                             .offset(x: CGFloat(relative) * stride + slideOffsetX)
                             .opacity(viewport.isZoomed && isNeighbor && abs(slideOffsetX) < 0.5 ? 0 : 1)
                             .zIndex(relative == 0 ? 1 : 0)
