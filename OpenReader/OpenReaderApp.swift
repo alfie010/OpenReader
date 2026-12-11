@@ -16,6 +16,7 @@ struct OpenReaderApp: App {
         }
         .defaultSize(width: 1040, height: 760)
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified(showsTitle: true))
         #else
         WindowGroup {
             ContentView()

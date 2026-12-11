@@ -73,6 +73,9 @@ struct ReaderView: View {
     @State private var isFloatingNotebookDockedAsSidebar = false
     @State private var bindNoteTarget: BindNoteTarget?
     @FocusState private var isKeyboardFocused: Bool
+    #if os(macOS)
+    @State private var macKeyMonitor: Any?
+    #endif
 
     init(
         book: ReaderBook,
@@ -85,6 +88,11 @@ struct ReaderView: View {
         self.onSelectNotebook = onSelectNotebook
         self.onSelectFeed = onSelectFeed
         _model = State(initialValue: ReaderModel(book: book))
+        #if os(macOS)
+        _isLeftLibrarySidebarPresented = State(initialValue: book.format == .pdf)
+        #else
+        _isLeftLibrarySidebarPresented = State(initialValue: false)
+        #endif
     }
 
     private var theme: ReaderTheme {
@@ -466,7 +474,7 @@ struct ReaderView: View {
                     applyPendingCompletedPagination()
                 }
             }
-            .onChange(of: pager.currentPage) { _, _ in
+            .onChange(of: pager.currentPage) { _, newPage in
                 if activeSelection != nil {
                     activeSelection = nil
                     selectionDragAnchor = nil
@@ -475,6 +483,19 @@ struct ReaderView: View {
                     activePDFSelection = nil
                     pdfSelectionDragAnchor = nil
                     focusedPDFAnnotationID = nil
+                }
+                // Preserve PDF zoom & pan across page turns, smoothly clamping only if the
+                // new page has different physical dimensions (e.g. mixed portrait/landscape).
+                if !model.isText, pdfViewport.isZoomed, let m = latestReaderMetrics {
+                    let base = pdfPagePlacement(at: newPage, metrics: m, applyViewport: false)
+                    pdfViewport.panOffset = pdfViewport.clampedPan(
+                        pdfViewport.panOffset,
+                        scale: pdfViewport.scale,
+                        basePageSize: base.baseSize,
+                        viewportSize: m.size,
+                        contentHeight: m.contentHeight
+                    )
+                    scheduleProgressSave()
                 }
             }
             .onChange(of: proxy.size, initial: true) { _, newSize in
@@ -538,8 +559,14 @@ struct ReaderView: View {
             }
             .onAppear {
                 isKeyboardFocused = true
+                #if os(macOS)
+                installMacArrowKeyMonitor()
+                #endif
             }
             .onDisappear {
+                #if os(macOS)
+                removeMacArrowKeyMonitor()
+                #endif
                 saveTask?.cancel()
                 toastTask?.cancel()
                 jumpHighlightTask?.cancel()
@@ -657,6 +684,13 @@ struct ReaderView: View {
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
         .readerHiddenNavigationBar()
+        #if os(macOS)
+        .navigationBarBackButtonHidden(true)
+        .navigationTitle(currentBookTitle)
+        .toolbar {
+            macReaderToolbarContent
+        }
+        #endif
         .sheet(isPresented: $isSettingsPresented) {
             ReaderSettingsView()
                 .readerSettingsSheetPresentation()
@@ -1814,7 +1848,6 @@ struct ReaderView: View {
             configurePagerWithoutAnimation(page: targetPage)
         } else {
             let clamped = min(max(origin.pageIndex, 0), max(pager.pageCount - 1, 0))
-            pdfViewport.reset(animated: false)
             configurePagerWithoutAnimation(page: clamped)
         }
         scheduleProgressSave()
@@ -2121,8 +2154,17 @@ struct ReaderView: View {
             y: metrics.contentTop + metrics.contentHeight / 2
         )
 
-        let zoom: CGFloat = (applyViewport && pageIndex == pager.currentPage) ? pdfViewport.scale : 1.0
-        let pan: CGSize = (applyViewport && pageIndex == pager.currentPage) ? pdfViewport.panOffset : .zero
+        let zoom: CGFloat = applyViewport ? pdfViewport.scale : 1.0
+        let pan: CGSize = {
+            guard applyViewport, pdfViewport.isZoomed else { return .zero }
+            return pdfViewport.clampedPan(
+                pdfViewport.panOffset,
+                scale: zoom,
+                basePageSize: baseFitted,
+                viewportSize: metrics.size,
+                contentHeight: metrics.contentHeight
+            )
+        }()
         let scaledSize = CGSize(
             width: baseFitted.width * zoom,
             height: baseFitted.height * zoom
@@ -2928,10 +2970,11 @@ struct ReaderView: View {
                     jumpBackStack.removeFirst(jumpBackStack.count - 10)
                 }
             }
-            pdfViewport.reset(animated: false)
             configurePagerWithoutAnimation(page: targetPage)
             scheduleProgressSave()
-        } else if pdfViewport.isZoomed, let firstRect = match.rects.first {
+        }
+
+        if pdfViewport.isZoomed, let firstRect = match.rects.first {
             // Smoothly pan so the active match is centered inside the zoomed viewport.
             let base = pdfPagePlacement(at: targetPage, metrics: metrics, applyViewport: false)
             let normCenterX = CGFloat(firstRect.x + firstRect.width * 0.5)
@@ -2958,7 +3001,11 @@ struct ReaderView: View {
 
     private func pdfSearchOverlay(metrics: ReaderMetrics) -> some View {
         let compact = metrics.isCompactHeight
+        #if os(macOS)
+        let topOffset: CGFloat = 10
+        #else
         let topOffset: CGFloat = isChromeVisible ? (compact ? 54 : 68) : (compact ? 8 : 14)
+        #endif
         let trimmed = pdfSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
 
         return VStack(spacing: 8) {
@@ -3162,7 +3209,6 @@ struct ReaderView: View {
             }
         }
 
-        pdfViewport.reset(animated: false)
         configurePagerWithoutAnimation(page: targetPage)
         scheduleProgressSave()
         isChromeVisible = true
@@ -3173,9 +3219,11 @@ struct ReaderView: View {
         let compact = metrics.isCompactHeight
         let isNarrowPhone = metrics.isNarrowPhone
         return VStack(spacing: 0) {
+            #if !os(macOS)
             topBar(compact: compact, isNarrowPhone: isNarrowPhone)
                 .padding(.horizontal, (compact || isNarrowPhone) ? 10 : 14)
                 .padding(.top, (compact || isNarrowPhone) ? 2 : 6)
+            #endif
 
             Spacer(minLength: compact ? 0 : 12)
 
@@ -4454,11 +4502,236 @@ struct ReaderView: View {
             }
             configurePagerWithoutAnimation(page: targetIndex)
         } else {
-            pdfViewport.reset(animated: false)
             configurePagerWithoutAnimation(page: targetIndex)
         }
         scheduleProgressSave()
     }
+
+    #if os(macOS)
+    // MARK: - macOS Native Window Titlebar Toolbar & Arrow-Key Paging
+
+    @ToolbarContentBuilder
+    private var macReaderToolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button {
+                saveTask?.cancel()
+                saveProgress()
+                dismiss()
+            } label: {
+                Label("返回书库", systemImage: "chevron.left")
+            }
+            .help("返回书库")
+
+            Button {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.25)) {
+                    let willOpen = !isLeftLibrarySidebarPresented
+                    if willOpen && isLandscapeSidebarMode && latestOuterWidth < 1240 {
+                        closeAllSidebarPanels()
+                    }
+                    isLeftLibrarySidebarPresented = willOpen
+                }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .foregroundStyle(isLeftLibrarySidebarPresented ? theme.accentColor : Color.primary)
+            }
+            .help(isLeftLibrarySidebarPresented ? "关闭左侧书库列表" : "打开左侧书库列表")
+
+            if model.isText {
+                Button {
+                    clearAnnotationInteraction()
+                    isChaptersListPresented = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                }
+                .help("章节目录")
+            } else {
+                Button {
+                    clearAnnotationInteraction()
+                    isBibTeXSheetPresented = true
+                } label: {
+                    Image(systemName: hasBibTeXEntry ? "graduationcap.fill" : "graduationcap")
+                        .foregroundStyle(hasBibTeXEntry ? theme.accentColor : Color.primary)
+                }
+                .help("BibTeX 文献信息")
+            }
+        }
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            let linkedID = currentBook.linkedNotebookID
+            let hasValidLinkedBookNote = linkedID.flatMap { library.notebookStore.notebook(id: $0) } != nil
+            let isShowingBookNote = activeFloatingNotebookID != nil && activeFloatingNotebookID == linkedID
+
+            Button {
+                clearAnnotationInteraction()
+                if let linkedID, library.notebookStore.notebook(id: linkedID) != nil {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        if isShowingBookNote {
+                            activeFloatingNotebookID = nil
+                            activeFloatingAnnotationID = nil
+                        } else {
+                            activeFloatingNotebookID = linkedID
+                            floatingNoteContext = .wholeBook
+                            activeFloatingAnnotationID = nil
+                        }
+                    }
+                } else {
+                    bindNoteTarget = .wholeBook
+                }
+            } label: {
+                Image(systemName: hasValidLinkedBookNote ? "note.text" : "square.and.pencil")
+                    .foregroundStyle(isShowingBookNote ? theme.accentColor : Color.primary)
+            }
+            .help(hasValidLinkedBookNote ? "整书手写笔记" : "绑定整书手写笔记")
+
+            Button {
+                clearAnnotationInteraction()
+                if isLandscapeSidebarMode {
+                    let shouldOpen = !isBookAIQAPresented
+                    withAnimation(.snappy(duration: 0.24)) {
+                        closeAllSidebarPanels()
+                        if shouldOpen && latestOuterWidth < 1240 {
+                            isLeftLibrarySidebarPresented = false
+                        }
+                        isBookAIQAPresented = shouldOpen
+                    }
+                } else {
+                    isBookAIQAPresented = true
+                }
+            } label: {
+                let isAISidebarActive = isLandscapeSidebarMode && (isBookAIQAPresented || selectionAIQAContext != nil)
+                Image(systemName: "sparkles")
+                    .foregroundStyle(isAISidebarActive ? theme.accentColor : Color.primary)
+            }
+            .help("AI 解读与问答")
+
+            if !model.isText {
+                Button {
+                    if isPDFSearchPresented {
+                        closePDFSearch()
+                    } else {
+                        openPDFSearch()
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(isPDFSearchPresented ? theme.accentColor : Color.primary)
+                }
+                .help(isPDFSearchPresented ? "关闭 PDF 搜索" : "搜索 PDF (⌘F)")
+            }
+
+            Button {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.2)) {
+                    isHandwritingMode.toggle()
+                    if isHandwritingMode {
+                        handwritingController.applyDefaultFingerDrawingPolicy()
+                        isChromeVisible = true
+                    }
+                }
+            } label: {
+                Image(systemName: isHandwritingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                    .foregroundStyle(isHandwritingMode ? theme.accentColor : Color.primary)
+            }
+            .help(isHandwritingMode ? "退出手写模式" : "手写批注")
+
+            if model.isText {
+                Button {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isAnnotationsListPresented = true
+                    }
+                } label: {
+                    let active = isLandscapeSidebarMode && (isAnnotationsListPresented || noteEditorContext != nil)
+                    Image(systemName: "highlighter")
+                        .foregroundStyle(active ? theme.accentColor : Color.primary)
+                }
+                .help("标注与笔记")
+
+                Button {
+                    isSettingsPresented = true
+                } label: {
+                    Image(systemName: "textformat.size")
+                }
+                .help("阅读设置")
+            } else {
+                Button {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isPDFAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isPDFAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isPDFAnnotationsListPresented = true
+                    }
+                } label: {
+                    let active = isLandscapeSidebarMode && (isPDFAnnotationsListPresented || pdfNoteEditorContext != nil)
+                    Image(systemName: "highlighter")
+                        .foregroundStyle(active ? theme.accentColor : Color.primary)
+                }
+                .help("PDF 标注与笔记")
+            }
+        }
+    }
+
+    private func installMacArrowKeyMonitor() {
+        guard macKeyMonitor == nil else { return }
+        macKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Never hijack arrow/space keys when typing in a text field, search bar, Markdown editor, or AI input.
+            if let responder = NSApp.keyWindow?.firstResponder,
+               responder is NSTextView || responder is NSTextField {
+                return event
+            }
+            guard !isSettingsPresented,
+                  !isChaptersListPresented,
+                  !isBibTeXSheetPresented,
+                  !isPageJumpPresented,
+                  !isPDFSearchFocused,
+                  !isTextPaginating,
+                  !hasAnnotationOverlay
+            else {
+                return event
+            }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+            guard modifiers.isEmpty else { return event }
+
+            switch event.keyCode {
+            case 123: // Left Arrow
+                stepPage(by: -1)
+                return nil
+            case 124: // Right Arrow
+                stepPage(by: 1)
+                return nil
+            case 49: // Space
+                guard !isHandwritingMode else { return event }
+                stepPage(by: 1)
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeMacArrowKeyMonitor() {
+        if let monitor = macKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            macKeyMonitor = nil
+        }
+    }
+    #endif
 
     private var pageCountAccessibilityLabel: String {
         if model.isTextPaginationIncomplete {
@@ -4781,8 +5054,12 @@ private struct ReaderMetrics {
     }
 
     var contentTop: CGFloat {
+        #if os(macOS)
+        return isCompactHeight ? 12 : 16
+        #else
         if isCompactHeight { return 46 }
         return isNarrowPhone ? 68 : 82
+        #endif
     }
 
     var contentBottom: CGFloat {

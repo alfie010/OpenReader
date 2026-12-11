@@ -1,7 +1,9 @@
 import SwiftUI
 import Observation
-#if canImport(PencilKit) && canImport(UIKit)
+#if canImport(PencilKit)
 import PencilKit
+#endif
+#if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
 import AppKit
@@ -444,7 +446,7 @@ struct NotebookHandwrittenPagePreview: View {
             )
             #else
             NotebookMacStaticOverlay(
-                strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
+                strokes: resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex),
                 displaySize: pageSize
             )
             #endif
@@ -582,7 +584,7 @@ struct NotebookPageCanvasView: View {
                         .frame(width: stageSize.width, height: stageSize.height)
                         .overlay {
                             NotebookMacStaticOverlay(
-                                strokes: store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex),
+                                strokes: resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex),
                                 displaySize: scaledPageSize
                             )
                             .offset(vp.offset)
@@ -641,6 +643,82 @@ struct NotebookPageCanvasView: View {
         }
     }
 }
+
+// MARK: - Cross-Platform PencilKit <-> Portable Vector Stroke Converter
+
+#if canImport(PencilKit)
+enum NotebookPKStrokeConverter {
+    static func portableStrokes(fromPKData data: Data) -> [PortableInkStroke]? {
+        guard let drawing = try? PKDrawing(data: data), !drawing.strokes.isEmpty else {
+            return nil
+        }
+        return portableStrokes(from: drawing)
+    }
+
+    static func portableStrokes(from drawing: PKDrawing) -> [PortableInkStroke] {
+        let canvasW = NotebookCanvasMetrics.canonicalSize.width
+        let canvasH = NotebookCanvasMetrics.canonicalSize.height
+        var result: [PortableInkStroke] = []
+        result.reserveCapacity(drawing.strokes.count)
+
+        for stroke in drawing.strokes {
+            let tx = stroke.transform
+            let scaleMag = max(hypot(tx.a, tx.b), hypot(tx.c, tx.d), 0.001)
+            let interpolated = stroke.path.interpolatedPoints(by: .distance(max(1.5, 4.0 / scaleMag)))
+            var points: [NormalizedPoint] = []
+            var maxSize: CGFloat = 0
+            for pt in interpolated {
+                let loc = pt.location.applying(tx)
+                points.append(NormalizedPoint(
+                    x: Double(loc.x / canvasW),
+                    y: Double(loc.y / canvasH)
+                ))
+                maxSize = max(maxSize, max(pt.size.width, pt.size.height) * scaleMag)
+            }
+            guard !points.isEmpty else { continue }
+            let tool: HandwritingToolKind = stroke.ink.inkType == .marker ? .marker : .pen
+            let color = nearestInkColor(to: stroke.ink.color)
+            let widthRatio = Double(max(1.5, maxSize) / canvasW)
+            result.append(PortableInkStroke(
+                tool: tool,
+                color: color,
+                widthRatio: widthRatio,
+                points: points
+            ))
+        }
+        return result
+    }
+
+    #if canImport(UIKit)
+    private static func nearestInkColor(to color: UIColor) -> HandwritingInkColor {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return nearestInkColor(r: r, g: g, b: b)
+    }
+    #elseif canImport(AppKit)
+    private static func nearestInkColor(to color: NSColor) -> HandwritingInkColor {
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        return nearestInkColor(r: srgb.redComponent, g: srgb.greenComponent, b: srgb.blueComponent)
+    }
+    #endif
+
+    private static func nearestInkColor(r: CGFloat, g: CGFloat, b: CGFloat) -> HandwritingInkColor {
+        var best: HandwritingInkColor = .ink
+        var bestDist = CGFloat.greatestFiniteMagnitude
+        for candidate in HandwritingInkColor.allCases {
+            let cr = CGFloat((candidate.hex >> 16) & 0xFF) / 255
+            let cg = CGFloat((candidate.hex >> 8) & 0xFF) / 255
+            let cb = CGFloat(candidate.hex & 0xFF) / 255
+            let dist = (r - cr) * (r - cr) + (g - cg) * (g - cg) + (b - cb) * (b - cb)
+            if dist < bestDist {
+                bestDist = dist
+                best = candidate
+            }
+        }
+        return best
+    }
+}
+#endif
 
 // MARK: - iOS / iPadOS PencilKit Notebook Canvas (Native Zoom & Pan)
 
@@ -1205,7 +1283,7 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             let sy = NotebookCanvasMetrics.canonicalSize.height / targetPage.height
             let canonical = canvas.drawing.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
             let data: Data? = canonical.strokes.isEmpty ? nil : canonical.dataRepresentation()
-            let portable = Self.portableStrokes(from: canonical)
+            let portable = NotebookPKStrokeConverter.portableStrokes(from: canonical)
             store.savePKDrawingData(
                 data,
                 portableStrokes: portable,
@@ -1213,37 +1291,6 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
                 pageIndex: pageIndex
             )
             lastLoadedRevision = store.drawingRevision
-        }
-
-        private static func portableStrokes(from drawing: PKDrawing) -> [PortableInkStroke] {
-            let canvasW = NotebookCanvasMetrics.canonicalSize.width
-            let canvasH = NotebookCanvasMetrics.canonicalSize.height
-            var result: [PortableInkStroke] = []
-            result.reserveCapacity(drawing.strokes.count)
-
-            for stroke in drawing.strokes {
-                let interpolated = stroke.path.interpolatedPoints(by: .distance(4))
-                var points: [NormalizedPoint] = []
-                var maxSize: CGFloat = 0
-                for pt in interpolated {
-                    points.append(NormalizedPoint(
-                        x: Double(pt.location.x / canvasW),
-                        y: Double(pt.location.y / canvasH)
-                    ))
-                    maxSize = max(maxSize, max(pt.size.width, pt.size.height))
-                }
-                guard !points.isEmpty else { continue }
-                let tool: HandwritingToolKind = stroke.ink.inkType == .marker ? .marker : .pen
-                let color = nearestInkColor(to: stroke.ink.color)
-                let widthRatio = Double(max(1.5, maxSize) / canvasW)
-                result.append(PortableInkStroke(
-                    tool: tool,
-                    color: color,
-                    widthRatio: widthRatio,
-                    points: points
-                ))
-            }
-            return result
         }
 
         private static func pkDrawing(from strokes: [PortableInkStroke]) -> PKDrawing {
@@ -1281,24 +1328,6 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
             return PKDrawing(strokes: pkStrokes)
         }
 
-        private static func nearestInkColor(to uiColor: UIColor) -> HandwritingInkColor {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
-            var best: HandwritingInkColor = .ink
-            var bestDist = CGFloat.greatestFiniteMagnitude
-            for candidate in HandwritingInkColor.allCases {
-                let cr = CGFloat((candidate.hex >> 16) & 0xFF) / 255
-                let cg = CGFloat((candidate.hex >> 8) & 0xFF) / 255
-                let cb = CGFloat(candidate.hex & 0xFF) / 255
-                let dist = (r - cr) * (r - cr) + (g - cg) * (g - cg) + (b - cb) * (b - cb)
-                if dist < bestDist {
-                    bestDist = dist
-                    best = candidate
-                }
-            }
-            return best
-        }
-
         private func syncUndoState() {
             guard let canvas = canvasView else { return }
             toolController.canUndo = canvas.undoManager?.canUndo ?? false
@@ -1319,19 +1348,58 @@ private struct NotebookPKCanvasRepresentable: UIViewRepresentable {
 
 // MARK: - macOS Vector Ink Notebook Canvas
 
+/// Resolves the most accurate strokes on macOS for a notebook page:
+/// if iPad PencilKit `.pkdrawing` binary data exists (meaning iPad made the latest edit),
+/// decode directly via `NotebookPKStrokeConverter` with `stroke.transform` applied so
+/// both newly synced and previously synced iPad strokes align 1:1 with the paper grid.
+@MainActor
+private func resolvedMacNotebookStrokes(
+    store: NotebookStore,
+    notebookID: UUID,
+    pageIndex: Int
+) -> [PortableInkStroke] {
+    #if canImport(PencilKit)
+    if let pkData = store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
+       let decoded = NotebookPKStrokeConverter.portableStrokes(fromPKData: pkData),
+       !decoded.isEmpty {
+        return decoded
+    }
+    #endif
+    return store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex)
+}
+
+/// Value-typed stroke renderer so macOS SwiftUI always invalidates `Canvas` when strokes,
+/// activeStroke, or zoomed size change (including immediately after switching to Markdown mode).
+private struct NotebookMacStrokesCanvas: View {
+    let strokes: [PortableInkStroke]
+    let activeStroke: PortableInkStroke?
+    let canvasSize: CGSize
+
+    var body: some View {
+        Canvas { context, _ in
+            for stroke in strokes {
+                drawNotebookStroke(stroke, in: &context, size: canvasSize)
+            }
+            if let activeStroke {
+                drawNotebookStroke(activeStroke, in: &context, size: canvasSize)
+            }
+        }
+        .frame(width: canvasSize.width, height: canvasSize.height)
+        .allowsHitTesting(false)
+    }
+}
+
 struct NotebookMacStaticOverlay: View {
     let strokes: [PortableInkStroke]
     let displaySize: CGSize
 
     var body: some View {
         if !strokes.isEmpty, displaySize.width > 1, displaySize.height > 1 {
-            Canvas { context, _ in
-                for stroke in strokes {
-                    drawNotebookStroke(stroke, in: &context, size: displaySize)
-                }
-            }
-            .frame(width: displaySize.width, height: displaySize.height)
-            .allowsHitTesting(false)
+            NotebookMacStrokesCanvas(
+                strokes: strokes,
+                activeStroke: nil,
+                canvasSize: displaySize
+            )
         }
     }
 }
@@ -1352,6 +1420,7 @@ private struct NotebookMacInkCanvas: View {
     var viewport: NotebookViewportState
 
     @State private var strokes: [PortableInkStroke] = []
+    @State private var hasLoadedStrokes = false
     @State private var undoStack: [[PortableInkStroke]] = []
     @State private var redoStack: [[PortableInkStroke]] = []
     @State private var activeStroke: PortableInkStroke?
@@ -1360,6 +1429,10 @@ private struct NotebookMacInkCanvas: View {
     @State private var scrollMonitor: Any?
 
     var body: some View {
+        let _ = store.drawingRevision
+        let renderedStrokes = hasLoadedStrokes
+            ? strokes
+            : resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex)
         let scaledPageSize = CGSize(
             width: max(1, pageSize.width * viewport.scale),
             height: max(1, pageSize.height * viewport.scale)
@@ -1373,17 +1446,12 @@ private struct NotebookMacInkCanvas: View {
         Color.clear
             .frame(width: stageSize.width, height: stageSize.height)
             .overlay {
-                Canvas { context, _ in
-                    for stroke in strokes {
-                        drawNotebookStroke(stroke, in: &context, size: scaledPageSize)
-                    }
-                    if let activeStroke {
-                        drawNotebookStroke(activeStroke, in: &context, size: scaledPageSize)
-                    }
-                }
-                .frame(width: scaledPageSize.width, height: scaledPageSize.height)
+                NotebookMacStrokesCanvas(
+                    strokes: renderedStrokes,
+                    activeStroke: activeStroke,
+                    canvasSize: scaledPageSize
+                )
                 .offset(viewport.offset)
-                .allowsHitTesting(false)
             }
             .clipped()
             .contentShape(Rectangle())
@@ -1393,6 +1461,10 @@ private struct NotebookMacInkCanvas: View {
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
                 .onChanged { value in
+                    if !hasLoadedStrokes {
+                        strokes = resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex)
+                        hasLoadedStrokes = true
+                    }
                     let paperPt = screenToPaper(value.location)
                     let nx = Double(paperPt.x / max(pageSize.width, 1))
                     let ny = Double(paperPt.y / max(pageSize.height, 1))
@@ -1460,10 +1532,11 @@ private struct NotebookMacInkCanvas: View {
         .onChange(of: notebookID) { _, _ in loadStrokes() }
         .onChange(of: pageIndex) { _, _ in loadStrokes() }
         .onChange(of: store.drawingRevision) { _, _ in
-            let latest = store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex)
+            let latest = resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex)
             if latest != strokes {
                 strokes = latest
             }
+            hasLoadedStrokes = true
         }
         .onChange(of: toolController.undoToken) { _, _ in
             guard let prev = undoStack.popLast() else { return }
@@ -1478,6 +1551,10 @@ private struct NotebookMacInkCanvas: View {
             persistStrokes()
         }
         .onChange(of: toolController.clearToken) { _, _ in
+            if !hasLoadedStrokes {
+                strokes = resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex)
+                hasLoadedStrokes = true
+            }
             guard !strokes.isEmpty else { return }
             undoStack.append(strokes)
             redoStack.removeAll()
@@ -1535,7 +1612,8 @@ private struct NotebookMacInkCanvas: View {
     }
 
     private func loadStrokes() {
-        strokes = store.portableStrokes(notebookID: notebookID, pageIndex: pageIndex)
+        strokes = resolvedMacNotebookStrokes(store: store, notebookID: notebookID, pageIndex: pageIndex)
+        hasLoadedStrokes = true
         undoStack.removeAll()
         redoStack.removeAll()
         activeStroke = nil

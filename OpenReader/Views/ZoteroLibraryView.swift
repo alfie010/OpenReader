@@ -40,6 +40,7 @@ struct ZoteroLibraryWorkspaceView: View {
     let onRenameFeed: (RSSFeed) -> Void
     let onCopyFeedURL: (RSSFeed) -> Void
     let onDeleteFeed: (RSSFeed) -> Void
+    var onWebSearch: ((String) -> Void)? = nil
 
     @Environment(LibraryStore.self) private var library
     @FocusState private var isSearchFocused: Bool
@@ -545,12 +546,16 @@ struct ZoteroLibraryWorkspaceView: View {
     }
 
     private var toolbarSearchCapsule: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
+        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isDirectURL = WebSearchURLResolver.isDirectURLInput(trimmed)
+        let hasLocalMatches = !books.isEmpty || !notebooks.isEmpty || !feeds.isEmpty
+
+        return HStack(spacing: 6) {
+            Image(systemName: isDirectURL ? "globe" : "magnifyingglass")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(isSearchFocused ? theme.accentColor : theme.secondaryInkColor)
 
-            TextField("搜索书库、笔记、RSS…", text: $searchQuery)
+            TextField("搜索书库、笔记、RSS 或搜网页…", text: $searchQuery)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .foregroundStyle(theme.inkColor)
@@ -560,8 +565,32 @@ struct ZoteroLibraryWorkspaceView: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
+                .onSubmit {
+                    guard !trimmed.isEmpty else { return }
+                    if isDirectURL || !hasLocalMatches {
+                        onWebSearch?(trimmed)
+                    }
+                }
 
-            if !searchQuery.isEmpty {
+            if !trimmed.isEmpty {
+                if let onWebSearch {
+                    Button {
+                        onWebSearch(trimmed)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(isDirectURL ? "打开" : "网页")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(theme.accentColor)
+                        .padding(.horizontal, 6.5)
+                        .frame(height: 20)
+                        .background(theme.accentColor.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
                     searchQuery = ""
                 } label: {

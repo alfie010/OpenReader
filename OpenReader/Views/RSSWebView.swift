@@ -7,9 +7,101 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Smart PDF URL Detection & Resolution
+// MARK: - Smart PDF & TXT URL Detection & Web Search Resolution
+
+nonisolated enum WebImportableDocumentKind: Equatable, Sendable {
+    case pdf
+    case txt
+
+    var fileExtension: String {
+        switch self {
+        case .pdf: "pdf"
+        case .txt: "txt"
+        }
+    }
+
+    var badgeTitle: String {
+        switch self {
+        case .pdf: "PDF"
+        case .txt: "TXT"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .pdf: "doc.richtext"
+        case .txt: "doc.plaintext"
+        }
+    }
+}
+
+nonisolated enum WebSearchURLResolver {
+    static func isDirectURLInput(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return URL(string: trimmed)?.host != nil
+        }
+        if lower.hasPrefix("localhost:") || lower == "localhost" {
+            return true
+        }
+        // Domain-like pattern (e.g. arxiv.org/abs/2501.12345, gutenberg.org/files/1/1-0.txt)
+        let pattern = #"^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(:\d+)?(/.*)?$"#
+        return trimmed.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    static func resolvedURL(for raw: String) -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isDirectURLInput(trimmed) {
+            let lower = trimmed.lowercased()
+            let withScheme = (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+                ? trimmed
+                : "https://\(trimmed)"
+            if let url = URL(string: withScheme) {
+                return url
+            }
+        }
+        var components = URLComponents(string: "https://www.bing.com/search")!
+        components.queryItems = [URLQueryItem(name: "q", value: trimmed)]
+        return components.url ?? URL(string: "https://www.bing.com")!
+    }
+}
 
 nonisolated enum RSSPDFURLResolver {
+    static func isLikelyTXTURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ext == "txt" { return true }
+        let path = url.path.lowercased()
+        if path.hasSuffix(".txt") || path.hasSuffix(".txt.utf-8") || path.hasSuffix(".txt.utf8") {
+            return true
+        }
+        if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let items = components.queryItems {
+            for item in items {
+                let name = item.name.lowercased()
+                let value = (item.value ?? "").lowercased()
+                if (name == "format" || name == "type" || name == "download") && value == "txt" {
+                    return true
+                }
+                if value.hasSuffix(".txt") {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    static func inferredImportableDocument(from rawURL: URL) -> (url: URL, kind: WebImportableDocumentKind)? {
+        if let pdf = inferredPDFURL(from: rawURL) {
+            return (pdf, .pdf)
+        }
+        if isLikelyTXTURL(rawURL) {
+            return (rawURL, .txt)
+        }
+        return nil
+    }
+
     static func isLikelyPDFURL(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         if ext == "pdf" { return true }
@@ -119,19 +211,101 @@ nonisolated enum RSSPDFURLResolver {
 enum RSSPDFDownloadError: LocalizedError {
     case invalidHTTPStatus(Int)
     case notAPDFDocument
+    case notATXTDocument
 
     var errorDescription: String? {
         switch self {
         case .invalidHTTPStatus(let code):
-            return L10n.fmt("PDF 下载失败（HTTP %lld）。", code)
+            return L10n.fmt("文件下载失败（HTTP %lld）。", code)
         case .notAPDFDocument:
             return L10n.tr("目标链接返回的内容不是有效的 PDF 文件。")
+        case .notATXTDocument:
+            return L10n.tr("目标链接返回的内容不是有效的 TXT 文本文件。")
         }
     }
 }
 
 @MainActor
 enum RSSPDFDownloader {
+    static func downloadDocumentToTemporaryFile(
+        from url: URL,
+        kind: WebImportableDocumentKind,
+        suggestedTitle: String?,
+        cookieStore: WKHTTPCookieStore?
+    ) async throws -> URL {
+        switch kind {
+        case .pdf:
+            return try await downloadToTemporaryFile(from: url, suggestedTitle: suggestedTitle, cookieStore: cookieStore)
+        case .txt:
+            return try await downloadTXTToTemporaryFile(from: url, suggestedTitle: suggestedTitle, cookieStore: cookieStore)
+        }
+    }
+
+    /// Downloads a TXT document from `url` (carrying active WebView cookies) to a temporary `.txt` file.
+    static func downloadTXTToTemporaryFile(
+        from url: URL,
+        suggestedTitle: String?,
+        cookieStore: WKHTTPCookieStore?
+    ) async throws -> URL {
+        var request = URLRequest(url: url, timeoutInterval: 45)
+        request.setValue(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("text/plain,application/octet-stream;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        await attachCookies(from: cookieStore, for: url, to: &request)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw RSSPDFDownloadError.invalidHTTPStatus(http.statusCode)
+        }
+        guard !data.isEmpty else {
+            throw RSSPDFDownloadError.notATXTDocument
+        }
+
+        let mime = response.mimeType?.lowercased() ?? ""
+        if mime.contains("html") && !url.path.lowercased().hasSuffix(".txt") {
+            throw RSSPDFDownloadError.notATXTDocument
+        }
+        let prefixStr = String(data: data.prefix(256), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        if !mime.contains("text/plain") && (prefixStr.hasPrefix("<!doctype html") || prefixStr.hasPrefix("<html")) {
+            throw RSSPDFDownloadError.notATXTDocument
+        }
+
+        let baseName = sanitizedFileName(
+            suggestedTitle: suggestedTitle,
+            suggestedFilename: response.suggestedFilename,
+            sourceURL: url
+        )
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OpenReaderWebTXT-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let destination = dir.appendingPathComponent("\(baseName).txt", isDirectory: false)
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
+    private static func attachCookies(
+        from cookieStore: WKHTTPCookieStore?,
+        for url: URL,
+        to request: inout URLRequest
+    ) async {
+        guard let cookieStore else { return }
+        let cookies = await cookieStore.allCookies()
+        let matching = cookies.filter { cookie in
+            guard let host = url.host?.lowercased() else { return false }
+            let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            return host == domain || host.hasSuffix("." + domain)
+        }
+        if !matching.isEmpty {
+            let headers = HTTPCookie.requestHeaderFields(with: matching)
+            for (k, v) in headers {
+                request.setValue(v, forHTTPHeaderField: k)
+            }
+        }
+    }
     /// Downloads a PDF from `url` (carrying any cookies from the active WKWebView) to a temporary `.pdf` file.
     /// Caller is responsible for deleting the temporary file after importing it into `LibraryStore`.
     static func downloadToTemporaryFile(
@@ -229,10 +403,16 @@ final class RSSWebViewController {
 
     /// Set when the server confirms `application/pdf` MIME type for the current page.
     var confirmedPDFURL: URL?
+    /// Set when the server confirms `text/plain` or `.txt` attachment for the current page.
+    var confirmedTXTURL: URL?
 
     /// Invoked whenever a `WKDownload` finishes saving a PDF file locally.
     @ObservationIgnored
     var onDownloadedPDF: ((URL, String?) -> Void)?
+
+    /// Invoked whenever a `WKDownload` finishes saving either a PDF or TXT file locally.
+    @ObservationIgnored
+    var onDownloadedDocument: ((URL, WebImportableDocumentKind, String?) -> Void)?
 
     @ObservationIgnored
     weak var webView: WKWebView?
@@ -246,6 +426,26 @@ final class RSSWebViewController {
         }
         if let currentURL {
             return RSSPDFURLResolver.inferredPDFURL(from: currentURL)
+        }
+        return nil
+    }
+
+    var activeTXTURL: URL? {
+        if let confirmedTXTURL {
+            return confirmedTXTURL
+        }
+        if let currentURL, RSSPDFURLResolver.isLikelyTXTURL(currentURL) {
+            return currentURL
+        }
+        return nil
+    }
+
+    var activeImportableDocument: (url: URL, kind: WebImportableDocumentKind)? {
+        if let pdf = activePDFURL {
+            return (pdf, .pdf)
+        }
+        if let txt = activeTXTURL {
+            return (txt, .txt)
         }
         return nil
     }
@@ -273,6 +473,7 @@ final class RSSWebViewController {
         lastRequestedURL = url
         currentURL = url
         confirmedPDFURL = nil
+        confirmedTXTURL = nil
         loadErrorMessage = nil
         webView?.load(URLRequest(url: url))
     }
@@ -396,7 +597,7 @@ struct RSSWebViewRepresentable: NSViewRepresentable {
 final class RSSWebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private let controller: RSSWebViewController
     private var observations: [NSKeyValueObservation] = []
-    private var downloadDestinations: [ObjectIdentifier: (url: URL, suggestedTitle: String?)] = [:]
+    private var downloadDestinations: [ObjectIdentifier: (url: URL, kind: WebImportableDocumentKind, suggestedTitle: String?)] = [:]
 
     init(controller: RSSWebViewController) {
         self.controller = controller
@@ -486,9 +687,24 @@ final class RSSWebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
         let isPDF = mime == "application/pdf"
             || mime == "application/x-pdf"
             || filename.hasSuffix(".pdf")
+        let isTXT = mime == "text/plain"
+            || filename.hasSuffix(".txt")
+            || (response.url.map { RSSPDFURLResolver.isLikelyTXTURL($0) } ?? false)
 
         if isPDF {
             controller.confirmedPDFURL = response.url
+            controller.confirmedTXTURL = nil
+            if contentDisposition.contains("attachment") || !navigationResponse.canShowMIMEType {
+                decisionHandler(.download)
+                return
+            }
+            decisionHandler(.allow)
+            return
+        }
+
+        if isTXT {
+            controller.confirmedTXTURL = response.url
+            controller.confirmedPDFURL = nil
             if contentDisposition.contains("attachment") || !navigationResponse.canShowMIMEType {
                 decisionHandler(.download)
                 return
@@ -499,6 +715,7 @@ final class RSSWebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
 
         if navigationResponse.isForMainFrame {
             controller.confirmedPDFURL = nil
+            controller.confirmedTXTURL = nil
         }
 
         if !navigationResponse.canShowMIMEType {
@@ -559,28 +776,41 @@ final class RSSWebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
     ) async -> URL? {
         let mime = response.mimeType?.lowercased() ?? ""
         let lowerName = suggestedFilename.lowercased()
-        let isPDF = mime.contains("pdf") || lowerName.hasSuffix(".pdf")
-        guard isPDF else {
+        let urlPath = response.url?.path.lowercased() ?? ""
+
+        let kind: WebImportableDocumentKind?
+        if mime.contains("pdf") || lowerName.hasSuffix(".pdf") || urlPath.hasSuffix(".pdf") {
+            kind = .pdf
+        } else if mime == "text/plain" || lowerName.hasSuffix(".txt") || urlPath.hasSuffix(".txt") {
+            kind = .txt
+        } else {
+            kind = nil
+        }
+        guard let kind else {
             return nil
         }
 
         let baseName = RSSPDFDownloader.sanitizedFileName(
             suggestedTitle: nil,
             suggestedFilename: suggestedFilename,
-            sourceURL: response.url ?? URL(string: "https://example.com/document.pdf")!
+            sourceURL: response.url ?? URL(string: "https://example.com/document.\(kind.fileExtension)")!
         )
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("OpenReaderRSSWebDownload-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("OpenReaderWebDownload-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let destination = dir.appendingPathComponent("\(baseName).pdf", isDirectory: false)
-        downloadDestinations[ObjectIdentifier(download)] = (destination, baseName)
+        let destination = dir.appendingPathComponent("\(baseName).\(kind.fileExtension)", isDirectory: false)
+        downloadDestinations[ObjectIdentifier(download)] = (destination, kind, baseName)
         return destination
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
         guard let info = downloadDestinations.removeValue(forKey: key) else { return }
-        controller.onDownloadedPDF?(info.url, info.suggestedTitle)
+        if let onDownloadedDocument = controller.onDownloadedDocument {
+            onDownloadedDocument(info.url, info.kind, info.suggestedTitle)
+        } else if info.kind == .pdf {
+            controller.onDownloadedPDF?(info.url, info.suggestedTitle)
+        }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
@@ -589,5 +819,388 @@ final class RSSWebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate,
             try? FileManager.default.removeItem(at: info.url.deletingLastPathComponent())
         }
         controller.loadErrorMessage = error.localizedDescription
+    }
+}
+
+// MARK: - In-App Web Search & Browser View (Auto-Detects PDF & TXT for Library Import)
+
+struct LibraryWebBrowserView: View {
+    let initialQuery: String
+    let theme: ReaderTheme
+    let onOpenImportedBook: (ReaderBook) -> Void
+
+    @Environment(LibraryStore.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    @State private var webController = RSSWebViewController()
+    @State private var addressText: String = ""
+    @State private var initialURL: URL
+    @State private var isImportingDocument = false
+    @State private var importedBooksByURL: [String: ReaderBook] = [:]
+    @State private var toastMessage: String?
+    @State private var toastTask: Task<Void, Never>?
+    @FocusState private var isAddressFocused: Bool
+
+    init(
+        initialQuery: String,
+        theme: ReaderTheme,
+        onOpenImportedBook: @escaping (ReaderBook) -> Void
+    ) {
+        self.initialQuery = initialQuery
+        self.theme = theme
+        self.onOpenImportedBook = onOpenImportedBook
+        let resolved = WebSearchURLResolver.resolvedURL(for: initialQuery)
+        _initialURL = State(initialValue: resolved)
+        _addressText = State(initialValue: WebSearchURLResolver.isDirectURLInput(initialQuery) ? resolved.absoluteString : initialQuery)
+    }
+
+    private var activeDocument: (url: URL, kind: WebImportableDocumentKind)? {
+        webController.activeImportableDocument
+    }
+
+    private var importedBookForCurrentDocument: ReaderBook? {
+        guard let doc = activeDocument else { return nil }
+        return importedBooksByURL[doc.url.absoluteString]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            browserTopBar
+
+            if webController.isLoading && webController.estimatedProgress > 0.01 && webController.estimatedProgress < 0.99 {
+                GeometryReader { barProxy in
+                    Rectangle()
+                        .fill(theme.accentColor)
+                        .frame(width: barProxy.size.width * max(0.05, webController.estimatedProgress), height: 2)
+                }
+                .frame(height: 2)
+            }
+
+            Divider()
+                .overlay(theme.inkColor.opacity(0.08))
+
+            if let doc = activeDocument {
+                importBanner(url: doc.url, kind: doc.kind)
+                Divider()
+                    .overlay(theme.inkColor.opacity(0.08))
+            }
+
+            ZStack {
+                RSSWebViewRepresentable(
+                    url: initialURL,
+                    theme: theme,
+                    controller: webController
+                )
+
+                if let error = webController.loadErrorMessage, !error.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(theme.secondaryInkColor)
+                        Text("网页加载失败")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                        Text(error)
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.secondaryInkColor)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 320)
+                        Button("重新加载") {
+                            webController.reloadOrStop()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(24)
+                    .background(theme.pageColor.opacity(0.96), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                }
+
+                if let toastMessage {
+                    VStack {
+                        Text(toastMessage)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.75))
+                            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                            .padding(.top, 12)
+                        Spacer()
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .background(theme.pageColor.ignoresSafeArea())
+        .preferredColorScheme(theme.preferredColorScheme)
+        .tint(theme.accentColor)
+        .readerHiddenNavigationBar()
+        #if os(macOS)
+        .navigationBarBackButtonHidden(true)
+        #endif
+        .onAppear {
+            webController.onDownloadedDocument = { tempURL, kind, suggestedTitle in
+                importDownloadedFile(
+                    at: tempURL,
+                    kind: kind,
+                    suggestedTitle: suggestedTitle,
+                    sourceKey: webController.currentURL?.absoluteString
+                )
+            }
+        }
+        .onChange(of: webController.currentURL) { _, newURL in
+            if !isAddressFocused, let newURL {
+                addressText = newURL.absoluteString
+            }
+        }
+    }
+
+    private var browserTopBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                dismiss()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text("书库")
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(theme.inkColor)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(theme.inkColor.opacity(0.06), in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 2) {
+                Button {
+                    webController.goBack()
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(webController.canGoBack ? 0.85 : 0.25))
+                        .frame(width: 28, height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(!webController.canGoBack)
+
+                Button {
+                    webController.goForward()
+                } label: {
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(webController.canGoForward ? 0.85 : 0.25))
+                        .frame(width: 28, height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(!webController.canGoForward)
+
+                Button {
+                    webController.reloadOrStop()
+                } label: {
+                    Image(systemName: webController.isLoading ? "xmark" : "arrow.clockwise")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor.opacity(0.8))
+                        .frame(width: 28, height: 30)
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "globe")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.secondaryInkColor)
+
+                TextField("输入网址或搜索关键词…", text: $addressText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.inkColor)
+                    .focused($isAddressFocused)
+                    #if canImport(UIKit)
+                    .submitLabel(.go)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .autocorrectionDisabled()
+                    .onSubmit {
+                        navigateToAddressBar()
+                    }
+
+                if !addressText.isEmpty && isAddressFocused {
+                    Button {
+                        addressText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(theme.secondaryInkColor.opacity(0.75))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(theme.inkColor.opacity(0.06), in: Capsule())
+
+            if let currentURL = webController.currentURL {
+                Button {
+                    openURL(currentURL)
+                } label: {
+                    Image(systemName: "safari")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.82))
+                        .frame(width: 32, height: 32)
+                        .background(theme.inkColor.opacity(0.06), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help("在外部浏览器中打开")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(theme.pageColor)
+    }
+
+    private func importBanner(url: URL, kind: WebImportableDocumentKind) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: kind.systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.accentColor)
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(L10n.fmt("检测到可导入的 %@ 文档", kind.badgeTitle))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+                Text(url.lastPathComponent.isEmpty ? url.absoluteString : url.lastPathComponent)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryInkColor)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if let imported = importedBookForCurrentDocument {
+                Button {
+                    onOpenImportedBook(imported)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "book.open")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("立即阅读")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(theme.accentColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button {
+                    downloadAndImport(url: url, kind: kind)
+                } label: {
+                    HStack(spacing: 5) {
+                        if isImportingDocument {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(.white)
+                        } else {
+                            Image(systemName: "square.and.arrow.down")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        Text(isImportingDocument ? L10n.tr("导入中…") : L10n.fmt("导入 %@ 到书库", kind.badgeTitle))
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(theme.accentColor, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(isImportingDocument)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(theme.accentColor.opacity(0.09))
+    }
+
+    private func navigateToAddressBar() {
+        let trimmed = addressText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let target = WebSearchURLResolver.resolvedURL(for: trimmed)
+        isAddressFocused = false
+        webController.load(url: target, force: true)
+    }
+
+    private func downloadAndImport(url: URL, kind: WebImportableDocumentKind) {
+        guard !isImportingDocument else { return }
+        isImportingDocument = true
+        showToast(L10n.fmt("正在下载 %@…", kind.badgeTitle))
+
+        let fallbackTitle = webController.pageTitle.isEmpty ? nil : webController.pageTitle
+        Task {
+            defer { isImportingDocument = false }
+            do {
+                let tempURL = try await RSSPDFDownloader.downloadDocumentToTemporaryFile(
+                    from: url,
+                    kind: kind,
+                    suggestedTitle: fallbackTitle,
+                    cookieStore: webController.cookieStore()
+                )
+                defer {
+                    try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+                }
+                let imported = try await library.importFile(from: tempURL)
+                importedBooksByURL[url.absoluteString] = imported
+                showToast(L10n.fmt("已导入「%@」到书库", imported.title))
+            } catch {
+                showToast(L10n.fmt("导入失败：%@", error.localizedDescription))
+            }
+        }
+    }
+
+    private func importDownloadedFile(
+        at tempURL: URL,
+        kind: WebImportableDocumentKind,
+        suggestedTitle: String?,
+        sourceKey: String?
+    ) {
+        guard !isImportingDocument else {
+            try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+            return
+        }
+        isImportingDocument = true
+        showToast(L10n.fmt("正在导入 %@…", kind.badgeTitle))
+        Task {
+            defer {
+                isImportingDocument = false
+                try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+            }
+            do {
+                let imported = try await library.importFile(from: tempURL)
+                if let sourceKey, !sourceKey.isEmpty {
+                    importedBooksByURL[sourceKey] = imported
+                }
+                showToast(L10n.fmt("已导入「%@」到书库", imported.title))
+            } catch {
+                showToast(L10n.fmt("导入失败：%@", error.localizedDescription))
+            }
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.snappy(duration: 0.2)) {
+            toastMessage = message
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(2.8))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                toastMessage = nil
+            }
+        }
     }
 }

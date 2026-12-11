@@ -794,6 +794,9 @@ struct RSSReaderView: View {
             }
             .onAppear {
                 isRightSidebarEligible = canDockAISidebar
+                webController.onDownloadedDocument = { tempURL, _, suggestedTitle in
+                    importDownloadedPDFFile(at: tempURL, suggestedTitle: suggestedTitle, sourceKey: webController.currentURL?.absoluteString)
+                }
                 webController.onDownloadedPDF = { tempURL, suggestedTitle in
                     importDownloadedPDFFile(at: tempURL, suggestedTitle: suggestedTitle, sourceKey: webController.currentURL?.absoluteString)
                 }
@@ -1343,19 +1346,20 @@ struct RSSReaderView: View {
     private func articleReadingPane(_ article: RSSArticle, showBackToList: Bool, isPhoneWidth: Bool) -> some View {
         let articleWebURL = webURL(for: article)
         let effectiveWebMode = (readingMode == .web && articleWebURL != nil)
-        let detectedPDFURL: URL? = effectiveWebMode
-            ? (webController.activePDFURL ?? articleWebURL.flatMap { RSSPDFURLResolver.inferredPDFURL(from: $0) })
-            : articleWebURL.flatMap { RSSPDFURLResolver.inferredPDFURL(from: $0) }
+        let detectedDocument: (url: URL, kind: WebImportableDocumentKind)? = effectiveWebMode
+            ? (webController.activeImportableDocument ?? articleWebURL.flatMap { RSSPDFURLResolver.inferredImportableDocument(from: $0) })
+            : articleWebURL.flatMap { RSSPDFURLResolver.inferredImportableDocument(from: $0) }
+        let detectedPDFURL: URL? = detectedDocument?.url
 
         return VStack(spacing: 0) {
-            if showBackToList || articleWebURL != nil || detectedPDFURL != nil {
+            if showBackToList || articleWebURL != nil || detectedDocument != nil {
                 articleModeBar(
                     article: article,
                     showBackToList: showBackToList,
                     isPhoneWidth: isPhoneWidth,
                     articleWebURL: articleWebURL,
                     effectiveWebMode: effectiveWebMode,
-                    detectedPDFURL: detectedPDFURL
+                    detectedDocument: detectedDocument
                 )
 
                 Divider()
@@ -1386,7 +1390,7 @@ struct RSSReaderView: View {
         isPhoneWidth: Bool,
         articleWebURL: URL?,
         effectiveWebMode: Bool,
-        detectedPDFURL: URL?
+        detectedDocument: (url: URL, kind: WebImportableDocumentKind)?
     ) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: isPhoneWidth ? 6 : 8) {
@@ -1448,13 +1452,13 @@ struct RSSReaderView: View {
 
                 Spacer(minLength: 4)
 
-                if let pdfURL = detectedPDFURL {
-                    let importedBook = importedBooksByURL[pdfURL.absoluteString]
+                if let doc = detectedDocument {
+                    let importedBook = importedBooksByURL[doc.url.absoluteString]
                     Button {
                         if let importedBook {
                             onSelectBook?(importedBook)
                         } else {
-                            downloadAndImportPDF(from: pdfURL, fallbackTitle: article.title)
+                            downloadAndImportDocument(from: doc.url, kind: doc.kind, fallbackTitle: article.title)
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -1469,7 +1473,7 @@ struct RSSReaderView: View {
                             Text(
                                 isImportingPDF
                                     ? L10n.tr("导入中…")
-                                    : (importedBook != nil ? L10n.tr("打开 PDF") : L10n.tr("导入 PDF"))
+                                    : (importedBook != nil ? L10n.fmt("打开 %@", doc.kind.badgeTitle) : L10n.fmt("导入 %@", doc.kind.badgeTitle))
                             )
                             .font(.system(size: 11.5, weight: .semibold))
                             .lineLimit(1)
@@ -2036,16 +2040,21 @@ struct RSSReaderView: View {
         return sections.joined(separator: "\n\n")
     }
 
-    private func downloadAndImportPDF(from pdfURL: URL, fallbackTitle: String) {
+    private func downloadAndImportDocument(
+        from documentURL: URL,
+        kind: WebImportableDocumentKind,
+        fallbackTitle: String
+    ) {
         guard !isImportingPDF else { return }
         isImportingPDF = true
-        showToast(L10n.tr("正在下载 PDF…"))
+        showToast(L10n.fmt("正在下载 %@…", kind.badgeTitle))
 
         Task {
             defer { isImportingPDF = false }
             do {
-                let tempURL = try await RSSPDFDownloader.downloadToTemporaryFile(
-                    from: pdfURL,
+                let tempURL = try await RSSPDFDownloader.downloadDocumentToTemporaryFile(
+                    from: documentURL,
+                    kind: kind,
                     suggestedTitle: fallbackTitle,
                     cookieStore: webController.cookieStore()
                 )
@@ -2053,12 +2062,16 @@ struct RSSReaderView: View {
                     try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
                 }
                 let imported = try await library.importFile(from: tempURL)
-                importedBooksByURL[pdfURL.absoluteString] = imported
+                importedBooksByURL[documentURL.absoluteString] = imported
                 showImportedBanner(book: imported)
             } catch {
-                showToast(L10n.fmt("导入 PDF 失败：%@", error.localizedDescription))
+                showToast(L10n.fmt("导入 %@ 失败：%@", kind.badgeTitle, error.localizedDescription))
             }
         }
+    }
+
+    private func downloadAndImportPDF(from pdfURL: URL, fallbackTitle: String) {
+        downloadAndImportDocument(from: pdfURL, kind: .pdf, fallbackTitle: fallbackTitle)
     }
 
     private func importDownloadedPDFFile(at tempURL: URL, suggestedTitle: String?, sourceKey: String?) {

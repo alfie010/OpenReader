@@ -33,6 +33,7 @@ struct LibraryView: View {
     @State private var isManageCategoriesPresented = false
     @State private var searchQuery: String = ""
     @FocusState private var isSearchFieldFocused: Bool
+    @State private var isDropTargeted = false
     @State private var toastMessage: String?
     @State private var toastTask: Task<Void, Never>?
 
@@ -130,7 +131,10 @@ struct LibraryView: View {
                                 copyToClipboard(feed.feedURL)
                                 showToast(L10n.tr("已复制 RSS 订阅地址"))
                             },
-                            onDeleteFeed: { feed in activeAlert = .deleteRSSFeed(feed) }
+                            onDeleteFeed: { feed in activeAlert = .deleteRSSFeed(feed) },
+                            onWebSearch: { query in
+                                openWebSearch(for: query)
+                            }
                         )
                     } else {
                         ZStack {
@@ -192,6 +196,14 @@ struct LibraryView: View {
                             }
                         )
                         .id(feedID)
+                    case .webBrowser(let query):
+                        LibraryWebBrowserView(
+                            initialQuery: query,
+                            theme: activeTheme,
+                            onOpenImportedBook: { imported in
+                                path = [.book(imported)]
+                            }
+                        )
                     }
                 }
                 .fileImporter(
@@ -237,6 +249,9 @@ struct LibraryView: View {
                 .overlay {
                     if isImporting {
                         importingOverlay
+                            .transition(.opacity)
+                    } else if isDropTargeted {
+                        fileDropTargetOverlay
                             .transition(.opacity)
                     }
                 }
@@ -348,6 +363,12 @@ struct LibraryView: View {
             }
             .frame(width: screen.size.width, height: screen.size.height)
             .ignoresSafeArea(.keyboard)
+            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                handleDroppedFileProviders(providers)
+            }
+            .onOpenURL { incomingURL in
+                handleExternalOpenURL(incomingURL)
+            }
         }
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(activeTheme.preferredColorScheme)
@@ -827,17 +848,24 @@ struct LibraryView: View {
                         rssFeedCardButton(feed)
                     }
                 }
+
+                if !trimmedSearchQuery.isEmpty {
+                    webSearchSecondaryBanner
+                }
             }
         }
     }
 
     private var librarySearchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
+        let localMatchCount = filteredBooks.count + filteredNotebooks.count + filteredFeeds.count
+        let isDirectURL = WebSearchURLResolver.isDirectURLInput(trimmedSearchQuery)
+
+        return HStack(spacing: 8) {
+            Image(systemName: isDirectURL ? "globe" : "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(isSearchFieldFocused ? palette.accent : palette.secondaryInk)
 
-            TextField("搜索书名、作者、笔记、RSS 订阅、BibTeX…", text: $searchQuery)
+            TextField("搜索书库、笔记、RSS 或输入网址 / 网页搜索…", text: $searchQuery)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5))
                 .foregroundStyle(palette.ink)
@@ -847,15 +875,39 @@ struct LibraryView: View {
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
+                .onSubmit {
+                    guard !trimmedSearchQuery.isEmpty else { return }
+                    // Prioritize existing local matches; auto-open web when input is a direct URL or has no local match.
+                    if isDirectURL || localMatchCount == 0 {
+                        openWebSearch(for: trimmedSearchQuery)
+                    }
+                }
 
             if !trimmedSearchQuery.isEmpty {
-                Text("\(filteredBooks.count + filteredNotebooks.count + filteredFeeds.count) 项")
+                Text("\(localMatchCount) 项")
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(palette.secondaryInk)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(palette.chip, in: Capsule())
+
+                Button {
+                    openWebSearch(for: trimmedSearchQuery)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(isDirectURL ? "打开网页" : "搜网页")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 8.5)
+                    .frame(height: 24)
+                    .background(palette.accent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("在应用内浏览器中打开网页，自动识别 PDF 与 TXT 并支持导入")
 
                 Button {
                     searchQuery = ""
@@ -875,21 +927,78 @@ struct LibraryView: View {
         )
     }
 
+    private var webSearchSecondaryBanner: some View {
+        let isDirectURL = WebSearchURLResolver.isDirectURLInput(trimmedSearchQuery)
+        return Button {
+            openWebSearch(for: trimmedSearchQuery)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "globe")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+                    .frame(width: 30, height: 30)
+                    .background(palette.accent.opacity(0.12), in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isDirectURL ? L10n.fmt("打开网页：%@", trimmedSearchQuery) : L10n.fmt("在网页中搜索「%@」", trimmedSearchQuery))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                    Text("自动识别网页中的 PDF / TXT 文档，一键导入书库")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryInk)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.accent)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(palette.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(palette.hairline, lineWidth: 0.8)
+            }
+        }
+        .buttonStyle(PressableButtonStyle())
+    }
+
     private var emptySearchState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
+        let isDirectURL = WebSearchURLResolver.isDirectURLInput(trimmedSearchQuery)
+        return VStack(spacing: 12) {
+            Image(systemName: isDirectURL ? "globe" : "magnifyingglass")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(palette.secondaryInk.opacity(0.6))
-            Text("没有找到匹配的书籍")
+            Text("书库中未找到匹配内容")
                 .font(.system(size: 17, weight: .medium, design: .serif))
                 .foregroundStyle(palette.ink)
-            Text("试试其他关键词，或切换回「全部」分类查看。")
+            Text("可以直接在应用内网页中查找，并自动识别 PDF / TXT 导入书库。")
                 .font(.system(size: 12.5))
                 .foregroundStyle(palette.secondaryInk)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
+                .frame(maxWidth: 340)
 
             HStack(spacing: 10) {
+                Button {
+                    openWebSearch(for: trimmedSearchQuery)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(isDirectURL ? "打开网页" : L10n.fmt("网页搜索「%@」", trimmedSearchQuery))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 15)
+                    .frame(height: 34)
+                    .background(palette.accent, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+
                 Button {
                     searchQuery = ""
                 } label: {
@@ -897,7 +1006,7 @@ struct LibraryView: View {
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(palette.accent)
                         .padding(.horizontal, 14)
-                        .frame(height: 32)
+                        .frame(height: 34)
                         .background(palette.accent.opacity(0.11), in: Capsule())
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -912,7 +1021,7 @@ struct LibraryView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(palette.ink)
                             .padding(.horizontal, 14)
-                            .frame(height: 32)
+                            .frame(height: 34)
                             .background(palette.chip, in: Capsule())
                     }
                     .buttonStyle(PressableButtonStyle())
@@ -2443,6 +2552,122 @@ struct LibraryView: View {
             .accessibilityElement(children: .combine)
         }
         .transition(.opacity)
+    }
+
+    private var fileDropTargetOverlay: some View {
+        ZStack {
+            Color.black.opacity(activeTheme == .night ? 0.45 : 0.20)
+                .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.down.doc.fill")
+                    .font(.system(size: 32, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                Text("松开即可导入 PDF / TXT 到书库")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(palette.ink)
+                Text("支持同时拖入多个文件")
+                    .font(.system(size: 12))
+                    .foregroundStyle(palette.secondaryInk)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(activeTheme.pageColor.opacity(0.75), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(palette.accent.opacity(0.65), style: StrokeStyle(lineWidth: 1.6, dash: [6, 5]))
+            }
+            .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func openWebSearch(for rawQuery: String) {
+        let cleaned = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        isSearchFieldFocused = false
+        path.append(.webBrowser(cleaned))
+    }
+
+    private func handleDroppedFileProviders(_ providers: [NSItemProvider]) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+
+        Task {
+            var resolvedURLs: [URL] = []
+            for provider in fileProviders {
+                if let url = await loadDroppedFileURL(from: provider) {
+                    let ext = url.pathExtension.lowercased()
+                    if ext == "pdf" || ext == "txt" {
+                        resolvedURLs.append(url)
+                    }
+                }
+            }
+            guard !resolvedURLs.isEmpty else {
+                showToast(L10n.tr("目前仅支持拖入 PDF 或 TXT 文件"))
+                return
+            }
+            await importDroppedDocuments(resolvedURLs)
+        }
+        return true
+    }
+
+    private func loadDroppedFileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                if let url = item as? URL {
+                    continuation.resume(returning: url)
+                } else if let data = item as? Data,
+                          let str = String(data: data, encoding: .utf8),
+                          let url = URL(string: str) {
+                    continuation.resume(returning: url)
+                } else if let str = item as? String,
+                          let url = URL(string: str) {
+                    continuation.resume(returning: url)
+                } else {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    private func handleExternalOpenURL(_ incomingURL: URL) {
+        guard incomingURL.isFileURL else { return }
+        let ext = incomingURL.pathExtension.lowercased()
+        guard ext == "pdf" || ext == "txt" else { return }
+        importDocument(at: incomingURL)
+    }
+
+    private func importDroppedDocuments(_ urls: [URL]) async {
+        guard !isImporting else { return }
+        isImporting = true
+        defer { isImporting = false }
+
+        var importedBooks: [ReaderBook] = []
+        var firstError: Error?
+        for url in urls {
+            do {
+                let book = try await library.importFile(from: url)
+                if case .category(let activeCatID) = activeCategoryFilter {
+                    library.addCategory(activeCatID, to: book.id)
+                }
+                importedBooks.append(book)
+            } catch {
+                if firstError == nil {
+                    firstError = error
+                }
+            }
+        }
+
+        if importedBooks.count == 1, let only = importedBooks.first {
+            showToast(L10n.fmt("已导入「%@」", only.title))
+            path = [.book(only)]
+        } else if importedBooks.count > 1 {
+            showToast(L10n.fmt("已导入 %lld 个文件到书库", importedBooks.count))
+        } else if let firstError {
+            activeAlert = .importFailure(firstError.localizedDescription)
+        }
     }
 
     private func handleImportResult(_ result: Result<[URL], Error>) {

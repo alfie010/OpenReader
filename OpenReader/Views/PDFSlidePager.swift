@@ -278,7 +278,7 @@ struct PDFSlidePager<PageContent: View>: View {
                         content(index)
                             .frame(width: size.width, height: size.height)
                             .offset(x: CGFloat(relative) * stride + slideOffsetX)
-                            .opacity(viewport.isZoomed && isNeighbor ? 0 : 1)
+                            .opacity(viewport.isZoomed && isNeighbor && abs(slideOffsetX) < 0.5 ? 0 : 1)
                             .zIndex(relative == 0 ? 1 : 0)
                             .allowsHitTesting(relative == 0)
                     }
@@ -531,12 +531,7 @@ struct PDFSlidePager<PageContent: View>: View {
         if let onTapIntercept, onTapIntercept(point) { return }
         guard point.y > tapTopInset, point.y < viewportSize.height - tapBottomInset else { return }
 
-        if viewport.isZoomed {
-            onCenterTap()
-            return
-        }
-
-        let edgeWidth = viewportSize.width * 0.22
+        let edgeWidth = viewportSize.width * (viewport.isZoomed ? 0.16 : 0.22)
         if point.x < edgeWidth {
             guard !controller.isFirstPage else { return }
             animateSlide(to: controller.currentPage - 1, stride: stride)
@@ -571,10 +566,6 @@ struct PDFSlidePager<PageContent: View>: View {
         lastHandledRequestID = request.id
         let target = min(max(request.target, 0), max(controller.pageCount - 1, 0))
         guard target != controller.currentPage else { return }
-
-        if viewport.isZoomed {
-            viewport.reset(animated: false)
-        }
 
         if abs(target - controller.currentPage) == 1 {
             animateSlide(to: target, stride: stride)
@@ -613,7 +604,6 @@ struct PDFSlidePager<PageContent: View>: View {
                 slideOffsetX = 0
                 isAnimatingSlide = false
             }
-            viewport.reset(animated: false)
             onPageCommitted(target)
             Task { @MainActor in
                 await Task.yield()

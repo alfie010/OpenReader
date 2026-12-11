@@ -175,4 +175,5 @@ enum LibraryDestination: Hashable {
     case book(ReaderBook)
     case notebook(UUID)
     case rssFeed(UUID)
+    case webBrowser(String)
 }
