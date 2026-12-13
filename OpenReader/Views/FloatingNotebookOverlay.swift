@@ -164,6 +164,28 @@ struct FloatingNotebookOverlay: View {
                 zoomPageSize: floatingBasePageSize,
                 zoomViewportSize: latestCanvasStageSize,
                 theme: theme,
+                onRequestScreenshot: onRequestScreenshot,
+                onPickPhotos: {
+                    #if canImport(PhotosUI) && canImport(UIKit)
+                    return { isPhotosPickerPresented = true }
+                    #else
+                    return nil
+                    #endif
+                }(),
+                onPickImageFiles: {
+                    isImageFileImporterPresented = true
+                },
+                onPasteClipboardImage: {
+                    let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+                    if let clip = NotebookImageClipboard.readImageData() {
+                        library.notebookStore.addImage(
+                            data: clip.data,
+                            preferredExtension: clip.ext,
+                            notebookID: notebook.id,
+                            pageIndex: clampedPage
+                        )
+                    }
+                },
                 onAddPage: {
                     if let newIdx = library.notebookStore.addPage(to: notebook.id) {
                         pageIndex = newIdx
@@ -291,62 +313,6 @@ struct FloatingNotebookOverlay: View {
                 .buttonStyle(.plain)
                 .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
                 .accessibilityLabel(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 模式")
-
-                if let onRequestScreenshot {
-                    Button(action: onRequestScreenshot) {
-                        Image(systemName: "crop")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(theme.accentColor)
-                            .frame(width: 24, height: 24)
-                            .background(Circle().fill(theme.accentColor.opacity(0.13)))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("从当前阅读页面框选截图插入笔记")
-                    .accessibilityLabel("从当前阅读页面截图")
-                }
-
-                Menu {
-                    if let onRequestScreenshot {
-                        Button(action: onRequestScreenshot) {
-                            Label("从当前阅读页面截图", systemImage: "crop")
-                        }
-                        Divider()
-                    }
-                    #if canImport(PhotosUI) && canImport(UIKit)
-                    Button {
-                        isPhotosPickerPresented = true
-                    } label: {
-                        Label("从相册选择图片", systemImage: "photo.on.rectangle")
-                    }
-                    #endif
-                    Button {
-                        isImageFileImporterPresented = true
-                    } label: {
-                        Label("从文件选择图片", systemImage: "folder")
-                    }
-                    Button {
-                        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
-                        if let clip = NotebookImageClipboard.readImageData() {
-                            library.notebookStore.addImage(
-                                data: clip.data,
-                                preferredExtension: clip.ext,
-                                notebookID: notebook.id,
-                                pageIndex: clampedPage
-                            )
-                        }
-                    } label: {
-                        Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
-                    }
-                } label: {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(theme.inkColor.opacity(0.82))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton)
-                .help("插入图片")
 
                 Button {
                     isShowingPaperPicker.toggle()
@@ -690,7 +656,13 @@ private struct NotebookCompactToolStrip: View {
     var zoomPageSize: CGSize? = nil
     var zoomViewportSize: CGSize? = nil
     let theme: ReaderTheme
+    var onRequestScreenshot: (() -> Void)? = nil
+    var onPickPhotos: (() -> Void)? = nil
+    var onPickImageFiles: (() -> Void)? = nil
+    var onPasteClipboardImage: (() -> Void)? = nil
     let onAddPage: () -> Void
+
+    @State private var isShowingImagePopover = false
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -779,6 +751,67 @@ private struct NotebookCompactToolStrip: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!toolController.canUndo)
+
+                // Screenshot & Insert Image (harmonious plain icon buttons inside scrollable tool strip)
+                if onRequestScreenshot != nil || onPickImageFiles != nil {
+                    Rectangle()
+                        .fill(theme.inkColor.opacity(0.12))
+                        .frame(width: 0.7, height: 14)
+
+                    if let onRequestScreenshot {
+                        Button(action: onRequestScreenshot) {
+                            Image(systemName: "crop")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(theme.accentColor)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(theme.accentColor.opacity(0.12)))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("从当前阅读页面框选截图")
+                        .accessibilityLabel("从当前阅读页面截图")
+                    }
+
+                    if let onPickImageFiles, let onPasteClipboardImage {
+                        Button {
+                            isShowingImagePopover.toggle()
+                        } label: {
+                            Image(systemName: "photo.badge.plus")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(theme.inkColor.opacity(0.82))
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("插入图片")
+                        .accessibilityLabel("插入图片")
+                        .popover(isPresented: $isShowingImagePopover, arrowEdge: .top) {
+                            NotebookImageInsertPopoverView(
+                                theme: theme,
+                                onRequestScreenshot: onRequestScreenshot.map { action in
+                                    {
+                                        isShowingImagePopover = false
+                                        action()
+                                    }
+                                },
+                                onPickPhotos: onPickPhotos.map { action in
+                                    {
+                                        isShowingImagePopover = false
+                                        action()
+                                    }
+                                },
+                                onPickFiles: {
+                                    isShowingImagePopover = false
+                                    onPickImageFiles()
+                                },
+                                onPasteClipboard: {
+                                    isShowingImagePopover = false
+                                    onPasteClipboardImage()
+                                }
+                            )
+                        }
+                    }
+                }
 
                 // Manual Zoom Controls (independent of floating window resize)
                 if let viewport {
@@ -946,6 +979,28 @@ struct DockedNotebookSidebarView: View {
                     zoomPageSize: sidebarBasePageSize,
                     zoomViewportSize: latestCanvasStageSize,
                     theme: theme,
+                    onRequestScreenshot: onRequestScreenshot,
+                    onPickPhotos: {
+                        #if canImport(PhotosUI) && canImport(UIKit)
+                        return { isPhotosPickerPresented = true }
+                        #else
+                        return nil
+                        #endif
+                    }(),
+                    onPickImageFiles: {
+                        isImageFileImporterPresented = true
+                    },
+                    onPasteClipboardImage: {
+                        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+                        if let clip = NotebookImageClipboard.readImageData() {
+                            library.notebookStore.addImage(
+                                data: clip.data,
+                                preferredExtension: clip.ext,
+                                notebookID: notebook.id,
+                                pageIndex: clampedPage
+                            )
+                        }
+                    },
                     onAddPage: {
                         if let newIdx = library.notebookStore.addPage(to: notebook.id) {
                             pageIndex = newIdx
@@ -1102,62 +1157,6 @@ struct DockedNotebookSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
-
-                if let onRequestScreenshot {
-                    Button(action: onRequestScreenshot) {
-                        Image(systemName: "crop")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(theme.accentColor)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(theme.accentColor.opacity(0.12)))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("从当前阅读页面框选截图插入笔记")
-                    .accessibilityLabel("从当前阅读页面截图")
-                }
-
-                Menu {
-                    if let onRequestScreenshot {
-                        Button(action: onRequestScreenshot) {
-                            Label("从当前阅读页面截图", systemImage: "crop")
-                        }
-                        Divider()
-                    }
-                    #if canImport(PhotosUI) && canImport(UIKit)
-                    Button {
-                        isPhotosPickerPresented = true
-                    } label: {
-                        Label("从相册选择图片", systemImage: "photo.on.rectangle")
-                    }
-                    #endif
-                    Button {
-                        isImageFileImporterPresented = true
-                    } label: {
-                        Label("从文件选择图片", systemImage: "folder")
-                    }
-                    Button {
-                        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
-                        if let clip = NotebookImageClipboard.readImageData() {
-                            library.notebookStore.addImage(
-                                data: clip.data,
-                                preferredExtension: clip.ext,
-                                notebookID: notebook.id,
-                                pageIndex: clampedPage
-                            )
-                        }
-                    } label: {
-                        Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
-                    }
-                } label: {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(theme.inkColor.opacity(0.84))
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton)
-                .help("插入图片")
 
                 Button {
                     isShowingPaperPicker.toggle()

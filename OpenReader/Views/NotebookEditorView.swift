@@ -18,6 +18,7 @@ struct NotebookEditorView: View {
     @State private var latestStageSize: CGSize = CGSize(width: 756, height: 1100)
     @State private var latestPageSize: CGSize = CGSize(width: 700, height: 933)
     @State private var isShowingPaperPicker = false
+    @State private var isShowingImageInsertPopover = false
     @State private var isShowingLibrarySidebar = false
     @State private var isImageFileImporterPresented = false
     @State private var isPhotosPickerPresented = false
@@ -532,33 +533,8 @@ struct NotebookEditorView: View {
 
     private func insertImageButton(_ notebook: ReaderNotebook, isCompactBar: Bool, height: CGFloat) -> some View {
         let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
-        return Menu {
-            #if canImport(PhotosUI) && canImport(UIKit)
-            Button {
-                isPhotosPickerPresented = true
-            } label: {
-                Label("从相册选择图片", systemImage: "photo.on.rectangle")
-            }
-            #endif
-
-            Button {
-                isImageFileImporterPresented = true
-            } label: {
-                Label("从文件选择图片", systemImage: "folder")
-            }
-
-            Button {
-                if let clip = NotebookImageClipboard.readImageData() {
-                    library.notebookStore.addImage(
-                        data: clip.data,
-                        preferredExtension: clip.ext,
-                        notebookID: notebook.id,
-                        pageIndex: clampedPage
-                    )
-                }
-            } label: {
-                Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
-            }
+        return Button {
+            isShowingImageInsertPopover.toggle()
         } label: {
             Group {
                 if isCompactBar {
@@ -582,8 +558,38 @@ struct NotebookEditorView: View {
                 }
             }
         }
-        .menuStyle(.borderlessButton)
+        .buttonStyle(.plain)
         .accessibilityLabel("插入图片")
+        .popover(isPresented: $isShowingImageInsertPopover, arrowEdge: .top) {
+            NotebookImageInsertPopoverView(
+                theme: theme,
+                onPickPhotos: {
+                    #if canImport(PhotosUI) && canImport(UIKit)
+                    return {
+                        isShowingImageInsertPopover = false
+                        isPhotosPickerPresented = true
+                    }
+                    #else
+                    return nil
+                    #endif
+                }(),
+                onPickFiles: {
+                    isShowingImageInsertPopover = false
+                    isImageFileImporterPresented = true
+                },
+                onPasteClipboard: {
+                    isShowingImageInsertPopover = false
+                    if let clip = NotebookImageClipboard.readImageData() {
+                        library.notebookStore.addImage(
+                            data: clip.data,
+                            preferredExtension: clip.ext,
+                            notebookID: notebook.id,
+                            pageIndex: clampedPage
+                        )
+                    }
+                }
+            )
+        }
     }
 
     private func paperPickerButton(_ notebook: ReaderNotebook, isCompactBar: Bool, height: CGFloat) -> some View {

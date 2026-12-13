@@ -1178,6 +1178,92 @@ extension View {
     }
 }
 
+/// Clean popover menu content matching `NotePaperPickerView` for inserting images
+/// without macOS `Menu(.borderlessButton)` chrome/chevron mismatches.
+struct NotebookImageInsertPopoverView: View {
+    let theme: ReaderTheme
+    var onRequestScreenshot: (() -> Void)? = nil
+    let onPickPhotos: (() -> Void)?
+    let onPickFiles: () -> Void
+    let onPasteClipboard: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("插入图像")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(theme.secondaryInkColor)
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+
+            if let onRequestScreenshot {
+                popoverActionRow(
+                    title: "从当前阅读页面截图",
+                    systemImage: "crop",
+                    accent: true,
+                    action: onRequestScreenshot
+                )
+                Divider()
+                    .opacity(0.25)
+                    .padding(.vertical, 2)
+            }
+
+            if let onPickPhotos {
+                popoverActionRow(
+                    title: "从相册选择图片",
+                    systemImage: "photo.on.rectangle",
+                    accent: false,
+                    action: onPickPhotos
+                )
+            }
+
+            popoverActionRow(
+                title: "从文件选择图片",
+                systemImage: "folder",
+                accent: false,
+                action: onPickFiles
+            )
+
+            popoverActionRow(
+                title: "粘贴剪贴板图片",
+                systemImage: "doc.on.clipboard",
+                accent: false,
+                action: onPasteClipboard
+            )
+        }
+        .padding(8)
+        .frame(width: 210)
+    }
+
+    private func popoverActionRow(
+        title: LocalizedStringKey,
+        systemImage: String,
+        accent: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(accent ? theme.accentColor : theme.inkColor.opacity(0.82))
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 13, weight: accent ? .semibold : .regular))
+                    .foregroundStyle(accent ? theme.accentColor : theme.inkColor)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(accent ? theme.accentColor.opacity(0.10) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - iOS / iPadOS PencilKit Notebook Canvas (Native Zoom & Pan)
 
 #if canImport(PencilKit) && canImport(UIKit)
