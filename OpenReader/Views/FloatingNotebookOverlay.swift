@@ -32,6 +32,7 @@ struct FloatingNotebookOverlay: View {
     let containerSize: CGSize
     let safeAreaInsets: EdgeInsets
     let theme: ReaderTheme
+    var onRequestScreenshot: (() -> Void)? = nil
     var onDockToRightSidebar: (() -> Void)? = nil
     let onOpenStandalone: () -> Void
     let onChangeBinding: () -> Void
@@ -63,6 +64,8 @@ struct FloatingNotebookOverlay: View {
     @State private var dockedYFraction: CGFloat = 0.45
 
     @State private var isShowingPaperPicker = false
+    @State private var isImageFileImporterPresented = false
+    @State private var isPhotosPickerPresented = false
     @State private var isRenaming = false
     @State private var renameDraft = ""
 
@@ -132,6 +135,13 @@ struct FloatingNotebookOverlay: View {
                 library.notebookStore.renameNotebook(notebookID, title: renameDraft)
             }
         }
+        .notebookImagePickerHost(
+            notebookID: notebookID,
+            pageIndex: min(pageIndex, max(0, (notebook?.pageCount ?? 1) - 1)),
+            store: library.notebookStore,
+            isFileImporterPresented: $isImageFileImporterPresented,
+            isPhotosPickerPresented: $isPhotosPickerPresented
+        )
     }
 
     // MARK: - Floating Card
@@ -183,6 +193,7 @@ struct FloatingNotebookOverlay: View {
                         basePageSize: floatingBasePageSize,
                         stageBackgroundColor: theme.backgroundColor.opacity(0.7),
                         showsPaperCardChrome: true,
+                        imagePillTrailingPadding: 44,
                         interactive: true
                     )
                     .onChange(of: canvasProxy.size, initial: true) { _, newStage in
@@ -280,6 +291,62 @@ struct FloatingNotebookOverlay: View {
                 .buttonStyle(.plain)
                 .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
                 .accessibilityLabel(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 模式")
+
+                if let onRequestScreenshot {
+                    Button(action: onRequestScreenshot) {
+                        Image(systemName: "crop")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(theme.accentColor.opacity(0.13)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("从当前阅读页面框选截图插入笔记")
+                    .accessibilityLabel("从当前阅读页面截图")
+                }
+
+                Menu {
+                    if let onRequestScreenshot {
+                        Button(action: onRequestScreenshot) {
+                            Label("从当前阅读页面截图", systemImage: "crop")
+                        }
+                        Divider()
+                    }
+                    #if canImport(PhotosUI) && canImport(UIKit)
+                    Button {
+                        isPhotosPickerPresented = true
+                    } label: {
+                        Label("从相册选择图片", systemImage: "photo.on.rectangle")
+                    }
+                    #endif
+                    Button {
+                        isImageFileImporterPresented = true
+                    } label: {
+                        Label("从文件选择图片", systemImage: "folder")
+                    }
+                    Button {
+                        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+                        if let clip = NotebookImageClipboard.readImageData() {
+                            library.notebookStore.addImage(
+                                data: clip.data,
+                                preferredExtension: clip.ext,
+                                notebookID: notebook.id,
+                                pageIndex: clampedPage
+                            )
+                        }
+                    } label: {
+                        Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
+                    }
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.82))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .help("插入图片")
 
                 Button {
                     isShowingPaperPicker.toggle()
@@ -812,6 +879,7 @@ struct DockedNotebookSidebarView: View {
     let contextBadge: FloatingNoteContextBadge
     @Binding var pageIndex: Int
     let theme: ReaderTheme
+    var onRequestScreenshot: (() -> Void)? = nil
     let onSwitchToFloating: () -> Void
     let onOpenStandalone: () -> Void
     let onChangeBinding: () -> Void
@@ -825,6 +893,8 @@ struct DockedNotebookSidebarView: View {
     @State private var latestCanvasStageSize: CGSize = CGSize(width: 380, height: 600)
     @State private var hasAlignedInitialViewport = false
     @State private var isShowingPaperPicker = false
+    @State private var isImageFileImporterPresented = false
+    @State private var isPhotosPickerPresented = false
     @State private var isRenaming = false
     @State private var renameDraft = ""
 
@@ -971,6 +1041,13 @@ struct DockedNotebookSidebarView: View {
                 library.notebookStore.renameNotebook(notebookID, title: renameDraft)
             }
         }
+        .notebookImagePickerHost(
+            notebookID: notebookID,
+            pageIndex: min(pageIndex, max(0, (notebook?.pageCount ?? 1) - 1)),
+            store: library.notebookStore,
+            isFileImporterPresented: $isImageFileImporterPresented,
+            isPhotosPickerPresented: $isPhotosPickerPresented
+        )
     }
 
     private func sidebarHeader(for notebook: ReaderNotebook) -> some View {
@@ -1025,6 +1102,62 @@ struct DockedNotebookSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(inputMode == .markdown ? "切换回手写模式" : "切换为 Markdown 打字模式")
+
+                if let onRequestScreenshot {
+                    Button(action: onRequestScreenshot) {
+                        Image(systemName: "crop")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(theme.accentColor.opacity(0.12)))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("从当前阅读页面框选截图插入笔记")
+                    .accessibilityLabel("从当前阅读页面截图")
+                }
+
+                Menu {
+                    if let onRequestScreenshot {
+                        Button(action: onRequestScreenshot) {
+                            Label("从当前阅读页面截图", systemImage: "crop")
+                        }
+                        Divider()
+                    }
+                    #if canImport(PhotosUI) && canImport(UIKit)
+                    Button {
+                        isPhotosPickerPresented = true
+                    } label: {
+                        Label("从相册选择图片", systemImage: "photo.on.rectangle")
+                    }
+                    #endif
+                    Button {
+                        isImageFileImporterPresented = true
+                    } label: {
+                        Label("从文件选择图片", systemImage: "folder")
+                    }
+                    Button {
+                        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+                        if let clip = NotebookImageClipboard.readImageData() {
+                            library.notebookStore.addImage(
+                                data: clip.data,
+                                preferredExtension: clip.ext,
+                                notebookID: notebook.id,
+                                pageIndex: clampedPage
+                            )
+                        }
+                    } label: {
+                        Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
+                    }
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor.opacity(0.84))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .help("插入图片")
 
                 Button {
                     isShowingPaperPicker.toggle()
@@ -1101,6 +1234,228 @@ struct DockedNotebookSidebarView: View {
         let store = library.notebookStore
         if store.hasMarkdown(notebookID: id, pageIndex: page) && !store.hasHandwriting(notebookID: id, pageIndex: page) {
             inputMode = .markdown
+        }
+    }
+}
+
+// MARK: - Interactive Reader Screenshot Crop Overlay (PDF & TXT -> Notebook Image)
+
+/// Full-stage region selector displayed over the active PDF / TXT reading page when the user
+/// triggers screenshot capture from a floating or right-docked notebook.
+struct ReaderScreenshotCropOverlay: View {
+    let stageSize: CGSize
+    let theme: ReaderTheme
+    let onCaptureRect: (CGRect) -> Void
+    let onCaptureFullPage: () -> Void
+    let onCancel: () -> Void
+
+    @State private var selectionRect: CGRect?
+    @State private var dragStartPoint: CGPoint?
+    @State private var moveStartRect: CGRect?
+    @State private var isMovingSelection = false
+
+    private var hasValidSelection: Bool {
+        guard let rect = selectionRect else { return false }
+        return rect.width >= 20 && rect.height >= 20
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // Dimmed scrim with transparent cutout over the selected region
+            Canvas { context, size in
+                var path = Path(CGRect(origin: .zero, size: size))
+                if let rect = selectionRect, rect.width > 2, rect.height > 2 {
+                    path.addRect(rect)
+                }
+                context.fill(
+                    path,
+                    with: .color(Color.black.opacity(0.38)),
+                    style: FillStyle(eoFill: true)
+                )
+            }
+            .allowsHitTesting(false)
+
+            // Drag surface covering the entire reader stage
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { value in
+                            if dragStartPoint == nil {
+                                dragStartPoint = value.startLocation
+                                if let existing = selectionRect,
+                                   existing.width >= 20,
+                                   existing.height >= 20,
+                                   existing.contains(value.startLocation) {
+                                    isMovingSelection = true
+                                    moveStartRect = existing
+                                } else {
+                                    isMovingSelection = false
+                                    moveStartRect = nil
+                                }
+                            }
+
+                            if isMovingSelection, let base = moveStartRect {
+                                let newX = min(max(base.origin.x + value.translation.width, 0), max(0, stageSize.width - base.width))
+                                let newY = min(max(base.origin.y + value.translation.height, 0), max(0, stageSize.height - base.height))
+                                selectionRect = CGRect(x: newX, y: newY, width: base.width, height: base.height)
+                            } else if let start = dragStartPoint {
+                                let curX = min(max(value.location.x, 0), stageSize.width)
+                                let curY = min(max(value.location.y, 0), stageSize.height)
+                                let startX = min(max(start.x, 0), stageSize.width)
+                                let startY = min(max(start.y, 0), stageSize.height)
+                                let minX = min(startX, curX)
+                                let minY = min(startY, curY)
+                                selectionRect = CGRect(
+                                    x: minX,
+                                    y: minY,
+                                    width: abs(curX - startX),
+                                    height: abs(curY - startY)
+                                )
+                            }
+                        }
+                        .onEnded { _ in
+                            dragStartPoint = nil
+                            moveStartRect = nil
+                            isMovingSelection = false
+                            if let rect = selectionRect, rect.width < 16 || rect.height < 16 {
+                                selectionRect = nil
+                            }
+                        }
+                )
+
+            // Selection frame & corner brackets
+            if let rect = selectionRect, rect.width > 4, rect.height > 4 {
+                ZStack {
+                    Rectangle()
+                        .strokeBorder(Color.white, lineWidth: 1.8)
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+
+                    cropCornerBrackets(width: rect.width, height: rect.height)
+                }
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+                .allowsHitTesting(false)
+            }
+
+            // Top instruction & full-page capture / cancel bar
+            VStack {
+                HStack(spacing: 10) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "crop")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                        Text(hasValidSelection ? "拖动框内可微调位置，点击确认插入笔记" : "拖动框选要截取的阅读区域")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(theme.inkColor)
+                            .lineLimit(1)
+                    }
+
+                    Divider()
+                        .frame(height: 14)
+
+                    Button {
+                        onCaptureFullPage()
+                    } label: {
+                        Text("截取整页")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onCancel()
+                    } label: {
+                        Text("取消")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.secondaryInkColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.86))
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                .padding(.top, 16)
+
+                Spacer()
+            }
+            .frame(width: stageSize.width, height: stageSize.height)
+
+            // Confirm / Redraw pill positioned cleanly near the selected rectangle
+            if hasValidSelection, let rect = selectionRect {
+                let pillY: CGFloat = {
+                    if rect.maxY + 54 < stageSize.height {
+                        return rect.maxY + 26
+                    } else if rect.minY - 54 > 58 {
+                        return rect.minY - 26
+                    } else {
+                        return min(stageSize.height - 34, rect.maxY - 26)
+                    }
+                }()
+                let pillX = min(max(rect.midX, 118), max(118, stageSize.width - 118))
+
+                HStack(spacing: 8) {
+                    Button {
+                        selectionRect = nil
+                    } label: {
+                        Text("重选")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.inkColor)
+                            .padding(.horizontal, 12)
+                            .frame(height: 30)
+                            .background(theme.pageColor.opacity(0.92), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onCaptureRect(rect)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                            Text("插入到笔记")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 30)
+                        .background(theme.accentColor, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(4)
+                .liquidGlassCapsule(tint: theme.pageColor.opacity(0.82))
+                .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+                .position(x: pillX, y: pillY)
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            }
+        }
+        .frame(width: stageSize.width, height: stageSize.height)
+    }
+
+    private func cropCornerBrackets(width: CGFloat, height: CGFloat) -> some View {
+        let len: CGFloat = min(16, min(width, height) * 0.35)
+        let thick: CGFloat = 3
+        return Canvas { context, size in
+            var p = Path()
+            // Top-left
+            p.move(to: CGPoint(x: 0, y: len))
+            p.addLine(to: CGPoint(x: 0, y: 0))
+            p.addLine(to: CGPoint(x: len, y: 0))
+            // Top-right
+            p.move(to: CGPoint(x: size.width - len, y: 0))
+            p.addLine(to: CGPoint(x: size.width, y: 0))
+            p.addLine(to: CGPoint(x: size.width, y: len))
+            // Bottom-left
+            p.move(to: CGPoint(x: 0, y: size.height - len))
+            p.addLine(to: CGPoint(x: 0, y: size.height))
+            p.addLine(to: CGPoint(x: len, y: size.height))
+            // Bottom-right
+            p.move(to: CGPoint(x: size.width - len, y: size.height))
+            p.addLine(to: CGPoint(x: size.width, y: size.height))
+            p.addLine(to: CGPoint(x: size.width, y: size.height - len))
+            context.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: thick, lineCap: .square))
         }
     }
 }

@@ -71,6 +71,7 @@ struct ReaderView: View {
     @State private var activeFloatingAnnotationID: UUID?
     @State private var floatingNotebookPageIndex = 0
     @State private var isFloatingNotebookDockedAsSidebar = false
+    @State private var isCapturingNoteScreenshot = false
     @State private var bindNoteTarget: BindNoteTarget?
     @FocusState private var isKeyboardFocused: Bool
     #if os(macOS)
@@ -249,7 +250,29 @@ struct ReaderView: View {
                     pdfAnnotationOverlayLayer(metrics: metrics)
                 }
 
-                chrome(metrics: metrics)
+                if !isCapturingNoteScreenshot {
+                    chrome(metrics: metrics)
+                }
+
+                if isCapturingNoteScreenshot {
+                    ReaderScreenshotCropOverlay(
+                        stageSize: metrics.size,
+                        theme: theme,
+                        onCaptureRect: { rect in
+                            captureReaderScreenshot(cropRect: rect, metrics: metrics)
+                        },
+                        onCaptureFullPage: {
+                            captureReaderScreenshot(cropRect: nil, metrics: metrics)
+                        },
+                        onCancel: {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                isCapturingNoteScreenshot = false
+                            }
+                        }
+                    )
+                    .zIndex(30)
+                    .transition(.opacity)
+                }
 
                 if !model.isText, isPDFSearchPresented, pager.isReady {
                     pdfSearchOverlay(metrics: metrics)
@@ -412,7 +435,11 @@ struct ReaderView: View {
                 return .handled
             }
             .onKeyPress(.escape) {
-                if isPDFSearchPresented {
+                if isCapturingNoteScreenshot {
+                    withAnimation(.snappy(duration: 0.18)) {
+                        isCapturingNoteScreenshot = false
+                    }
+                } else if isPDFSearchPresented {
                     closePDFSearch()
                 } else if isLeftLibrarySidebarPresented {
                     withAnimation(.snappy(duration: 0.24)) {
@@ -591,7 +618,8 @@ struct ReaderView: View {
 
                 if let floatingID = activeFloatingNotebookID,
                    library.notebookStore.notebook(id: floatingID) != nil,
-                   !showDockedNotebookSidebar {
+                   !showDockedNotebookSidebar,
+                   !isCapturingNoteScreenshot {
                     FloatingNotebookOverlay(
                         notebookID: floatingID,
                         contextBadge: floatingNoteContext,
@@ -599,6 +627,9 @@ struct ReaderView: View {
                         containerSize: outerProxy.size,
                         safeAreaInsets: outerProxy.safeAreaInsets,
                         theme: theme,
+                        onRequestScreenshot: {
+                            startNoteScreenshotCapture()
+                        },
                         onDockToRightSidebar: notebookSidebarEligible ? {
                             withAnimation(.snappy(duration: 0.28, extraBounce: 0.02)) {
                                 closeAllSidebarPanels()
@@ -808,6 +839,9 @@ struct ReaderView: View {
                 contextBadge: floatingNoteContext,
                 pageIndex: $floatingNotebookPageIndex,
                 theme: theme,
+                onRequestScreenshot: {
+                    startNoteScreenshotCapture()
+                },
                 onSwitchToFloating: {
                     withAnimation(.snappy(duration: 0.26, extraBounce: 0.02)) {
                         isFloatingNotebookDockedAsSidebar = false
@@ -3737,6 +3771,115 @@ struct ReaderView: View {
         }
     }
 
+    private func startNoteScreenshotCapture() {
+        guard pager.isReady, activeFloatingNotebookID != nil else { return }
+        clearAnnotationInteraction()
+        if isHandwritingMode {
+            isHandwritingMode = false
+        }
+        withAnimation(.snappy(duration: 0.2)) {
+            isCapturingNoteScreenshot = true
+        }
+    }
+
+    private func captureReaderScreenshot(cropRect: CGRect?, metrics: ReaderMetrics) {
+        guard let targetNotebookID = activeFloatingNotebookID,
+              let notebook = library.notebookStore.notebook(id: targetNotebookID)
+        else {
+            isCapturingNoteScreenshot = false
+            return
+        }
+        let targetPageIndex = min(floatingNotebookPageIndex, max(0, notebook.pageCount - 1))
+        let currentPage = pager.currentPage
+
+        withAnimation(.snappy(duration: 0.18)) {
+            isCapturingNoteScreenshot = false
+        }
+
+        if !model.isText {
+            guard let renderer = model.pdfRenderer else {
+                showToast(L10n.tr("无法截取当前 PDF 页面"))
+                return
+            }
+            let placement = pdfPagePlacement(at: currentPage, metrics: metrics, applyViewport: true)
+            let pdfFrame = CGRect(origin: placement.origin, size: placement.fittedSize)
+
+            let normalizedRect: CGRect
+            if let cropRect {
+                let intersected = cropRect.intersection(pdfFrame)
+                guard !intersected.isNull, intersected.width >= 8, intersected.height >= 8 else {
+                    showToast(L10n.tr("框选区域未包含 PDF 页面内容"))
+                    return
+                }
+                normalizedRect = CGRect(
+                    x: (intersected.minX - pdfFrame.minX) / max(pdfFrame.width, 1),
+                    y: (intersected.minY - pdfFrame.minY) / max(pdfFrame.height, 1),
+                    width: intersected.width / max(pdfFrame.width, 1),
+                    height: intersected.height / max(pdfFrame.height, 1)
+                )
+            } else {
+                normalizedRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            }
+
+            Task {
+                if let cgImage = await renderer.croppedImage(
+                    at: currentPage,
+                    normalizedRect: normalizedRect,
+                    maxOutputPixels: 2200
+                ) {
+                    library.notebookStore.addImage(
+                        cgImage: cgImage,
+                        notebookID: targetNotebookID,
+                        pageIndex: targetPageIndex
+                    )
+                    showToast(L10n.tr("已截图插入到笔记"))
+                } else {
+                    showToast(L10n.tr("截图失败，请重试"))
+                }
+            }
+        } else {
+            // TXT page capture via SwiftUI ImageRenderer (zero OS permissions required)
+            let snapshotView = textPage(at: currentPage, metrics: metrics)
+                .frame(width: metrics.size.width, height: metrics.size.height)
+                .environment(library)
+            let renderScale: CGFloat = 2.5
+            let imgRenderer = ImageRenderer(content: snapshotView)
+            imgRenderer.scale = renderScale
+            imgRenderer.proposedSize = ProposedViewSize(metrics.size)
+
+            guard let fullCG = imgRenderer.cgImage else {
+                showToast(L10n.tr("截图失败，请重试"))
+                return
+            }
+
+            let outputCG: CGImage
+            if let cropRect {
+                let pixelRect = CGRect(
+                    x: max(0, (cropRect.minX * renderScale).rounded(.down)),
+                    y: max(0, (cropRect.minY * renderScale).rounded(.down)),
+                    width: min(CGFloat(fullCG.width) - max(0, (cropRect.minX * renderScale).rounded(.down)), (cropRect.width * renderScale).rounded(.up)),
+                    height: min(CGFloat(fullCG.height) - max(0, (cropRect.minY * renderScale).rounded(.down)), (cropRect.height * renderScale).rounded(.up))
+                )
+                guard pixelRect.width >= 10, pixelRect.height >= 10,
+                      let cropped = fullCG.cropping(to: pixelRect)
+                else {
+                    showToast(L10n.tr("截取区域太小，请重新框选"))
+                    return
+                }
+                outputCG = cropped
+            } else {
+                outputCG = fullCG
+            }
+
+            library.notebookStore.addImage(
+                cgImage: outputCG,
+                notebookID: targetNotebookID,
+                pageIndex: targetPageIndex
+            )
+            showToast(L10n.tr("已截图插入到笔记"))
+        }
+    }
+
     private func openOrBindNotebook(forPDFAnnotation item: PDFAnnotationItem) {
         if let linkedID = item.linkedNotebookID,
            library.notebookStore.notebook(id: linkedID) != nil {
@@ -4697,6 +4840,15 @@ struct ReaderView: View {
             // Never hijack arrow/space keys when typing in a text field, search bar, Markdown editor, or AI input.
             if let responder = NSApp.keyWindow?.firstResponder,
                responder is NSTextView || responder is NSTextField {
+                return event
+            }
+            if isCapturingNoteScreenshot {
+                if event.keyCode == 53 { // Escape
+                    withAnimation(.snappy(duration: 0.18)) {
+                        isCapturingNoteScreenshot = false
+                    }
+                    return nil
+                }
                 return event
             }
             guard !isSettingsPresented,

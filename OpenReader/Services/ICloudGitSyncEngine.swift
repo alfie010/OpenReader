@@ -1067,6 +1067,22 @@ nonisolated private enum ICloudGitSyncWorker {
             return try? encoder.encode(merged)
         }
 
+        if relPath.hasPrefix("Notes/") && relPath.hasSuffix(".images.json"),
+           let localImgs = try? decoder.decode([NotebookImageItem].self, from: localData),
+           let remoteImgs = try? decoder.decode([NotebookImageItem].self, from: remoteData) {
+            var byID: [UUID: NotebookImageItem] = [:]
+            for img in remoteImgs { byID[img.id] = img }
+            for img in localImgs {
+                if let existing = byID[img.id] {
+                    byID[img.id] = img.updatedAt >= existing.updatedAt ? img : existing
+                } else {
+                    byID[img.id] = img
+                }
+            }
+            let sorted = byID.values.sorted { $0.createdAt < $1.createdAt }
+            return try? encoder.encode(sorted)
+        }
+
         if relPath == "RSS/feeds.json",
            let localFeeds = try? decoder.decode([RSSFeed].self, from: localData),
            let remoteFeeds = try? decoder.decode([RSSFeed].self, from: remoteData) {

@@ -19,6 +19,8 @@ struct NotebookEditorView: View {
     @State private var latestPageSize: CGSize = CGSize(width: 700, height: 933)
     @State private var isShowingPaperPicker = false
     @State private var isShowingLibrarySidebar = false
+    @State private var isImageFileImporterPresented = false
+    @State private var isPhotosPickerPresented = false
     @State private var isRenaming = false
     @State private var renameDraft = ""
 
@@ -261,6 +263,13 @@ struct NotebookEditorView: View {
                 library.notebookStore.renameNotebook(notebookID, title: renameDraft)
             }
         }
+        .notebookImagePickerHost(
+            notebookID: notebookID,
+            pageIndex: min(pageIndex, max(0, (notebook?.pageCount ?? 1) - 1)),
+            store: library.notebookStore,
+            isFileImporterPresented: $isImageFileImporterPresented,
+            isPhotosPickerPresented: $isPhotosPickerPresented
+        )
     }
 
     // MARK: - Top Bar
@@ -295,9 +304,11 @@ struct NotebookEditorView: View {
                         inputModeSwitcher(isWideBar: false, height: 34)
                     }
 
-                    // iPhone Row 2: Paper, Linked Books, Zoom, Page Switcher
+                    // iPhone Row 2: Paper, Insert Image, Linked Books, Zoom, Page Switcher
                     HStack(spacing: 6) {
                         paperPickerButton(notebook, isCompactBar: true, height: 34)
+
+                        insertImageButton(notebook, isCompactBar: true, height: 34)
 
                         if !linkedBooks.isEmpty {
                             linkedBooksMenu(isCompactBar: true, height: 34)
@@ -342,6 +353,8 @@ struct NotebookEditorView: View {
                     inputModeSwitcher(isWideBar: isWideBar, height: 36)
 
                     zoomControlPill(isCompactBar: isCompactBar, height: 36)
+
+                    insertImageButton(notebook, isCompactBar: isCompactBar, height: 36)
 
                     paperPickerButton(notebook, isCompactBar: isCompactBar, height: 36)
 
@@ -515,6 +528,62 @@ struct NotebookEditorView: View {
         .frame(height: height)
         .fixedSize(horizontal: true, vertical: false)
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24))
+    }
+
+    private func insertImageButton(_ notebook: ReaderNotebook, isCompactBar: Bool, height: CGFloat) -> some View {
+        let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+        return Menu {
+            #if canImport(PhotosUI) && canImport(UIKit)
+            Button {
+                isPhotosPickerPresented = true
+            } label: {
+                Label("从相册选择图片", systemImage: "photo.on.rectangle")
+            }
+            #endif
+
+            Button {
+                isImageFileImporterPresented = true
+            } label: {
+                Label("从文件选择图片", systemImage: "folder")
+            }
+
+            Button {
+                if let clip = NotebookImageClipboard.readImageData() {
+                    library.notebookStore.addImage(
+                        data: clip.data,
+                        preferredExtension: clip.ext,
+                        notebookID: notebook.id,
+                        pageIndex: clampedPage
+                    )
+                }
+            } label: {
+                Label("粘贴剪贴板图片", systemImage: "doc.on.clipboard")
+            }
+        } label: {
+            Group {
+                if isCompactBar {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: height, height: height)
+                        .liquidGlassCircle(tint: theme.pageColor.opacity(0.24), interactive: true)
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "photo.badge.plus")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("插图")
+                            .font(.system(size: 12.5, weight: .medium))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(theme.inkColor)
+                    .padding(.horizontal, 12)
+                    .frame(height: height)
+                    .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .accessibilityLabel("插入图片")
     }
 
     private func paperPickerButton(_ notebook: ReaderNotebook, isCompactBar: Bool, height: CGFloat) -> some View {

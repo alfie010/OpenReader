@@ -1,5 +1,9 @@
 import SwiftUI
 import Observation
+import UniformTypeIdentifiers
+#if canImport(PhotosUI) && canImport(UIKit)
+import PhotosUI
+#endif
 #if canImport(PencilKit)
 import PencilKit
 #endif
@@ -438,6 +442,13 @@ struct NotebookHandwrittenPagePreview: View {
                 pageSize: pageSize
             )
 
+            NotebookPageImagesStaticLayer(
+                notebookID: notebookID,
+                pageIndex: pageIndex,
+                store: store,
+                pageSize: pageSize
+            )
+
             #if canImport(PencilKit) && canImport(UIKit)
             NotebookPKStaticOverlay(
                 drawingData: store.pkDrawingData(notebookID: notebookID, pageIndex: pageIndex),
@@ -465,6 +476,236 @@ struct NotebookHandwrittenPagePreview: View {
     }
 }
 
+// MARK: - Per-Page Inserted Images (Static Layer & Interactive Arrange Overlay)
+
+struct NotebookPageImagesStaticLayer: View {
+    let notebookID: UUID
+    let pageIndex: Int
+    let store: NotebookStore
+    let pageSize: CGSize
+
+    var body: some View {
+        let _ = store.imageRevision
+        let items = store.images(notebookID: notebookID, pageIndex: pageIndex)
+        if !items.isEmpty, pageSize.width > 4, pageSize.height > 4 {
+            let cornerR = max(3, min(10, pageSize.width * 0.01))
+            ZStack(alignment: .topLeading) {
+                ForEach(items) { item in
+                    let w = max(8, CGFloat(item.width) * pageSize.width)
+                    let h = max(8, CGFloat(item.height) * pageSize.height)
+                    let x = CGFloat(item.x) * pageSize.width
+                    let y = CGFloat(item.y) * pageSize.height
+
+                    NotebookPlatformImageView(
+                        image: store.cachedPlatformImage(notebookID: notebookID, fileName: item.fileName)
+                    )
+                    .frame(width: w, height: h)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerR, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: cornerR, style: .continuous)
+                            .strokeBorder(Color.black.opacity(0.09), lineWidth: 0.6)
+                    }
+                    .shadow(color: .black.opacity(0.10), radius: max(2, cornerR * 0.7), y: max(1, cornerR * 0.35))
+                    .offset(x: x, y: y)
+                }
+            }
+            .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct NotebookPlatformImageView: View {
+    let image: PlatformImage?
+
+    var body: some View {
+        if let image {
+            #if canImport(UIKit)
+            Image(uiImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+            #elseif canImport(AppKit)
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+            #endif
+        } else {
+            ZStack {
+                Color.secondary.opacity(0.12)
+                Image(systemName: "photo")
+                    .font(.system(size: 16, weight: .light))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Interactive overlay shown above the ink canvas while arranging/moving/resizing/deleting images.
+private struct NotebookPageImagesEditOverlay: View {
+    let notebookID: UUID
+    let pageIndex: Int
+    let store: NotebookStore
+    let scaledPageSize: CGSize
+    let viewportOffset: CGSize
+    let stageSize: CGSize
+    @Binding var selectedImageID: UUID?
+    let onFinish: () -> Void
+
+    @State private var draggingID: UUID?
+    @State private var dragStartItem: NotebookImageItem?
+    @State private var liveDraftItem: NotebookImageItem?
+    @State private var resizingID: UUID?
+    @State private var resizeStartItem: NotebookImageItem?
+
+    var body: some View {
+        let _ = store.imageRevision
+        let items = store.images(notebookID: notebookID, pageIndex: pageIndex)
+        let pageOrigin = CGPoint(
+            x: stageSize.width * 0.5 - scaledPageSize.width * 0.5 + viewportOffset.width,
+            y: stageSize.height * 0.5 - scaledPageSize.height * 0.5 + viewportOffset.height
+        )
+
+        ZStack(alignment: .topLeading) {
+            // Tapping empty space finishes image arrangement cleanly.
+            Color.black.opacity(0.001)
+                .frame(width: stageSize.width, height: stageSize.height)
+                .onTapGesture {
+                    onFinish()
+                }
+
+            ForEach(items) { storedItem in
+                let item: NotebookImageItem = (liveDraftItem?.id == storedItem.id) ? (liveDraftItem ?? storedItem) : storedItem
+                let isSelected = (selectedImageID == item.id) || (items.count == 1)
+                let w = max(24, CGFloat(item.width) * scaledPageSize.width)
+                let h = max(24, CGFloat(item.height) * scaledPageSize.height)
+                let left = pageOrigin.x + CGFloat(item.x) * scaledPageSize.width
+                let top = pageOrigin.y + CGFloat(item.y) * scaledPageSize.height
+
+                ZStack(alignment: .topLeading) {
+                    // Transparent hit target + crisp selection border
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.accentColor.opacity(isSelected ? 0.06 : 0.001))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? Color.accentColor : Color.accentColor.opacity(0.45),
+                                    style: StrokeStyle(lineWidth: isSelected ? 2 : 1.2, dash: isSelected ? [] : [5, 4])
+                                )
+                        }
+                        .frame(width: w, height: h)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedImageID = item.id
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { value in
+                                    if draggingID != item.id {
+                                        draggingID = item.id
+                                        dragStartItem = storedItem
+                                        selectedImageID = item.id
+                                    }
+                                    guard var base = dragStartItem,
+                                          scaledPageSize.width > 1,
+                                          scaledPageSize.height > 1
+                                    else { return }
+                                    let dx = Double(value.translation.width / scaledPageSize.width)
+                                    let dy = Double(value.translation.height / scaledPageSize.height)
+                                    base.x = min(max(base.x + dx, -base.width * 0.35), 1.0 - base.width * 0.25)
+                                    base.y = min(max(base.y + dy, -base.height * 0.35), 1.0 - base.height * 0.25)
+                                    liveDraftItem = base
+                                }
+                                .onEnded { _ in
+                                    if let committed = liveDraftItem {
+                                        store.updateImage(committed, notebookID: notebookID, pageIndex: pageIndex)
+                                    }
+                                    draggingID = nil
+                                    dragStartItem = nil
+                                    liveDraftItem = nil
+                                }
+                        )
+
+                    // Top-right delete badge
+                    Button {
+                        withAnimation(.snappy(duration: 0.18)) {
+                            store.deleteImage(id: item.id, notebookID: notebookID, pageIndex: pageIndex)
+                            if selectedImageID == item.id {
+                                selectedImageID = nil
+                            }
+                            if store.images(notebookID: notebookID, pageIndex: pageIndex).isEmpty {
+                                onFinish()
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Color.red.opacity(0.92), in: Circle())
+                            .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: w - 12, y: -12)
+                    .help("删除图片")
+
+                    // Bottom-right aspect-preserving resize handle
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .rotationEffect(.degrees(90))
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor, in: Circle())
+                        .shadow(color: .black.opacity(0.22), radius: 4, y: 1)
+                        .contentShape(Circle())
+                        .offset(x: w - 13, y: h - 13)
+                        .gesture(
+                            DragGesture(minimumDistance: 1)
+                                .onChanged { value in
+                                    if resizingID != item.id {
+                                        resizingID = item.id
+                                        resizeStartItem = storedItem
+                                        selectedImageID = item.id
+                                    }
+                                    guard var base = resizeStartItem,
+                                          scaledPageSize.width > 1,
+                                          scaledPageSize.height > 1,
+                                          base.width > 0.01,
+                                          base.height > 0.01
+                                    else { return }
+                                    let aspectNorm = base.height / base.width
+                                    let dw = Double(value.translation.width / scaledPageSize.width)
+                                    let dh = Double(value.translation.height / scaledPageSize.height)
+                                    let deltaW = abs(dw) >= abs(dh) ? dw : (dh / max(aspectNorm, 0.01))
+                                    var newW = min(max(base.width + deltaW, 0.12), 0.96)
+                                    var newH = newW * aspectNorm
+                                    if newH > 0.94 {
+                                        newH = 0.94
+                                        newW = newH / max(aspectNorm, 0.01)
+                                    }
+                                    base.width = newW
+                                    base.height = newH
+                                    liveDraftItem = base
+                                }
+                                .onEnded { _ in
+                                    if let committed = liveDraftItem {
+                                        store.updateImage(committed, notebookID: notebookID, pageIndex: pageIndex)
+                                    }
+                                    resizingID = nil
+                                    resizeStartItem = nil
+                                    liveDraftItem = nil
+                                }
+                        )
+                }
+                .offset(x: left, y: top)
+            }
+        }
+        .frame(width: stageSize.width, height: stageSize.height, alignment: .topLeading)
+        .clipped()
+    }
+}
+
 // MARK: - Live Handwritable Notebook Page Canvas
 
 struct NotebookPageCanvasView: View {
@@ -484,9 +725,13 @@ struct NotebookPageCanvasView: View {
     var stageBackgroundColor: Color? = nil
     var showsPaperCardChrome: Bool = false
     var resetPillBottomPadding: CGFloat = 10
+    var imagePillTrailingPadding: CGFloat = 14
     var interactive: Bool = true
 
     @State private var fallbackViewport = NotebookViewportState()
+    @State private var isEditingImages = false
+    @State private var selectedImageID: UUID?
+    @State private var lastObservedImageCount = 0
 
     private var activeViewport: NotebookViewportState {
         viewport ?? fallbackViewport
@@ -503,11 +748,13 @@ struct NotebookPageCanvasView: View {
             )
             let paperCornerRadius: CGFloat = showsPaperCardChrome ? 14 * vp.scale : 0
             let _ = store.markdownRevision
+            let _ = store.imageRevision
             let pageMarkdown = markdownOverride ?? store.markdownText(notebookID: notebookID, pageIndex: pageIndex)
+            let pageImages = store.images(notebookID: notebookID, pageIndex: pageIndex)
 
             ZStack {
                 // Keep the stage strictly sized to `stageSize` and host the oversized zoomed
-                // paper/Markdown layer in `.overlay` so `NotebookPKCanvasRepresentable` and
+                // paper/Markdown/images layer in `.overlay` so `NotebookPKCanvasRepresentable` and
                 // `NotebookMacInkCanvas` NEVER inherit `scaledPageSize` as their container bounds.
                 (stageBackgroundColor ?? paperTone.backgroundColor)
                     .frame(width: stageSize.width, height: stageSize.height)
@@ -519,6 +766,13 @@ struct NotebookPageCanvasView: View {
                                 markdown: pageMarkdown,
                                 template: paperTemplate,
                                 tone: paperTone,
+                                pageSize: scaledPageSize
+                            )
+
+                            NotebookPageImagesStaticLayer(
+                                notebookID: notebookID,
+                                pageIndex: pageIndex,
+                                store: store,
                                 pageSize: scaledPageSize
                             )
                         }
@@ -553,6 +807,7 @@ struct NotebookPageCanvasView: View {
                         viewport: vp
                     )
                     .frame(width: stageSize.width, height: stageSize.height)
+                    .allowsHitTesting(!isEditingImages)
                 } else {
                     Color.clear
                         .frame(width: stageSize.width, height: stageSize.height)
@@ -579,6 +834,7 @@ struct NotebookPageCanvasView: View {
                         viewport: vp
                     )
                     .frame(width: stageSize.width, height: stageSize.height)
+                    .allowsHitTesting(!isEditingImages)
                 } else {
                     Color.clear
                         .frame(width: stageSize.width, height: stageSize.height)
@@ -594,41 +850,100 @@ struct NotebookPageCanvasView: View {
                 }
                 #endif
 
-                if interactive && vp.isZoomed {
+                if interactive && isEditingImages && !pageImages.isEmpty {
+                    NotebookPageImagesEditOverlay(
+                        notebookID: notebookID,
+                        pageIndex: pageIndex,
+                        store: store,
+                        scaledPageSize: scaledPageSize,
+                        viewportOffset: vp.offset,
+                        stageSize: stageSize,
+                        selectedImageID: $selectedImageID,
+                        onFinish: {
+                            withAnimation(.snappy(duration: 0.18)) {
+                                isEditingImages = false
+                                selectedImageID = nil
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+                }
+
+                if interactive && (vp.isZoomed || !pageImages.isEmpty) {
                     VStack {
                         Spacer()
                         HStack {
-                            Button {
-                                withAnimation(.snappy(duration: 0.22)) {
-                                    vp.reset()
+                            if vp.isZoomed {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.22)) {
+                                        vp.reset()
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.system(size: 10, weight: .semibold))
+                                        Text("\(vp.percentLabel) · 重置")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .monospacedDigit()
+                                    }
+                                    .foregroundStyle(paperTone.inkColor.opacity(0.86))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        paperTone.backgroundColor.opacity(0.92),
+                                        in: Capsule()
+                                    )
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(paperTone.inkColor.opacity(0.16), lineWidth: 0.7)
+                                    }
+                                    .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
                                 }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.counterclockwise")
-                                        .font(.system(size: 10, weight: .semibold))
-                                    Text("\(vp.percentLabel) · 重置")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .monospacedDigit()
-                                }
-                                .foregroundStyle(paperTone.inkColor.opacity(0.86))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(
-                                    paperTone.backgroundColor.opacity(0.92),
-                                    in: Capsule()
-                                )
-                                .overlay {
-                                    Capsule()
-                                        .strokeBorder(paperTone.inkColor.opacity(0.16), lineWidth: 0.7)
-                                }
-                                .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                                .buttonStyle(.plain)
+                                .padding(.leading, showsPaperCardChrome ? 18 : 10)
                             }
-                            .buttonStyle(.plain)
-                            .padding(.leading, showsPaperCardChrome ? 18 : 10)
-                            .padding(.bottom, resetPillBottomPadding)
 
                             Spacer()
+
+                            if !pageImages.isEmpty {
+                                Button {
+                                    withAnimation(.snappy(duration: 0.18)) {
+                                        isEditingImages.toggle()
+                                        if isEditingImages {
+                                            selectedImageID = pageImages.last?.id
+                                        } else {
+                                            selectedImageID = nil
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: isEditingImages ? "checkmark" : "photo.on.rectangle.angled")
+                                            .font(.system(size: 10, weight: .semibold))
+                                        Text(isEditingImages ? "完成调整" : "调整图片")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(isEditingImages ? Color.white : paperTone.inkColor.opacity(0.86))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        isEditingImages ? Color.accentColor : paperTone.backgroundColor.opacity(0.92),
+                                        in: Capsule()
+                                    )
+                                    .overlay {
+                                        Capsule()
+                                            .strokeBorder(
+                                                isEditingImages ? Color.clear : paperTone.inkColor.opacity(0.16),
+                                                lineWidth: 0.7
+                                            )
+                                    }
+                                    .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.trailing, imagePillTrailingPadding)
+                                .help(isEditingImages ? "完成图片位置与大小调整，恢复手写" : "拖动、缩放或删除本页插入的图片")
+                            }
                         }
+                        .padding(.bottom, resetPillBottomPadding)
                     }
                     .frame(width: stageSize.width, height: stageSize.height)
                     .transition(.opacity)
@@ -637,6 +952,31 @@ struct NotebookPageCanvasView: View {
             .frame(width: stageSize.width, height: stageSize.height)
             .clipped()
             .contentShape(Rectangle())
+            .onAppear {
+                lastObservedImageCount = pageImages.count
+            }
+            .onChange(of: notebookID) { _, _ in
+                isEditingImages = false
+                selectedImageID = nil
+                lastObservedImageCount = store.images(notebookID: notebookID, pageIndex: pageIndex).count
+            }
+            .onChange(of: pageIndex) { _, newPage in
+                isEditingImages = false
+                selectedImageID = nil
+                lastObservedImageCount = store.images(notebookID: notebookID, pageIndex: newPage).count
+            }
+            .onChange(of: pageImages.count) { _, newCount in
+                if interactive && newCount > lastObservedImageCount {
+                    selectedImageID = pageImages.last?.id
+                    withAnimation(.snappy(duration: 0.18)) {
+                        isEditingImages = true
+                    }
+                } else if newCount == 0 {
+                    isEditingImages = false
+                    selectedImageID = nil
+                }
+                lastObservedImageCount = newCount
+            }
             .onChange(of: stageSize) { _, newStage in
                 vp.clampForCurrentViewport(pageSize: basePageSize ?? newStage, viewportSize: newStage)
             }
@@ -719,6 +1059,124 @@ enum NotebookPKStrokeConverter {
     }
 }
 #endif
+
+// MARK: - Shared Image Insertion Helpers (Photos / File Picker / Clipboard Paste)
+
+@MainActor
+enum NotebookImageClipboard {
+    static func readImageData() -> (data: Data, ext: String)? {
+        #if canImport(UIKit)
+        if let image = UIPasteboard.general.image {
+            if let png = image.pngData() {
+                return (png, "png")
+            }
+            if let jpg = image.jpegData(compressionQuality: 0.9) {
+                return (jpg, "jpg")
+            }
+        }
+        return nil
+        #elseif canImport(AppKit)
+        let pb = NSPasteboard.general
+        if let png = pb.data(forType: .png), !png.isEmpty {
+            return (png, "png")
+        }
+        if let tiff = pb.data(forType: .tiff), !tiff.isEmpty {
+            return (tiff, "png")
+        }
+        if let img = NSImage(pasteboard: pb), let tiff = img.tiffRepresentation {
+            return (tiff, "png")
+        }
+        if let urls = pb.readObjects(forClasses: [NSURL.self]) as? [URL] {
+            for url in urls where url.isFileURL {
+                if let data = try? Data(contentsOf: url), !data.isEmpty {
+                    let ext = url.pathExtension.lowercased()
+                    if ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"].contains(ext) {
+                        return (data, ext == "png" ? "png" : "jpg")
+                    }
+                }
+            }
+        }
+        return nil
+        #else
+        return nil
+        #endif
+    }
+}
+
+/// Reusable image picker host modifier supporting iOS PhotosPicker, cross-platform Files importer,
+/// and direct clipboard paste into a specific notebook page.
+struct NotebookImagePickerHostModifier: ViewModifier {
+    let notebookID: UUID
+    let pageIndex: Int
+    let store: NotebookStore
+    @Binding var isFileImporterPresented: Bool
+    @Binding var isPhotosPickerPresented: Bool
+
+    #if canImport(PhotosUI) && canImport(UIKit)
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    #endif
+
+    func body(content: Content) -> some View {
+        let base = content
+            .fileImporter(
+                isPresented: $isFileImporterPresented,
+                allowedContentTypes: [.image],
+                allowsMultipleSelection: true
+            ) { result in
+                guard case .success(let urls) = result else { return }
+                for url in urls {
+                    let didAccess = url.startAccessingSecurityScopedResource()
+                    defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+                    if let data = try? Data(contentsOf: url) {
+                        let ext = url.pathExtension.lowercased() == "png" ? "png" : "jpg"
+                        store.addImage(data: data, preferredExtension: ext, notebookID: notebookID, pageIndex: pageIndex)
+                    }
+                }
+            }
+
+        #if canImport(PhotosUI) && canImport(UIKit)
+        base
+            .photosPicker(
+                isPresented: $isPhotosPickerPresented,
+                selection: $selectedPhotoItem,
+                matching: .images
+            )
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                let targetNotebook = notebookID
+                let targetPage = pageIndex
+                Task {
+                    defer { selectedPhotoItem = nil }
+                    if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
+                        store.addImage(data: data, notebookID: targetNotebook, pageIndex: targetPage)
+                    }
+                }
+            }
+        #else
+        base
+        #endif
+    }
+}
+
+extension View {
+    func notebookImagePickerHost(
+        notebookID: UUID,
+        pageIndex: Int,
+        store: NotebookStore,
+        isFileImporterPresented: Binding<Bool>,
+        isPhotosPickerPresented: Binding<Bool>
+    ) -> some View {
+        modifier(
+            NotebookImagePickerHostModifier(
+                notebookID: notebookID,
+                pageIndex: pageIndex,
+                store: store,
+                isFileImporterPresented: isFileImporterPresented,
+                isPhotosPickerPresented: isPhotosPickerPresented
+            )
+        )
+    }
+}
 
 // MARK: - iOS / iPadOS PencilKit Notebook Canvas (Native Zoom & Pan)
 

@@ -165,6 +165,43 @@ nonisolated struct ReaderNotebook: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// An image (photo, file, or reader screenshot) placed on a notebook page in canonical `0...1` coordinates.
+nonisolated struct NotebookImageItem: Codable, Hashable, Identifiable, Sendable {
+    let id: UUID
+    /// Relative filename inside `Notes/<notebookID>/images/<fileName>`.
+    let fileName: String
+    /// Normalized top-left X in canonical page coordinates (`0...1`).
+    var x: Double
+    /// Normalized top-left Y in canonical page coordinates (`0...1`).
+    var y: Double
+    /// Normalized width in canonical page coordinates (`0...1`).
+    var width: Double
+    /// Normalized height in canonical page coordinates (`0...1`).
+    var height: Double
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        id: UUID = UUID(),
+        fileName: String,
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+        createdAt: Date = .now,
+        updatedAt: Date = .now
+    ) {
+        self.id = id
+        self.fileName = fileName
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
 enum NotebookCanvasMetrics {
     /// Canonical 3:4 aspect canvas so strokes align identically between floating card and standalone full-screen editor.
     static let canonicalSize = CGSize(width: 1000, height: 1333)
