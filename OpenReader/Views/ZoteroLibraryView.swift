@@ -41,6 +41,7 @@ struct ZoteroLibraryWorkspaceView: View {
     let onCopyFeedURL: (RSSFeed) -> Void
     let onDeleteFeed: (RSSFeed) -> Void
     var onWebSearch: ((String) -> Void)? = nil
+    var isDuoRailActive: Bool = false
 
     @Environment(LibraryStore.self) private var library
     @FocusState private var isSearchFocused: Bool
@@ -350,7 +351,6 @@ struct ZoteroLibraryWorkspaceView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .background {
                 ambientCanvas
-                    .frame(width: geo.size.width, height: geo.size.height)
             }
         }
     }
@@ -381,8 +381,9 @@ struct ZoteroLibraryWorkspaceView: View {
     // MARK: - Compact Single-Row Liquid Glass Zotero Toolbar (No Hero Banner!)
 
     private func compactTopToolbar(width: CGFloat) -> some View {
-        let isPhoneWidth = width < 600
+        let isPhoneWidth = width < 600 && !isDuoRailActive
         let isCompactWidth = width < 860
+        let isIconOnlyPills = width < 740
 
         return GlassEffectContainer(spacing: 7) {
             if isPhoneWidth {
@@ -479,26 +480,41 @@ struct ZoteroLibraryWorkspaceView: View {
                     .accessibilityHidden(true)
 
                     toolbarSearchCapsule
-                        .frame(minWidth: 160, maxWidth: 420)
+                        .frame(minWidth: 160, maxWidth: isDuoRailActive ? .infinity : 420)
                         .layoutPriority(0)
 
+                    if !isDuoRailActive {
                     Spacer(minLength: 4)
 
                     // Liquid Glass Compact Action Group
                     HStack(spacing: isCompactWidth ? 6 : 7) {
-                        compactToolbarPill(
-                            icon: "dot.radiowaves.up.forward",
-                            label: "RSS",
-                            accessibility: "添加 RSS 订阅",
-                            action: onOpenAddRSS
-                        )
+                        if isIconOnlyPills {
+                            compactToolbarIcon(
+                                systemImage: "dot.radiowaves.up.forward",
+                                accessibility: "添加 RSS 订阅",
+                                action: onOpenAddRSS
+                            )
 
-                        compactToolbarPill(
-                            icon: "square.and.pencil",
-                            label: "笔记",
-                            accessibility: "新建手写笔记",
-                            action: onOpenCreateNotebook
-                        )
+                            compactToolbarIcon(
+                                systemImage: "square.and.pencil",
+                                accessibility: "新建手写笔记",
+                                action: onOpenCreateNotebook
+                            )
+                        } else {
+                            compactToolbarPill(
+                                icon: "dot.radiowaves.up.forward",
+                                label: "RSS",
+                                accessibility: "添加 RSS 订阅",
+                                action: onOpenAddRSS
+                            )
+
+                            compactToolbarPill(
+                                icon: "square.and.pencil",
+                                label: "笔记",
+                                accessibility: "新建手写笔记",
+                                action: onOpenCreateNotebook
+                            )
+                        }
 
                         Button(action: onOpenImportFile) {
                             HStack(spacing: 4) {
@@ -538,6 +554,7 @@ struct ZoteroLibraryWorkspaceView: View {
                         )
                     }
                     .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
             }
         }

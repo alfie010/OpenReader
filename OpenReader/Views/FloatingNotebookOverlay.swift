@@ -74,11 +74,20 @@ struct FloatingNotebookOverlay: View {
         return library.notebookStore.notebook(id: notebookID)
     }
 
-    private var minCardSize: CGSize { CGSize(width: 348, height: 320) }
+    private var minCardSize: CGSize {
+        let availW = containerSize.width > 0 ? max(280, containerSize.width - 24) : 348
+        let availH = containerSize.height > 0
+            ? max(210, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 72)
+            : 320
+        return CGSize(
+            width: min(348, availW),
+            height: min(320, availH)
+        )
+    }
 
     private var maxCardSize: CGSize {
-        let maxW = max(minCardSize.width, min(760, containerSize.width - 36))
-        let maxH = max(minCardSize.height, min(760, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 90))
+        let maxW = max(minCardSize.width, min(760, containerSize.width - 28))
+        let maxH = max(minCardSize.height, min(760, containerSize.height - safeAreaInsets.top - safeAreaInsets.bottom - 72))
         return CGSize(width: maxW, height: maxH)
     }
 

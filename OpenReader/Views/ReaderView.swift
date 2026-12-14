@@ -195,22 +195,33 @@ struct ReaderView: View {
     }
 
     var body: some View {
+        DuoAdaptiveShell(
+            railVisible: isChromeVisible && !isCapturingNoteScreenshot,
+            background: { readerBackground },
+            content: { duo in
         GeometryReader { outerProxy in
             let sidebarEligible = outerProxy.size.width > outerProxy.size.height && outerProxy.size.width >= 760
-            let notebookSidebarEligible = outerProxy.size.width >= 640
+            let notebookSidebarEligible = outerProxy.size.width > outerProxy.size.height && outerProxy.size.width >= 640
             let showDockedNotebookSidebar = notebookSidebarEligible
                 && isFloatingNotebookDockedAsSidebar
                 && hasValidFloatingNotebook
             let showDockedLeftSidebar = sidebarEligible && isLeftLibrarySidebarPresented
             let showSidebar = (sidebarEligible && hasActiveRightSidebarPanel) || showDockedNotebookSidebar
-            let leftSidebarWidth = min(max(outerProxy.size.width * 0.27, 276), 320)
-            let sidebarWidth: CGFloat = sidebarEligible
-                ? min(max(outerProxy.size.width * 0.36, 360), 440)
-                : min(max(outerProxy.size.width * 0.44, 320), 380)
+            let leftSidebarWidth: CGFloat = duo.isActive
+                ? min(max(outerProxy.size.width * 0.34, 260), 300)
+                : min(max(outerProxy.size.width * 0.27, 276), 320)
+            let sidebarWidth: CGFloat = {
+                if duo.isActive {
+                    // Fold-aligned split on iPhone Duo: right panel occupies the right half (~48%)
+                    // while the reading page stays crisp on the left half.
+                    return min(max(outerProxy.size.width * 0.48, 340), 392)
+                }
+                return sidebarEligible
+                    ? min(max(outerProxy.size.width * 0.36, 360), 440)
+                    : min(max(outerProxy.size.width * 0.44, 320), 380)
+            }()
 
             ZStack {
-                readerBackground
-
                 HStack(spacing: 0) {
                     if showDockedLeftSidebar {
                         leftLibrarySidebarView
@@ -222,7 +233,11 @@ struct ReaderView: View {
                     }
 
                     GeometryReader { proxy in
-                        let metrics = ReaderMetrics(size: proxy.size, fullWindowSize: outerProxy.size)
+                        let metrics = ReaderMetrics(
+                            size: proxy.size,
+                            fullWindowSize: outerProxy.size,
+                            isDuoRailActive: duo.isActive
+                        )
 
                         ZStack {
                             readerContent(metrics: metrics)
@@ -251,7 +266,7 @@ struct ReaderView: View {
                 }
 
                 if !isCapturingNoteScreenshot {
-                    chrome(metrics: metrics)
+                    chrome(metrics: metrics, isDuoRailActive: duo.isActive)
                 }
 
                 if isCapturingNoteScreenshot {
@@ -292,7 +307,7 @@ struct ReaderView: View {
                             }
                         )
                         .padding(.horizontal, 12)
-                        .padding(.bottom, isChromeVisible ? (metrics.isCompactHeight ? 54 : 74) : 18)
+                        .padding(.bottom, isChromeVisible ? (metrics.isSleekChrome ? 54 : 74) : 18)
                     }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
@@ -348,7 +363,7 @@ struct ReaderView: View {
                             }
                         )
                         .padding(.horizontal, 18)
-                        .padding(.bottom, isChromeVisible ? (metrics.isCompactHeight ? 60 : 82) : 26)
+                        .padding(.bottom, isChromeVisible ? (metrics.isSleekChrome ? 60 : 82) : 26)
                     }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                     .zIndex(5)
@@ -688,11 +703,15 @@ struct ReaderView: View {
                 if isLandscapeSidebarMode != eligible {
                     isLandscapeSidebarMode = eligible
                 }
+                let canDockNote = newSize.width > newSize.height && newSize.width >= 640
+                if !canDockNote && isFloatingNotebookDockedAsSidebar {
+                    isFloatingNotebookDockedAsSidebar = false
+                }
                 // Keep TXT canonical pagination bound to the full window viewport so
                 // opening or closing left/right sidebars scales the exact same page
                 // content without repaginating or altering line breaks.
                 let fullViewportSize = CGSize(
-                    width: newSize.width + outerProxy.safeAreaInsets.leading + outerProxy.safeAreaInsets.trailing,
+                    width: duo.usesSymmetricHorizontalCentering ? newSize.width : (newSize.width + outerProxy.safeAreaInsets.leading + outerProxy.safeAreaInsets.trailing),
                     height: newSize.height + outerProxy.safeAreaInsets.top + outerProxy.safeAreaInsets.bottom
                 )
                 let verticalSafeInset = outerProxy.safeAreaInsets.top + outerProxy.safeAreaInsets.bottom
@@ -710,6 +729,11 @@ struct ReaderView: View {
                 }
             }
         }
+            },
+            rightRail: { _ in
+                duoReaderRightRail
+            }
+        )
         .ignoresSafeArea(.keyboard)
         .background(theme.pageColor.ignoresSafeArea())
         .preferredColorScheme(theme.preferredColorScheme)
@@ -3038,7 +3062,7 @@ struct ReaderView: View {
     }
 
     private func pdfSearchOverlay(metrics: ReaderMetrics) -> some View {
-        let compact = metrics.isCompactHeight
+        let compact = metrics.isSleekChrome
         #if os(macOS)
         let topOffset: CGFloat = 10
         #else
@@ -3253,12 +3277,12 @@ struct ReaderView: View {
         flashJumpHighlight(for: item.id)
     }
 
-    private func chrome(metrics: ReaderMetrics) -> some View {
-        let compact = metrics.isCompactHeight
+    private func chrome(metrics: ReaderMetrics, isDuoRailActive: Bool = false) -> some View {
+        let compact = metrics.isSleekChrome
         let isNarrowPhone = metrics.isNarrowPhone
         return VStack(spacing: 0) {
             #if !os(macOS)
-            topBar(compact: compact, isNarrowPhone: isNarrowPhone)
+            topBar(compact: compact, isNarrowPhone: isNarrowPhone, isDuoRailActive: isDuoRailActive)
                 .padding(.horizontal, (compact || isNarrowPhone) ? 10 : 14)
                 .padding(.top, (compact || isNarrowPhone) ? 2 : 6)
             #endif
@@ -3325,7 +3349,7 @@ struct ReaderView: View {
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.26), interactive: true)
     }
 
-    private func topBar(compact: Bool, isNarrowPhone: Bool = false) -> some View {
+    private func topBar(compact: Bool, isNarrowPhone: Bool = false, isDuoRailActive: Bool = false) -> some View {
         HStack(spacing: 0) {
             chromeButton(systemName: "chevron.left", label: "返回书库") {
                 saveTask?.cancel()
@@ -3397,7 +3421,12 @@ struct ReaderView: View {
 
             Spacer(minLength: isNarrowPhone ? 4 : 8)
 
-            if isNarrowPhone {
+            if isDuoRailActive {
+                // Keep the book title dead-center in the top capsule while action tools
+                // live in the vertical iPhone Duo right rail.
+                Color.clear
+                    .frame(width: isNarrowPhone ? 74 : 122, height: 1)
+            } else if isNarrowPhone {
                 if isHandwritingMode {
                     Button {
                         clearAnnotationInteraction()
@@ -3585,6 +3614,154 @@ struct ReaderView: View {
         .frame(maxWidth: 760)
         .liquidGlassCapsule(tint: theme.pageColor.opacity(0.22))
         .frame(maxWidth: .infinity)
+    }
+
+    private var duoReaderRightRail: some View {
+        let linkedID = currentBook.linkedNotebookID
+        let hasValidLinkedBookNote = linkedID.flatMap { library.notebookStore.notebook(id: $0) } != nil
+        let isShowingBookNote = activeFloatingNotebookID != nil && activeFloatingNotebookID == linkedID
+        let isAISidebarActive = isLandscapeSidebarMode && (isBookAIQAPresented || selectionAIQAContext != nil)
+        let isTXTAnnotationsActive = isLandscapeSidebarMode && (isAnnotationsListPresented || noteEditorContext != nil)
+        let isPDFAnnotationsActive = isLandscapeSidebarMode && (isPDFAnnotationsListPresented || pdfNoteEditorContext != nil)
+
+        return DuoRightActionRail(tint: theme.pageColor.opacity(0.24)) {
+            DuoRailButton(
+                systemName: hasValidLinkedBookNote ? "note.text" : "square.and.pencil",
+                label: hasValidLinkedBookNote ? "整书手写笔记" : "绑定整书手写笔记",
+                foreground: isShowingBookNote ? theme.accentColor : theme.inkColor,
+                badgeColor: hasValidLinkedBookNote ? theme.accentColor : nil
+            ) {
+                clearAnnotationInteraction()
+                if let linkedID, library.notebookStore.notebook(id: linkedID) != nil {
+                    withAnimation(.snappy(duration: 0.24)) {
+                        if isShowingBookNote {
+                            activeFloatingNotebookID = nil
+                            activeFloatingAnnotationID = nil
+                        } else {
+                            activeFloatingNotebookID = linkedID
+                            floatingNoteContext = .wholeBook
+                            activeFloatingAnnotationID = nil
+                        }
+                    }
+                } else {
+                    bindNoteTarget = .wholeBook
+                }
+            }
+            .contextMenu {
+                if hasValidLinkedBookNote {
+                    Button {
+                        bindNoteTarget = .wholeBook
+                    } label: {
+                        Label("更换或解除绑定笔记", systemImage: "link")
+                    }
+                }
+            }
+
+            DuoRailButton(
+                systemName: "sparkles",
+                label: "AI 问答",
+                foreground: isAISidebarActive ? theme.accentColor : theme.inkColor,
+                badgeColor: library.aiStore.hasConversation(for: book.id) ? theme.accentColor : nil
+            ) {
+                clearAnnotationInteraction()
+                if isLandscapeSidebarMode {
+                    let shouldOpen = !isBookAIQAPresented
+                    withAnimation(.snappy(duration: 0.24)) {
+                        closeAllSidebarPanels()
+                        if shouldOpen && latestOuterWidth < 1240 {
+                            isLeftLibrarySidebarPresented = false
+                        }
+                        isBookAIQAPresented = shouldOpen
+                    }
+                } else {
+                    isBookAIQAPresented = true
+                }
+            }
+
+            if !model.isText {
+                DuoRailButton(
+                    systemName: "magnifyingglass",
+                    label: isPDFSearchPresented ? "关闭 PDF 搜索" : "搜索 PDF",
+                    foreground: isPDFSearchPresented ? theme.accentColor : theme.inkColor
+                ) {
+                    if isPDFSearchPresented {
+                        closePDFSearch()
+                    } else {
+                        openPDFSearch()
+                    }
+                }
+            }
+
+            DuoRailButton(
+                systemName: isHandwritingMode ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle",
+                label: isHandwritingMode ? "退出手写模式" : "手写批注",
+                foreground: isHandwritingMode ? theme.accentColor : theme.inkColor,
+                iconSize: 16.5
+            ) {
+                clearAnnotationInteraction()
+                withAnimation(.snappy(duration: 0.2)) {
+                    isHandwritingMode.toggle()
+                    if isHandwritingMode {
+                        handwritingController.applyDefaultFingerDrawingPolicy()
+                        isChromeVisible = true
+                    }
+                }
+            }
+
+            if model.isText {
+                DuoRailButton(
+                    systemName: "highlighter",
+                    label: "标注与笔记",
+                    foreground: isTXTAnnotationsActive ? theme.accentColor : theme.inkColor,
+                    badgeColor: !bookAnnotations.isEmpty ? theme.accentColor : nil
+                ) {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isAnnotationsListPresented = true
+                    }
+                }
+
+                DuoRailDivider(color: theme.inkColor)
+
+                DuoRailButton(
+                    systemName: "textformat.size",
+                    label: "阅读设置",
+                    foreground: theme.inkColor
+                ) {
+                    isSettingsPresented = true
+                }
+            } else {
+                DuoRailButton(
+                    systemName: "highlighter",
+                    label: "PDF 标注与笔记",
+                    foreground: isPDFAnnotationsActive ? theme.accentColor : theme.inkColor,
+                    badgeColor: !pdfBookAnnotations.isEmpty ? theme.accentColor : nil
+                ) {
+                    clearAnnotationInteraction()
+                    if isLandscapeSidebarMode {
+                        let shouldOpen = !isPDFAnnotationsListPresented
+                        withAnimation(.snappy(duration: 0.24)) {
+                            closeAllSidebarPanels()
+                            if shouldOpen && latestOuterWidth < 1240 {
+                                isLeftLibrarySidebarPresented = false
+                            }
+                            isPDFAnnotationsListPresented = shouldOpen
+                        }
+                    } else {
+                        isPDFAnnotationsListPresented = true
+                    }
+                }
+            }
+        }
     }
 
     private var narrowPhoneReaderMoreMenu: some View {
@@ -4435,7 +4612,7 @@ struct ReaderView: View {
 
     @ViewBuilder
     private func bottomBar(metrics: ReaderMetrics) -> some View {
-        let compact = metrics.isCompactHeight
+        let compact = metrics.isSleekChrome
         let isNarrowPhone = metrics.isNarrowPhone
         let barHeight: CGFloat = (compact || isNarrowPhone) ? 46 : 56
         if pager.isReady {
@@ -5195,14 +5372,24 @@ private struct PDFPagePlacement {
 private struct ReaderMetrics {
     let size: CGSize
     let fullWindowSize: CGSize
+    let isDuoRailActive: Bool
 
-    init(size: CGSize, fullWindowSize: CGSize? = nil) {
+    init(size: CGSize, fullWindowSize: CGSize? = nil, isDuoRailActive: Bool = false) {
         self.size = size
         self.fullWindowSize = fullWindowSize ?? size
+        self.isDuoRailActive = isDuoRailActive
     }
 
     var isCompactHeight: Bool {
         size.height < 520
+    }
+
+    var isShortPortrait: Bool {
+        size.height < 720 && size.height >= size.width
+    }
+
+    var isSleekChrome: Bool {
+        isCompactHeight || isDuoRailActive || isShortPortrait
     }
 
     var isNarrowPhone: Bool {
@@ -5214,12 +5401,16 @@ private struct ReaderMetrics {
         return isCompactHeight ? 12 : 16
         #else
         if isCompactHeight { return 46 }
+        if isShortPortrait { return 58 }
+        if isDuoRailActive { return 60 }
         return isNarrowPhone ? 68 : 82
         #endif
     }
 
     var contentBottom: CGFloat {
         if isCompactHeight { return 46 }
+        if isShortPortrait { return 62 }
+        if isDuoRailActive { return 64 }
         return isNarrowPhone ? 74 : 96
     }
 
@@ -5239,19 +5430,24 @@ private struct ReaderMetrics {
     }
 
     var usesTwoColumns: Bool {
-        fullWindowSize.width > fullWindowSize.height && fullWindowSize.width >= 600
+        fullWindowSize.width > fullWindowSize.height
+            && fullWindowSize.width >= 600
+            && size.width >= 540
     }
 
     var txtContentTop: CGFloat {
         if usesTwoColumns {
-            return isCompactHeight ? 52 : 70
+            if isCompactHeight { return 52 }
+            if isDuoRailActive { return 58 }
+            return 70
         }
         return contentTop
     }
 
     var txtContentBottom: CGFloat {
         if usesTwoColumns {
-            return isCompactHeight ? 24 : 30
+            if isCompactHeight || isDuoRailActive { return 24 }
+            return 30
         }
         return contentBottom
     }
@@ -5274,7 +5470,9 @@ private struct ReaderMetrics {
         let availableWidth = max(1, size.width - txtHorizontalInset * 2)
         if usesTwoColumns {
             let pageWidth = min(availableWidth, 1360)
-            let gutter = min(30, max(16, availableWidth * 0.03))
+            let gutter: CGFloat = (isDuoRailActive && !isCompactHeight)
+                ? max(36, min(44, availableWidth * 0.05))
+                : (isCompactHeight ? min(24, max(16, availableWidth * 0.03)) : min(30, max(16, availableWidth * 0.03)))
             return TextPageLayout(
                 size: CGSize(width: pageWidth, height: txtContentHeight),
                 columnCount: 2,

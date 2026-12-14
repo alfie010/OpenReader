@@ -39,6 +39,9 @@ struct NotebookEditorView: View {
     }
 
     var body: some View {
+        DuoAdaptiveShell(
+            background: { theme.backgroundColor },
+            content: { duo in
         GeometryReader { outerProxy in
             let fullSize = outerProxy.size
             let isLandscapeSidebar = fullSize.width > fullSize.height && fullSize.width >= 760
@@ -87,18 +90,20 @@ struct NotebookEditorView: View {
 
                     if let notebook {
                         let clampedPageIndex = min(pageIndex, max(0, notebook.pageCount - 1))
+                        let isCompactHeight = fullSize.height < 520
                         let contentWidth = (isShowingLibrarySidebar && isLandscapeSidebar)
                             ? max(320, fullSize.width - leftSidebarWidth - 12)
                             : fullSize.width
+                        let isTwoRowTopBar = contentWidth < 540 && !isCompactHeight && !duo.isActive
 
                         if inputMode == .handwriting {
                             GeometryReader { stageProxy in
                                 let stageSize = stageProxy.size
-                                let topInset: CGFloat = 68
-                                let bottomInset: CGFloat = 78
-                                let sideInset: CGFloat = 24
+                                let topInset: CGFloat = isTwoRowTopBar ? 94 : (isCompactHeight ? 46 : (duo.isActive ? 54 : 64))
+                                let bottomInset: CGFloat = isCompactHeight ? 56 : (duo.isActive ? 68 : 76)
+                                let sideInset: CGFloat = (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 14 : 24
                                 let availW = max(220, stageSize.width - sideInset * 2)
-                                let availH = max(280, stageSize.height - topInset - bottomInset)
+                                let availH = max(200, stageSize.height - topInset - bottomInset)
                                 let fitted = fittedPageSize(maxWidth: availW, maxHeight: availH)
 
                                 NotebookPageCanvasView(
@@ -112,7 +117,7 @@ struct NotebookEditorView: View {
                                     basePageSize: fitted,
                                     stageBackgroundColor: theme.backgroundColor,
                                     showsPaperCardChrome: true,
-                                    resetPillBottomPadding: 74,
+                                    resetPillBottomPadding: isCompactHeight ? 54 : (duo.isActive ? 64 : 74),
                                     interactive: true
                                 )
                                 .frame(width: stageSize.width, height: stageSize.height)
@@ -134,7 +139,7 @@ struct NotebookEditorView: View {
                                 toolController: toolController,
                                 viewport: viewport,
                                 theme: theme,
-                                isCompactContainer: false,
+                                isCompactContainer: isCompactHeight || isTwoRowTopBar,
                                 onCanvasMetricsChange: { stage, page in
                                     latestStageSize = stage
                                     latestPageSize = page
@@ -154,21 +159,26 @@ struct NotebookEditorView: View {
                                 y: 8
                             )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.top, 58)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 76)
+                            .padding(.top, isTwoRowTopBar ? 88 : (isCompactHeight ? 44 : (duo.isActive ? 48 : 58)))
+                            .padding(.horizontal, (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 10 : 16)
+                            .padding(.bottom, isCompactHeight ? 56 : (duo.isActive ? 66 : 76))
                             .zIndex(0)
                         }
 
                         // Floating top & bottom chrome (handwriting toolbar stays active in split Markdown mode too)
                         VStack {
-                            topBar(for: notebook, availableWidth: contentWidth)
+                            topBar(
+                                for: notebook,
+                                availableWidth: contentWidth,
+                                isCompactHeight: isCompactHeight,
+                                isDuoRailActive: duo.isActive
+                            )
                             Spacer()
                             bottomBar(for: notebook)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
-                        .padding(.bottom, 14)
+                        .padding(.horizontal, (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 10 : 16)
+                        .padding(.top, (duo.isActive || isCompactHeight) ? 6 : 10)
+                        .padding(.bottom, (duo.isActive || isCompactHeight) ? 6 : 14)
                         .zIndex(2)
                     } else {
                         VStack(spacing: 12) {
@@ -232,6 +242,11 @@ struct NotebookEditorView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+            },
+            rightRail: { _ in
+                duoNotebookRightRail
+            }
+        )
         .background(theme.backgroundColor.ignoresSafeArea())
         .ignoresSafeArea(.keyboard, edges: inputMode == .handwriting ? .all : [])
         .focusEffectDisabled()
@@ -275,10 +290,17 @@ struct NotebookEditorView: View {
 
     // MARK: - Top Bar
 
-    private func topBar(for notebook: ReaderNotebook, availableWidth: CGFloat) -> some View {
-        let isPhoneBar = availableWidth < 560
+    private func topBar(
+        for notebook: ReaderNotebook,
+        availableWidth: CGFloat,
+        isCompactHeight: Bool = false,
+        isDuoRailActive: Bool = false
+    ) -> some View {
+        let isPhoneBar = availableWidth < 540 && !isCompactHeight && !isDuoRailActive
         let isWideBar = availableWidth >= 900
-        let isCompactBar = availableWidth < 820
+        let isCompactBar = availableWidth < 820 || isCompactHeight
+        let isIconOnlyBack = availableWidth < 740 || isCompactHeight
+        let controlHeight: CGFloat = isCompactHeight ? 34 : 36
 
         return Group {
             if isPhoneBar {
@@ -323,43 +345,190 @@ struct NotebookEditorView: View {
                     }
                 }
             } else {
-                HStack(spacing: isCompactBar ? 6 : 8) {
+                HStack(spacing: isCompactBar ? 5 : 8) {
                     Button {
                         dismiss()
                     } label: {
-                        HStack(spacing: 5) {
+                        if isIconOnlyBack {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("书库")
-                                .font(.system(size: 13.5, weight: .medium))
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(theme.inkColor)
+                                .frame(width: controlHeight, height: controlHeight)
+                                .liquidGlassCircle(tint: theme.pageColor.opacity(0.24), interactive: true)
+                        } else {
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("书库")
+                                    .font(.system(size: 13.5, weight: .medium))
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(theme.inkColor)
+                            .padding(.horizontal, 12)
+                            .frame(height: controlHeight)
+                            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
                         }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(theme.inkColor)
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .liquidGlassCapsule(tint: theme.pageColor.opacity(0.24), interactive: true)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("返回书库")
 
-                    sidebarToggleButton(size: 36)
+                    sidebarToggleButton(size: controlHeight)
 
-                    notebookTitlePill(notebook, isWideBar: isWideBar, height: 36)
+                    notebookTitlePill(notebook, isWideBar: isWideBar, height: controlHeight)
 
                     Spacer(minLength: 4)
 
-                    if !linkedBooks.isEmpty {
-                        linkedBooksMenu(isCompactBar: isCompactBar, height: 36)
+                    if !isDuoRailActive {
+                        if !linkedBooks.isEmpty {
+                            linkedBooksMenu(isCompactBar: isCompactBar, height: controlHeight)
+                        }
+
+                        inputModeSwitcher(isWideBar: isWideBar, height: controlHeight)
+
+                        zoomControlPill(isCompactBar: isCompactBar, height: controlHeight)
+
+                        insertImageButton(notebook, isCompactBar: isCompactBar, height: controlHeight)
+
+                        paperPickerButton(notebook, isCompactBar: isCompactBar, height: controlHeight)
                     }
 
-                    inputModeSwitcher(isWideBar: isWideBar, height: 36)
+                    pageSwitcherPill(notebook, height: controlHeight)
+                }
+            }
+        }
+    }
 
-                    zoomControlPill(isCompactBar: isCompactBar, height: 36)
+    @ViewBuilder
+    private var duoNotebookRightRail: some View {
+        if let notebook {
+            let clampedPage = min(pageIndex, max(0, notebook.pageCount - 1))
+            DuoRightActionRail(tint: theme.pageColor.opacity(0.24)) {
+                DuoRailButton(
+                    systemName: inputMode == .handwriting ? "doc.text" : "pencil.tip",
+                    label: inputMode == .handwriting ? "切换到 Markdown 分栏" : "切换到手写模式",
+                    foreground: inputMode == .markdown ? theme.accentColor : theme.inkColor
+                ) {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        inputMode = (inputMode == .handwriting) ? .markdown : .handwriting
+                    }
+                }
 
-                    insertImageButton(notebook, isCompactBar: isCompactBar, height: 36)
+                Button {
+                    isShowingImageInsertPopover.toggle()
+                } label: {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("插入图片")
+                .popover(isPresented: $isShowingImageInsertPopover, arrowEdge: .trailing) {
+                    NotebookImageInsertPopoverView(
+                        theme: theme,
+                        onPickPhotos: {
+                            #if canImport(PhotosUI) && canImport(UIKit)
+                            return {
+                                isShowingImageInsertPopover = false
+                                isPhotosPickerPresented = true
+                            }
+                            #else
+                            return nil
+                            #endif
+                        }(),
+                        onPickFiles: {
+                            isShowingImageInsertPopover = false
+                            isImageFileImporterPresented = true
+                        },
+                        onPasteClipboard: {
+                            isShowingImageInsertPopover = false
+                            if let clip = NotebookImageClipboard.readImageData() {
+                                library.notebookStore.addImage(
+                                    data: clip.data,
+                                    preferredExtension: clip.ext,
+                                    notebookID: notebook.id,
+                                    pageIndex: clampedPage
+                                )
+                            }
+                        }
+                    )
+                }
 
-                    paperPickerButton(notebook, isCompactBar: isCompactBar, height: 36)
+                Button {
+                    isShowingPaperPicker.toggle()
+                } label: {
+                    Image(systemName: notebook.paperTemplate.systemImage)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("纸张样式")
+                .popover(isPresented: $isShowingPaperPicker, arrowEdge: .trailing) {
+                    NotePaperPickerView(
+                        template: Binding(
+                            get: { notebook.paperTemplate },
+                            set: { library.notebookStore.updatePaper(notebook.id, template: $0) }
+                        ),
+                        tone: Binding(
+                            get: { notebook.paperTone },
+                            set: { library.notebookStore.updatePaper(notebook.id, tone: $0) }
+                        ),
+                        theme: theme
+                    )
+                }
 
-                    pageSwitcherPill(notebook, height: 36)
+                if !linkedBooks.isEmpty {
+                    Menu {
+                        ForEach(linkedBooks) { book in
+                            Button {
+                                onSelectBook?(book)
+                            } label: {
+                                Label(book.title, systemImage: book.format == .pdf ? "doc.richtext" : "book.closed")
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "link")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(theme.accentColor)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关联书籍")
+                }
+
+                DuoRailDivider(color: theme.inkColor)
+
+                DuoRailButton(
+                    systemName: "plus.magnifyingglass",
+                    label: "放大笔记",
+                    foreground: theme.inkColor,
+                    isDisabled: viewport.scale >= NotebookViewportState.maxScale - 0.01
+                ) {
+                    viewport.stepZoom(by: 0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
+                }
+
+                if viewport.isZoomed {
+                    DuoRailButton(
+                        systemName: "arrow.counterclockwise",
+                        label: "重置缩放",
+                        foreground: theme.accentColor,
+                        iconSize: 14
+                    ) {
+                        viewport.reset()
+                    }
+                } else {
+                    DuoRailButton(
+                        systemName: "minus.magnifyingglass",
+                        label: "缩小笔记",
+                        foreground: theme.inkColor,
+                        isDisabled: viewport.scale <= viewport.minScale + 0.01
+                    ) {
+                        viewport.stepZoom(by: -0.25, pageSize: latestPageSize, viewportSize: latestStageSize)
+                    }
                 }
             }
         }

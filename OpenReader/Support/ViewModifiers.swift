@@ -177,7 +177,7 @@ extension View {
     func readerSettingsSheetPresentation() -> some View {
         #if os(iOS)
         self
-            .presentationDetents([.height(640), .large])
+            .presentationDetents([.height(580), .large])
             .presentationDragIndicator(.visible)
         #else
         self

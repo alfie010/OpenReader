@@ -65,7 +65,38 @@ struct LibraryView: View {
         LibraryViewMode(rawValue: viewModeRawValue) ?? .compact
     }
 
-    private var columns: [GridItem] {
+    private func gridColumns(
+        isDuoRailActive: Bool,
+        isCompactHeight: Bool = false,
+        isMediumPortrait: Bool = false
+    ) -> [GridItem] {
+        if isCompactHeight {
+            return [
+                GridItem(
+                    .adaptive(minimum: 132, maximum: 162),
+                    spacing: 14,
+                    alignment: .top
+                )
+            ]
+        }
+        if isDuoRailActive {
+            return [
+                GridItem(
+                    .adaptive(minimum: 158, maximum: 186),
+                    spacing: 16,
+                    alignment: .top
+                )
+            ]
+        }
+        if isMediumPortrait {
+            return [
+                GridItem(
+                    .adaptive(minimum: 170, maximum: 206),
+                    spacing: 16,
+                    alignment: .top
+                )
+            ]
+        }
         let compact = horizontalSizeClass == .compact
         return [
             GridItem(
@@ -88,9 +119,12 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        GeometryReader { screen in
-            NavigationStack(path: $path) {
-                Group {
+        NavigationStack(path: $path) {
+            DuoAdaptiveShell(
+                background: {
+                    LibraryBackground(palette: palette)
+                },
+                content: { duo in
                     if viewMode == .detailed {
                         ZoteroLibraryWorkspaceView(
                             theme: activeTheme,
@@ -134,21 +168,24 @@ struct LibraryView: View {
                             onDeleteFeed: { feed in activeAlert = .deleteRSSFeed(feed) },
                             onWebSearch: { query in
                                 openWebSearch(for: query)
-                            }
+                            },
+                            isDuoRailActive: duo.isActive
                         )
                     } else {
-                        ZStack {
-                            LibraryBackground(palette: palette)
-
+                        GeometryReader { pageGeo in
                             ScrollView {
-                                libraryPage(width: screen.size.width)
+                                libraryPage(size: pageGeo.size, isDuoRailActive: duo.isActive)
                             }
                             .scrollIndicators(.hidden)
-                            .frame(width: screen.size.width)
+                            .frame(width: pageGeo.size.width, height: pageGeo.size.height)
                         }
                     }
+                },
+                rightRail: { _ in
+                    duoLibraryRightRail
                 }
-                .readerHiddenNavigationBar()
+            )
+            .readerHiddenNavigationBar()
                 .navigationDestination(for: LibraryDestination.self) { destination in
                     switch destination {
                     case .book(let book):
@@ -361,7 +398,6 @@ struct LibraryView: View {
                     library.clearError()
                 }
             }
-            .frame(width: screen.size.width, height: screen.size.height)
             .ignoresSafeArea(.keyboard)
             .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
                 handleDroppedFileProviders(providers)
@@ -369,44 +405,128 @@ struct LibraryView: View {
             .onOpenURL { incomingURL in
                 handleExternalOpenURL(incomingURL)
             }
-        }
-        .ignoresSafeArea(.keyboard)
-        .preferredColorScheme(activeTheme.preferredColorScheme)
-        .tint(palette.accent)
-        .macWindowToolbarTheme(backgroundColor: activeTheme.backgroundColor, colorScheme: activeTheme.preferredColorScheme)
+            .preferredColorScheme(activeTheme.preferredColorScheme)
+            .tint(palette.accent)
+            .macWindowToolbarTheme(backgroundColor: activeTheme.backgroundColor, colorScheme: activeTheme.preferredColorScheme)
     }
 
-    private func libraryPage(width: CGFloat) -> some View {
+    private var duoLibraryRightRail: some View {
+        DuoRightActionRail(tint: activeTheme.pageColor.opacity(0.24)) {
+            DuoRailButton(
+                systemName: "plus",
+                label: "打开文件",
+                foreground: .white,
+                filledAccent: palette.accent,
+                iconSize: 16
+            ) {
+                isImporterPresented = true
+            }
+
+            DuoRailButton(
+                systemName: "square.and.pencil",
+                label: "新建手写笔记",
+                foreground: palette.ink
+            ) {
+                isCreateNotebookPresented = true
+            }
+
+            DuoRailButton(
+                systemName: "dot.radiowaves.up.forward",
+                label: "添加 RSS 订阅",
+                foreground: palette.ink
+            ) {
+                isAddRSSPresented = true
+            }
+
+            DuoRailDivider(color: palette.ink)
+
+            DuoRailButton(
+                systemName: library.syncEngine.backend.isConfigured ? "icloud" : "icloud.slash",
+                label: "iCloud 同步",
+                foreground: library.syncEngine.status.isSyncing ? palette.accent : palette.ink.opacity(0.86),
+                badgeColor: (library.syncEngine.backend.isConfigured && library.syncEngine.workingDiff.hasChanges)
+                    ? palette.accent
+                    : nil,
+                iconSize: 14.5
+            ) {
+                isICloudSyncPresented = true
+            }
+
+            DuoRailButton(
+                systemName: "gearshape",
+                label: "设置",
+                foreground: palette.ink.opacity(0.86)
+            ) {
+                isSettingsPresented = true
+            }
+
+            DuoRailButton(
+                systemName: "info.circle",
+                label: "关于 OpenReader",
+                foreground: palette.ink.opacity(0.86)
+            ) {
+                isAboutInfoPresented = true
+            }
+        }
+    }
+
+    private func libraryPage(size: CGSize, isDuoRailActive: Bool = false) -> some View {
+        let isCompactHeight = size.height < 520
+        let isShortPortrait = size.height < 720 && size.height >= size.width
+        let isMediumPortrait = !isDuoRailActive && size.width >= 520 && size.width < 740 && size.height > size.width
+        let effectiveHorizontalPadding: CGFloat = {
+            if isCompactHeight { return 14 }
+            if isDuoRailActive { return 18 }
+            if isMediumPortrait { return 24 }
+            return horizontalPadding
+        }()
         let contentWidth = min(
             1120,
-            max(280, width - horizontalPadding * 2)
+            max(280, size.width - effectiveHorizontalPadding * 2)
         )
 
         let isPhoneWidth = contentWidth < 520
 
         return VStack(alignment: .leading, spacing: 0) {
-            masthead(contentWidth: contentWidth)
-                .padding(.bottom, isPhoneWidth ? 22 : 42)
+            masthead(
+                contentWidth: contentWidth,
+                isDuoRailActive: isDuoRailActive,
+                isCompactHeight: isCompactHeight,
+                isShortPortrait: isShortPortrait,
+                isMediumPortrait: isMediumPortrait
+            )
+            .padding(.bottom, isCompactHeight ? 12 : (isShortPortrait ? 16 : (isPhoneWidth ? 22 : (isDuoRailActive ? 18 : (isMediumPortrait ? 26 : 42)))))
 
             if library.books.isEmpty && library.notebookStore.notebooks.isEmpty && library.rssStore.feeds.isEmpty {
                 emptyState
             } else {
-                libraryContent
+                libraryContent(
+                    isDuoRailActive: isDuoRailActive,
+                    isCompactHeight: isCompactHeight,
+                    isMediumPortrait: isMediumPortrait
+                )
             }
         }
         .frame(width: contentWidth, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .padding(.top, isPhoneWidth ? 8 : 14)
-        .padding(.bottom, 28)
+        .padding(.top, (isPhoneWidth || isDuoRailActive || isCompactHeight) ? 8 : 14)
+        .padding(.bottom, isCompactHeight ? 18 : 28)
     }
 
-    private func masthead(contentWidth: CGFloat) -> some View {
+    private func masthead(
+        contentWidth: CGFloat,
+        isDuoRailActive: Bool = false,
+        isCompactHeight: Bool = false,
+        isShortPortrait: Bool = false,
+        isMediumPortrait: Bool = false
+    ) -> some View {
         let isPhoneWidth = contentWidth < 520
         let isCompactHeader = contentWidth < 780
-        let controlHeight: CGFloat = isPhoneWidth ? 36 : (isCompactHeader ? 36 : 38)
-        let controlSpacing: CGFloat = isCompactHeader ? 7 : 10
+        let controlHeight: CGFloat = (isPhoneWidth || isCompactHeader || isCompactHeight) ? 35 : 38
+        let controlSpacing: CGFloat = (isCompactHeader || isCompactHeight) ? 6 : 10
+        let stackSpacing: CGFloat = isCompactHeight ? 10 : (isShortPortrait ? 12 : ((isPhoneWidth || isDuoRailActive) ? 14 : (isMediumPortrait ? 18 : 26)))
 
-        return VStack(alignment: .leading, spacing: isPhoneWidth ? 16 : 26) {
+        return VStack(alignment: .leading, spacing: stackSpacing) {
             if isPhoneWidth {
                 // iPhone Row 1: Brand + compact utility icons
                 HStack(spacing: 8) {
@@ -437,9 +557,9 @@ struct LibraryView: View {
                 }
 
                 // iPhone Hero Title
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: isShortPortrait ? 4 : 6) {
                     Text("书库")
-                        .font(.system(size: 36, weight: .regular, design: .serif))
+                        .font(.system(size: isShortPortrait ? 32 : 36, weight: .regular, design: .serif))
                         .tracking(-0.9)
                         .foregroundStyle(palette.ink)
 
@@ -526,6 +646,7 @@ struct LibraryView: View {
 
                     Spacer(minLength: 10)
 
+                    if !isDuoRailActive {
                     GlassEffectContainer(spacing: controlSpacing) {
                         HStack(spacing: controlSpacing) {
                             aboutUtilityButton(size: controlHeight)
@@ -587,16 +708,18 @@ struct LibraryView: View {
                             .accessibilityHint("选择 TXT 或 PDF 文件")
                         }
                     }
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 9) {
+                let heroTitleSize: CGFloat = isCompactHeight ? 28 : (isDuoRailActive ? 38 : (isMediumPortrait ? 44 : 52))
+                VStack(alignment: .leading, spacing: (isCompactHeight || isDuoRailActive) ? 4 : 9) {
                     Text("书库")
-                        .font(.system(size: 52, weight: .regular, design: .serif))
-                        .tracking(-1.4)
+                        .font(.system(size: heroTitleSize, weight: .regular, design: .serif))
+                        .tracking(isCompactHeight ? -0.7 : (isDuoRailActive ? -1.0 : -1.4))
                         .foregroundStyle(palette.ink)
 
                     Text(heroSubtitle)
-                        .font(.system(size: 15, weight: .regular))
+                        .font(.system(size: (isCompactHeight || isDuoRailActive) ? 13 : 15, weight: .regular))
                         .foregroundStyle(palette.secondaryInk)
                 }
             }
@@ -796,8 +919,12 @@ struct LibraryView: View {
         }
     }
 
-    private var libraryContent: some View {
-        VStack(alignment: .leading, spacing: 18) {
+    private func libraryContent(
+        isDuoRailActive: Bool,
+        isCompactHeight: Bool = false,
+        isMediumPortrait: Bool = false
+    ) -> some View {
+        VStack(alignment: .leading, spacing: (isDuoRailActive || isCompactHeight) ? 12 : 18) {
             HStack(alignment: .center, spacing: 10) {
                 Text("最近阅读")
                     .font(.system(size: 22, weight: .medium, design: .serif))
@@ -838,7 +965,15 @@ struct LibraryView: View {
                     emptyCategoryState
                 }
             } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
+                LazyVGrid(
+                    columns: gridColumns(
+                        isDuoRailActive: isDuoRailActive,
+                        isCompactHeight: isCompactHeight,
+                        isMediumPortrait: isMediumPortrait
+                    ),
+                    alignment: .leading,
+                    spacing: isCompactHeight ? 16 : (isDuoRailActive ? 20 : 26)
+                ) {
                     ForEach(filteredBooks) { book in
                         bookButton(book)
                     }

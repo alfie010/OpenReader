@@ -865,74 +865,83 @@ struct LibraryWebBrowserView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            browserTopBar
+        DuoAdaptiveShell(
+            background: { theme.pageColor },
+            content: { duo in
+                let isCompactHeight = duo.fullSize.height > 0 && duo.fullSize.height < 520
+                VStack(spacing: 0) {
+                    browserTopBar(isDuoRailActive: duo.isActive, isCompactHeight: isCompactHeight)
 
-            if webController.isLoading && webController.estimatedProgress > 0.01 && webController.estimatedProgress < 0.99 {
-                GeometryReader { barProxy in
-                    Rectangle()
-                        .fill(theme.accentColor)
-                        .frame(width: barProxy.size.width * max(0.05, webController.estimatedProgress), height: 2)
-                }
-                .frame(height: 2)
-            }
-
-            Divider()
-                .overlay(theme.inkColor.opacity(0.08))
-
-            if let doc = activeDocument {
-                importBanner(url: doc.url, kind: doc.kind)
-                Divider()
-                    .overlay(theme.inkColor.opacity(0.08))
-            }
-
-            ZStack {
-                RSSWebViewRepresentable(
-                    url: initialURL,
-                    theme: theme,
-                    controller: webController
-                )
-
-                if let error = webController.loadErrorMessage, !error.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "wifi.exclamationmark")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(theme.secondaryInkColor)
-                        Text("网页加载失败")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(theme.inkColor)
-                        Text(error)
-                            .font(.system(size: 12))
-                            .foregroundStyle(theme.secondaryInkColor)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 320)
-                        Button("重新加载") {
-                            webController.reloadOrStop()
+                    if webController.isLoading && webController.estimatedProgress > 0.01 && webController.estimatedProgress < 0.99 {
+                        GeometryReader { barProxy in
+                            Rectangle()
+                                .fill(theme.accentColor)
+                                .frame(width: barProxy.size.width * max(0.05, webController.estimatedProgress), height: 2)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .frame(height: 2)
                     }
-                    .padding(24)
-                    .background(theme.pageColor.opacity(0.96), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
-                }
 
-                if let toastMessage {
-                    VStack {
-                        Text(toastMessage)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(theme.inkColor)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .liquidGlassCapsule(tint: theme.pageColor.opacity(0.75))
-                            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-                            .padding(.top, 12)
-                        Spacer()
+                    Divider()
+                        .overlay(theme.inkColor.opacity(0.08))
+
+                    if let doc = activeDocument {
+                        importBanner(url: doc.url, kind: doc.kind)
+                        Divider()
+                            .overlay(theme.inkColor.opacity(0.08))
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                    .allowsHitTesting(false)
+
+                    ZStack {
+                        RSSWebViewRepresentable(
+                            url: initialURL,
+                            theme: theme,
+                            controller: webController
+                        )
+
+                        if let error = webController.loadErrorMessage, !error.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "wifi.exclamationmark")
+                                    .font(.system(size: 26, weight: .light))
+                                    .foregroundStyle(theme.secondaryInkColor)
+                                Text("网页加载失败")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(theme.inkColor)
+                                Text(error)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(theme.secondaryInkColor)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: 320)
+                                Button("重新加载") {
+                                    webController.reloadOrStop()
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding(24)
+                            .background(theme.pageColor.opacity(0.96), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                        }
+
+                        if let toastMessage {
+                            VStack {
+                                Text(toastMessage)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(theme.inkColor)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .liquidGlassCapsule(tint: theme.pageColor.opacity(0.75))
+                                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                                    .padding(.top, 12)
+                                Spacer()
+                            }
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .allowsHitTesting(false)
+                        }
+                    }
                 }
+            },
+            rightRail: { _ in
+                duoBrowserRightRail
             }
-        }
+        )
         .background(theme.pageColor.ignoresSafeArea())
         .preferredColorScheme(theme.preferredColorScheme)
         .tint(theme.accentColor)
@@ -958,7 +967,7 @@ struct LibraryWebBrowserView: View {
         }
     }
 
-    private var browserTopBar: some View {
+    private func browserTopBar(isDuoRailActive: Bool, isCompactHeight: Bool = false) -> some View {
         HStack(spacing: 8) {
             Button {
                 dismiss()
@@ -976,6 +985,7 @@ struct LibraryWebBrowserView: View {
             }
             .buttonStyle(.plain)
 
+            if !isDuoRailActive {
             HStack(spacing: 2) {
                 Button {
                     webController.goBack()
@@ -1008,6 +1018,7 @@ struct LibraryWebBrowserView: View {
                         .frame(width: 28, height: 30)
                 }
                 .buttonStyle(.plain)
+            }
             }
 
             HStack(spacing: 6) {
@@ -1044,7 +1055,7 @@ struct LibraryWebBrowserView: View {
             .frame(height: 32)
             .background(theme.inkColor.opacity(0.06), in: Capsule())
 
-            if let currentURL = webController.currentURL {
+            if !isDuoRailActive, let currentURL = webController.currentURL {
                 Button {
                     openURL(currentURL)
                 } label: {
@@ -1059,8 +1070,81 @@ struct LibraryWebBrowserView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, isCompactHeight ? 5 : 8)
         .background(theme.pageColor)
+    }
+
+    private var duoBrowserRightRail: some View {
+        DuoRightActionRail(tint: theme.pageColor.opacity(0.24)) {
+            if let doc = activeDocument {
+                if let imported = importedBookForCurrentDocument {
+                    DuoRailButton(
+                        systemName: "book.open.fill",
+                        label: "立即阅读",
+                        foreground: .white,
+                        filledAccent: theme.accentColor,
+                        iconSize: 14.5
+                    ) {
+                        onOpenImportedBook(imported)
+                    }
+                } else {
+                    DuoRailButton(
+                        systemName: "arrow.down.circle.fill",
+                        label: L10n.fmt("导入 %@", doc.kind.badgeTitle),
+                        foreground: .white,
+                        filledAccent: theme.accentColor,
+                        iconSize: 16,
+                        isDisabled: isImportingDocument
+                    ) {
+                        downloadAndImport(url: doc.url, kind: doc.kind)
+                    }
+                }
+
+                DuoRailDivider(color: theme.inkColor)
+            }
+
+            DuoRailButton(
+                systemName: "chevron.backward",
+                label: "后退",
+                foreground: theme.inkColor,
+                iconSize: 14.5,
+                isDisabled: !webController.canGoBack
+            ) {
+                webController.goBack()
+            }
+
+            DuoRailButton(
+                systemName: "chevron.forward",
+                label: "前进",
+                foreground: theme.inkColor,
+                iconSize: 14.5,
+                isDisabled: !webController.canGoForward
+            ) {
+                webController.goForward()
+            }
+
+            DuoRailButton(
+                systemName: webController.isLoading ? "xmark" : "arrow.clockwise",
+                label: webController.isLoading ? "停止加载" : "刷新网页",
+                foreground: theme.inkColor,
+                iconSize: 14
+            ) {
+                webController.reloadOrStop()
+            }
+
+            if let currentURL = webController.currentURL {
+                DuoRailDivider(color: theme.inkColor)
+
+                DuoRailButton(
+                    systemName: "safari",
+                    label: "在外部浏览器中打开",
+                    foreground: theme.inkColor,
+                    iconSize: 15.5
+                ) {
+                    openURL(currentURL)
+                }
+            }
+        }
     }
 
     private func importBanner(url: URL, kind: WebImportableDocumentKind) -> some View {
