@@ -169,12 +169,15 @@ struct LibraryView: View {
                             onWebSearch: { query in
                                 openWebSearch(for: query)
                             },
-                            isDuoRailActive: duo.isActive
+                            isDuoRailActive: duo.isActive,
+                            isTopBarBesideStatus: duo.isTopBarBesideStatus,
+                            topBarTopPadding: duo.topBarTopPadding(barHeight: 34, fallback: 10),
+                            topBarTrailingClearance: duo.topBarTrailingClearance
                         )
                     } else {
                         GeometryReader { pageGeo in
                             ScrollView {
-                                libraryPage(size: pageGeo.size, isDuoRailActive: duo.isActive)
+                                libraryPage(size: pageGeo.size, duo: duo)
                             }
                             .scrollIndicators(.hidden)
                             .frame(width: pageGeo.size.width, height: pageGeo.size.height)
@@ -470,11 +473,19 @@ struct LibraryView: View {
         }
     }
 
-    private func libraryPage(size: CGSize, isDuoRailActive: Bool = false) -> some View {
+    private func libraryPage(size: CGSize, duo: DuoLayoutContext = .inactive) -> some View {
+        let isDuoRailActive = duo.isActive
+        let isTopBarBesideStatus = duo.isTopBarBesideStatus
+        let isLandscape = size.width > size.height
         let isCompactHeight = size.height < 520
         let isShortPortrait = size.height < 720 && size.height >= size.width
         let isMediumPortrait = !isDuoRailActive && size.width >= 520 && size.width < 740 && size.height > size.width
         let effectiveHorizontalPadding: CGFloat = {
+            if isLandscape {
+                if isCompactHeight { return 22 }
+                if isDuoRailActive { return 30 }
+                return max(horizontalPadding, 28)
+            }
             if isCompactHeight { return 14 }
             if isDuoRailActive { return 18 }
             if isMediumPortrait { return 24 }
@@ -486,6 +497,9 @@ struct LibraryView: View {
         )
 
         let isPhoneWidth = contentWidth < 520
+        let topBarTrailingInset = isTopBarBesideStatus
+            ? max(0, duo.topBarTrailingClearance - effectiveHorizontalPadding)
+            : 0
 
         return VStack(alignment: .leading, spacing: 0) {
             masthead(
@@ -493,7 +507,9 @@ struct LibraryView: View {
                 isDuoRailActive: isDuoRailActive,
                 isCompactHeight: isCompactHeight,
                 isShortPortrait: isShortPortrait,
-                isMediumPortrait: isMediumPortrait
+                isMediumPortrait: isMediumPortrait,
+                isTopBarBesideStatus: isTopBarBesideStatus,
+                topBarTrailingInset: topBarTrailingInset
             )
             .padding(.bottom, isCompactHeight ? 12 : (isShortPortrait ? 16 : (isPhoneWidth ? 22 : (isDuoRailActive ? 18 : (isMediumPortrait ? 26 : 42)))))
 
@@ -509,8 +525,10 @@ struct LibraryView: View {
         }
         .frame(width: contentWidth, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .padding(.top, (isPhoneWidth || isDuoRailActive || isCompactHeight) ? 8 : 14)
-        .padding(.bottom, isCompactHeight ? 18 : 28)
+        .padding(.top, isTopBarBesideStatus
+            ? duo.topBarTopPadding(barHeight: 35, fallback: 14)
+            : (isLandscape ? (isCompactHeight ? 16 : 22) : ((isPhoneWidth || isDuoRailActive || isCompactHeight) ? 8 : 14)))
+        .padding(.bottom, isLandscape ? (isCompactHeight ? 20 : 28) : (isCompactHeight ? 18 : 28))
     }
 
     private func masthead(
@@ -518,7 +536,9 @@ struct LibraryView: View {
         isDuoRailActive: Bool = false,
         isCompactHeight: Bool = false,
         isShortPortrait: Bool = false,
-        isMediumPortrait: Bool = false
+        isMediumPortrait: Bool = false,
+        isTopBarBesideStatus: Bool = false,
+        topBarTrailingInset: CGFloat = 0
     ) -> some View {
         let isPhoneWidth = contentWidth < 520
         let isCompactHeader = contentWidth < 780
@@ -547,11 +567,13 @@ struct LibraryView: View {
 
                     Spacer(minLength: 6)
 
-                    GlassEffectContainer(spacing: 7) {
-                        HStack(spacing: 7) {
-                            aboutUtilityButton(size: 35)
-                            iCloudUtilityButton(size: 35)
-                            settingsUtilityButton(size: 35)
+                    if !isDuoRailActive {
+                        GlassEffectContainer(spacing: 7) {
+                            HStack(spacing: 7) {
+                                aboutUtilityButton(size: 35)
+                                iCloudUtilityButton(size: 35)
+                                settingsUtilityButton(size: 35)
+                            }
                         }
                     }
                 }
@@ -570,61 +592,63 @@ struct LibraryView: View {
                 }
 
                 // iPhone Row 2: Equal-width quick creation & import pills
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Button {
-                            isAddRSSPresented = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "dot.radiowaves.up.forward")
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text("RSS")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .lineLimit(1)
+                if !isDuoRailActive {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button {
+                                isAddRSSPresented = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "dot.radiowaves.up.forward")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("RSS")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .foregroundStyle(palette.ink)
+                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .foregroundStyle(palette.ink)
-                            .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("添加 RSS 订阅")
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("添加 RSS 订阅")
 
-                        Button {
-                            isCreateNotebookPresented = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "square.and.pencil")
-                                    .font(.system(size: 12, weight: .semibold))
-                                Text("笔记")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .lineLimit(1)
+                            Button {
+                                isCreateNotebookPresented = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("笔记")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .foregroundStyle(palette.ink)
+                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .foregroundStyle(palette.ink)
-                            .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("新建手写笔记")
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("新建手写笔记")
 
-                        Button {
-                            isImporterPresented = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                PlusGlyph(size: 10)
-                                Text("导入")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .lineLimit(1)
+                            Button {
+                                isImporterPresented = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    PlusGlyph(size: 10)
+                                    Text("导入")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .foregroundStyle(.white)
+                                .liquidGlassCapsule(tint: palette.accent, interactive: true)
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                            .foregroundStyle(.white)
-                            .liquidGlassCapsule(tint: palette.accent, interactive: true)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("打开文件")
+                            .accessibilityHint("选择 TXT 或 PDF 文件")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("打开文件")
-                        .accessibilityHint("选择 TXT 或 PDF 文件")
                     }
                 }
             } else {
@@ -656,17 +680,25 @@ struct LibraryView: View {
                             Button {
                                 isAddRSSPresented = true
                             } label: {
-                                HStack(spacing: 5) {
+                                if isTopBarBesideStatus {
                                     Image(systemName: "dot.radiowaves.up.forward")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text("RSS")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(palette.ink)
+                                        .frame(width: controlHeight, height: controlHeight)
+                                        .liquidGlassCircle(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                                } else {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "dot.radiowaves.up.forward")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text("RSS")
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                    .padding(.horizontal, isCompactHeader ? 11 : 13)
+                                    .frame(height: controlHeight)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(palette.ink)
+                                    .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                                 }
-                                .padding(.horizontal, isCompactHeader ? 11 : 13)
-                                .frame(height: controlHeight)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(palette.ink)
-                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("添加 RSS 订阅")
@@ -674,17 +706,25 @@ struct LibraryView: View {
                             Button {
                                 isCreateNotebookPresented = true
                             } label: {
-                                HStack(spacing: 5) {
+                                if isTopBarBesideStatus {
                                     Image(systemName: "square.and.pencil")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text(isCompactHeader ? "笔记" : "新建笔记")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(palette.ink)
+                                        .frame(width: controlHeight, height: controlHeight)
+                                        .liquidGlassCircle(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
+                                } else {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "square.and.pencil")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text(isCompactHeader ? "笔记" : "新建笔记")
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                    .padding(.horizontal, isCompactHeader ? 11 : 14)
+                                    .frame(height: controlHeight)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(palette.ink)
+                                    .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                                 }
-                                .padding(.horizontal, isCompactHeader ? 11 : 14)
-                                .frame(height: controlHeight)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(palette.ink)
-                                .liquidGlassCapsule(tint: activeTheme.pageColor.opacity(0.24), interactive: true)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("新建手写笔记")
@@ -694,10 +734,10 @@ struct LibraryView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     PlusGlyph(size: 10)
-                                    Text(isCompactHeader ? "导入" : "打开文件")
+                                    Text((isCompactHeader || isTopBarBesideStatus) ? "导入" : "打开文件")
                                         .font(.system(size: 13.5, weight: .semibold))
                                 }
-                                .padding(.horizontal, isCompactHeader ? 13 : 16)
+                                .padding(.horizontal, (isCompactHeader || isTopBarBesideStatus) ? 12 : 16)
                                 .frame(height: controlHeight)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(.white)
@@ -710,6 +750,7 @@ struct LibraryView: View {
                     }
                     }
                 }
+                .padding(.trailing, topBarTrailingInset)
 
                 let heroTitleSize: CGFloat = isCompactHeight ? 28 : (isDuoRailActive ? 38 : (isMediumPortrait ? 44 : 52))
                 VStack(alignment: .leading, spacing: (isCompactHeight || isDuoRailActive) ? 4 : 9) {
@@ -930,7 +971,9 @@ struct LibraryView: View {
                     .font(.system(size: 22, weight: .medium, design: .serif))
                     .foregroundStyle(palette.ink)
 
-                Spacer(minLength: 8)
+                if !isDuoRailActive {
+                    Spacer(minLength: 8)
+                }
 
                 HStack(spacing: 10) {
                     if hasPDFBooks {
@@ -951,6 +994,10 @@ struct LibraryView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("导出当前视图 PDF 的 BibTeX")
                     }
+                }
+
+                if isDuoRailActive {
+                    Spacer(minLength: 8)
                 }
             }
 

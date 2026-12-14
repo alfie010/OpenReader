@@ -261,7 +261,7 @@ struct FloatingNotebookOverlay: View {
                 .zIndex(0)
             }
         }
-        .background(notebook.paperTone.backgroundColor)
+        .background(theme.pageColor)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)

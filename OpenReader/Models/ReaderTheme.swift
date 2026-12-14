@@ -117,9 +117,40 @@ enum ReaderTypographyPreset: String, CaseIterable, Identifiable {
     }
 }
 
+enum TextLandscapeLayoutMode: String, CaseIterable, Identifiable {
+    /// Current mode: splits a single canonical portrait page into left/right halves in landscape.
+    case splitSinglePage
+    /// Dual full pages: displays two complete vertical pages side by side (left = page N, right = page N+1).
+    case dualFullPages
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .splitSinglePage: L10n.tr("单页分栏")
+        case .dualFullPages: L10n.tr("双页竖排")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .splitSinglePage: L10n.tr("单页拆分左右两栏")
+        case .dualFullPages: L10n.tr("左右各一页完整竖向")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .splitSinglePage: "rectangle.split.2x1"
+        case .dualFullPages: "book.pages"
+        }
+    }
+}
+
 enum ReaderSettingsKeys {
     static let theme = "reader.theme"
     static let typographyPreset = "reader.lineSpacing"
+    static let textLandscapeLayout = "reader.textLandscapeLayout"
 }
 
 enum ReaderFonts {

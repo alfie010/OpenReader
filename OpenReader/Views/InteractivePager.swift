@@ -64,6 +64,18 @@ final class PagerController {
     }
 }
 
+struct TXTSpreadHandwritingDescriptor: Equatable {
+    let primaryPageIndex: Int
+    let primaryMap: TXTPageHandwritingMap?
+    let secondaryPageIndex: Int?
+    let secondaryMap: TXTPageHandwritingMap?
+    let spineScreenX: CGFloat
+
+    var inkScale: CGFloat {
+        primaryMap?.inkScale ?? secondaryMap?.inkScale ?? 1.0
+    }
+}
+
 struct InteractivePager<PageContent: View>: View {
     @Bindable var controller: PagerController
     let isInteractionEnabled: Bool
@@ -75,6 +87,7 @@ struct InteractivePager<PageContent: View>: View {
     var drawingStore: PDFDrawingStore? = nil
     var handwritingController: HandwritingToolController? = nil
     var txtHandwritingMapProvider: ((Int) -> TXTPageHandwritingMap?)? = nil
+    var txtSpreadHandwritingProvider: ((Int) -> TXTSpreadHandwritingDescriptor?)? = nil
     var isHandwritingMode: Bool = false
     var onPencilDrawingStarted: (() -> Void)? = nil
     var onTapIntercept: ((CGPoint) -> Bool)? = nil
@@ -84,6 +97,7 @@ struct InteractivePager<PageContent: View>: View {
     var onMacDragSelection: ((PageLongPressPhase, CGPoint) -> Void)? = nil
     let onCenterTap: () -> Void
     let onPageCommitted: (Int) -> Void
+    var onReachEnd: (() -> Void)? = nil
     @ViewBuilder let content: (Int) -> PageContent
 
     var body: some View {
@@ -99,12 +113,14 @@ struct InteractivePager<PageContent: View>: View {
             drawingStore: drawingStore,
             handwritingController: handwritingController,
             txtHandwritingMapProvider: txtHandwritingMapProvider,
+            txtSpreadHandwritingProvider: txtSpreadHandwritingProvider,
             isHandwritingMode: isHandwritingMode,
             onPencilDrawingStarted: onPencilDrawingStarted,
             onTapIntercept: onTapIntercept,
             onLongPressSelection: onLongPressSelection,
             onCenterTap: onCenterTap,
             onPageCommitted: onPageCommitted,
+            onReachEnd: onReachEnd,
             content: content
         )
         // Recreate UIPageViewController cleanly when switching between
@@ -124,6 +140,7 @@ struct InteractivePager<PageContent: View>: View {
             onTapIntercept: onTapIntercept,
             onCenterTap: onCenterTap,
             onPageCommitted: onPageCommitted,
+            onReachEnd: onReachEnd,
             content: content
         )
         #endif
@@ -336,12 +353,14 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
     let drawingStore: PDFDrawingStore?
     let handwritingController: HandwritingToolController?
     let txtHandwritingMapProvider: ((Int) -> TXTPageHandwritingMap?)?
+    let txtSpreadHandwritingProvider: ((Int) -> TXTSpreadHandwritingDescriptor?)?
     let isHandwritingMode: Bool
     let onPencilDrawingStarted: (() -> Void)?
     let onTapIntercept: ((CGPoint) -> Bool)?
     let onLongPressSelection: ((PageLongPressPhase, CGPoint) -> Void)?
     let onCenterTap: () -> Void
     let onPageCommitted: (Int) -> Void
+    let onReachEnd: (() -> Void)?
     let content: (Int) -> PageContent
 
     var isFingerDrawingActive: Bool {
@@ -381,6 +400,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 recognizer.isEnabled = false
             } else if let pan = recognizer as? UIPanGestureRecognizer {
                 pan.allowedTouchTypes = fingerOnly
+                pan.addTarget(context.coordinator, action: #selector(Coordinator.handleNativePanForEndBoundary(_:)))
                 pageVC.view.removeGestureRecognizer(pan)
                 containerVC.view.addGestureRecognizer(pan)
                 context.coordinator.nativePanRecognizer = pan
@@ -591,7 +611,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         private var loadedCanvasBookID: UUID?
         private var loadedCanvasPageIndex: Int?
         private var loadedCanvasSize: CGSize = .zero
-        private var loadedHandwritingMap: TXTPageHandwritingMap?
+        private var loadedHandwritingDescriptor: TXTSpreadHandwritingDescriptor?
         private var hasLoadedAfterAppear = false
         private var lastUndoToken = 0
         private var lastRedoToken = 0
@@ -602,6 +622,31 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         var lastHandledRequestID: UUID?
         var isTransitioning = false
         var isLongPressActive = false
+        private var lastReachEndNoticeAt: CFTimeInterval = 0
+
+        func notifyReachEndIfNeeded() {
+            guard let onReachEnd = parent.onReachEnd else { return }
+            let now = CFAbsoluteTimeGetCurrent()
+            guard now - lastReachEndNoticeAt >= 0.65 else { return }
+            lastReachEndNoticeAt = now
+            onReachEnd()
+        }
+
+        @objc func handleNativePanForEndBoundary(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .ended || pan.state == .cancelled || pan.state == .failed,
+                  parent.controller.isReady,
+                  parent.isInteractionEnabled,
+                  !isTransitioning,
+                  parent.controller.isLastPage
+            else {
+                return
+            }
+            let dx = pan.translation(in: pan.view).x
+            let vx = pan.velocity(in: pan.view).x
+            if dx < -22 || vx < -200 {
+                notifyReachEndIfNeeded()
+            }
+        }
 
         init(parent: BookCurlPager, usesCenterSpine: Bool) {
             self.parent = parent
@@ -785,8 +830,12 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 return
             }
 
-            if recognizer.direction == .left, !parent.controller.isLastPage {
-                performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
+            if recognizer.direction == .left {
+                if parent.controller.isLastPage {
+                    notifyReachEndIfNeeded()
+                } else {
+                    performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
+                }
             } else if recognizer.direction == .right, !parent.controller.isFirstPage {
                 performProgrammaticTurn(to: parent.controller.currentPage - 1, animated: true)
             }
@@ -849,7 +898,10 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 guard !parent.controller.isFirstPage else { return }
                 performProgrammaticTurn(to: parent.controller.currentPage - 1, animated: true)
             } else if location.x > width - edgeWidth {
-                guard !parent.controller.isLastPage else { return }
+                if parent.controller.isLastPage {
+                    notifyReachEndIfNeeded()
+                    return
+                }
                 performProgrammaticTurn(to: parent.controller.currentPage + 1, animated: true)
             } else {
                 parent.onCenterTap()
@@ -1000,8 +1052,8 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             }
 
             let pageIdx = parent.controller.currentPage
-            let currentMap = parent.txtHandwritingMapProvider?(pageIdx)
-            let inkScale = max(0.5, currentMap?.inkScale ?? 1.0)
+            let currentDescriptor = resolvedDescriptor(forSlot: pageIdx, viewSize: viewSize)
+            let inkScale = max(0.5, currentDescriptor.inkScale)
 
             // Apply ink/eraser tool (scaled proportionally in landscape two-column view)
             let uiColor = UIColor(
@@ -1022,16 +1074,16 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             let pageChanged = loadedCanvasBookID != bookID || loadedCanvasPageIndex != pageIdx
             let sizeChanged = abs(loadedCanvasSize.width - viewSize.width) > 0.5 ||
                 abs(loadedCanvasSize.height - viewSize.height) > 0.5
-            let mapChanged = loadedHandwritingMap != currentMap
+            let descriptorChanged = loadedHandwritingDescriptor != currentDescriptor
 
-            if forceReload || pageChanged || sizeChanged || mapChanged {
-                if !pageChanged && (sizeChanged || mapChanged) && loadedCanvasSize.width > 1 && !canvas.drawing.strokes.isEmpty {
+            if forceReload || pageChanged || sizeChanged || descriptorChanged {
+                if !pageChanged && (sizeChanged || descriptorChanged) && loadedCanvasSize.width > 1 && !canvas.drawing.strokes.isEmpty,
+                   let previousDescriptor = loadedHandwritingDescriptor {
                     persistTXTDrawing(
                         from: canvas,
                         bookID: bookID,
-                        pageIndex: pageIdx,
                         size: loadedCanvasSize,
-                        map: loadedHandwritingMap,
+                        descriptor: previousDescriptor,
                         store: store
                     )
                 }
@@ -1040,9 +1092,9 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 loadTXTDrawing(
                     into: canvas,
                     bookID: bookID,
-                    pageIndex: pageIdx,
+                    slotIndex: pageIdx,
                     size: viewSize,
-                    map: currentMap,
+                    descriptor: currentDescriptor,
                     store: store,
                     controller: controller
                 )
@@ -1063,18 +1115,35 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
                 lastClearToken = controller.clearToken
                 if !canvas.drawing.strokes.isEmpty {
                     canvas.drawing = PKDrawing()
-                    store.savePKDrawingData(nil, bookID: bookID, pageIndex: pageIdx)
+                    store.savePKDrawingData(nil, bookID: bookID, pageIndex: currentDescriptor.primaryPageIndex)
+                    if let secondaryIdx = currentDescriptor.secondaryPageIndex {
+                        store.savePKDrawingData(nil, bookID: bookID, pageIndex: secondaryIdx)
+                    }
                 }
                 syncTXTUndoState(from: canvas, controller: controller)
             }
         }
 
+        private func resolvedDescriptor(forSlot slotIndex: Int, viewSize: CGSize) -> TXTSpreadHandwritingDescriptor {
+            if let provided = parent.txtSpreadHandwritingProvider?(slotIndex) {
+                return provided
+            }
+            let singleMap = parent.txtHandwritingMapProvider?(slotIndex)
+            return TXTSpreadHandwritingDescriptor(
+                primaryPageIndex: slotIndex,
+                primaryMap: singleMap,
+                secondaryPageIndex: nil,
+                secondaryMap: nil,
+                spineScreenX: viewSize.width * 0.5
+            )
+        }
+
         private func loadTXTDrawing(
             into canvas: PKCanvasView,
             bookID: UUID,
-            pageIndex: Int,
+            slotIndex: Int,
             size: CGSize,
-            map: TXTPageHandwritingMap?,
+            descriptor: TXTSpreadHandwritingDescriptor,
             store: PDFDrawingStore,
             controller: HandwritingToolController
         ) {
@@ -1082,22 +1151,34 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             defer { isApplyingCanvasProgrammaticChange = false }
 
             loadedCanvasBookID = bookID
-            loadedCanvasPageIndex = pageIndex
+            loadedCanvasPageIndex = slotIndex
             loadedCanvasSize = size
-            loadedHandwritingMap = map
+            loadedHandwritingDescriptor = descriptor
 
-            if let data = store.pkDrawingData(bookID: bookID, pageIndex: pageIndex),
+            var combinedStrokes: [PKStroke] = []
+
+            if let data = store.pkDrawingData(bookID: bookID, pageIndex: descriptor.primaryPageIndex),
                let canonical = try? PKDrawing(data: data) {
-                if let map {
-                    canvas.drawing = TXTHandwritingTransform.toScreen(canonical, map: map)
+                let mapped: PKDrawing
+                if let map = descriptor.primaryMap {
+                    mapped = TXTHandwritingTransform.toScreen(canonical, map: map)
                 } else {
                     let sx = size.width / TXTCanvasMetrics.canonicalSize.width
                     let sy = size.height / TXTCanvasMetrics.canonicalSize.height
-                    canvas.drawing = canonical.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
+                    mapped = canonical.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
                 }
-            } else {
-                canvas.drawing = PKDrawing()
+                combinedStrokes.append(contentsOf: mapped.strokes)
             }
+
+            if let secondaryIdx = descriptor.secondaryPageIndex,
+               let data = store.pkDrawingData(bookID: bookID, pageIndex: secondaryIdx),
+               let canonical = try? PKDrawing(data: data),
+               let map = descriptor.secondaryMap {
+                let mapped = TXTHandwritingTransform.toScreen(canonical, map: map)
+                combinedStrokes.append(contentsOf: mapped.strokes)
+            }
+
+            canvas.drawing = combinedStrokes.isEmpty ? PKDrawing() : PKDrawing(strokes: combinedStrokes)
             canvas.undoManager?.removeAllActions()
             syncTXTUndoState(from: canvas, controller: controller)
         }
@@ -1105,7 +1186,7 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         func flushCurrentTXTDrawing() {
             guard let canvas = canvasView,
                   let bookID = loadedCanvasBookID ?? parent.handwritingBookID,
-                  let pageIndex = loadedCanvasPageIndex,
+                  let descriptor = loadedHandwritingDescriptor,
                   let store = parent.drawingStore,
                   loadedCanvasSize.width > 1,
                   loadedCanvasSize.height > 1,
@@ -1116,9 +1197,8 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             persistTXTDrawing(
                 from: canvas,
                 bookID: bookID,
-                pageIndex: pageIndex,
                 size: loadedCanvasSize,
-                map: loadedHandwritingMap,
+                descriptor: descriptor,
                 store: store
             )
         }
@@ -1126,24 +1206,52 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
         private func persistTXTDrawing(
             from canvas: PKCanvasView,
             bookID: UUID,
-            pageIndex: Int,
             size: CGSize,
-            map: TXTPageHandwritingMap?,
+            descriptor: TXTSpreadHandwritingDescriptor,
             store: PDFDrawingStore
         ) {
             guard size.width > 1, size.height > 1 else { return }
+
+            if let secondaryIdx = descriptor.secondaryPageIndex,
+               let primaryMap = descriptor.primaryMap,
+               let secondaryMap = descriptor.secondaryMap {
+                let spineX = descriptor.spineScreenX
+                var leftStrokes: [PKStroke] = []
+                var rightStrokes: [PKStroke] = []
+                for stroke in canvas.drawing.strokes {
+                    if stroke.renderBounds.midX < spineX {
+                        leftStrokes.append(stroke)
+                    } else {
+                        rightStrokes.append(stroke)
+                    }
+                }
+                if leftStrokes.isEmpty {
+                    store.savePKDrawingData(nil, bookID: bookID, pageIndex: descriptor.primaryPageIndex)
+                } else {
+                    let canonical = TXTHandwritingTransform.toCanonical(PKDrawing(strokes: leftStrokes), map: primaryMap)
+                    store.savePKDrawingData(canonical.dataRepresentation(), bookID: bookID, pageIndex: descriptor.primaryPageIndex)
+                }
+                if rightStrokes.isEmpty {
+                    store.savePKDrawingData(nil, bookID: bookID, pageIndex: secondaryIdx)
+                } else {
+                    let canonical = TXTHandwritingTransform.toCanonical(PKDrawing(strokes: rightStrokes), map: secondaryMap)
+                    store.savePKDrawingData(canonical.dataRepresentation(), bookID: bookID, pageIndex: secondaryIdx)
+                }
+                return
+            }
+
             if canvas.drawing.strokes.isEmpty {
-                store.savePKDrawingData(nil, bookID: bookID, pageIndex: pageIndex)
+                store.savePKDrawingData(nil, bookID: bookID, pageIndex: descriptor.primaryPageIndex)
             } else {
                 let canonical: PKDrawing
-                if let map {
+                if let map = descriptor.primaryMap {
                     canonical = TXTHandwritingTransform.toCanonical(canvas.drawing, map: map)
                 } else {
                     let sx = TXTCanvasMetrics.canonicalSize.width / size.width
                     let sy = TXTCanvasMetrics.canonicalSize.height / size.height
                     canonical = canvas.drawing.transformed(using: CGAffineTransform(scaleX: sx, y: sy))
                 }
-                store.savePKDrawingData(canonical.dataRepresentation(), bookID: bookID, pageIndex: pageIndex)
+                store.savePKDrawingData(canonical.dataRepresentation(), bookID: bookID, pageIndex: descriptor.primaryPageIndex)
             }
         }
 
@@ -1168,13 +1276,12 @@ private struct BookCurlPager<PageContent: View>: UIViewControllerRepresentable {
             }
             let pageIdx = parent.controller.currentPage
             let size = loadedCanvasSize.width > 1 ? loadedCanvasSize : canvasView.bounds.size
-            let map = loadedHandwritingMap ?? parent.txtHandwritingMapProvider?(pageIdx)
+            let descriptor = loadedHandwritingDescriptor ?? resolvedDescriptor(forSlot: pageIdx, viewSize: size)
             persistTXTDrawing(
                 from: canvasView,
                 bookID: bookID,
-                pageIndex: pageIdx,
                 size: size,
-                map: map,
+                descriptor: descriptor,
                 store: store
             )
             syncTXTUndoState(from: canvasView, controller: controller)
@@ -1200,6 +1307,7 @@ private struct MacBookFlipPager<PageContent: View>: View {
     let onTapIntercept: ((CGPoint) -> Bool)?
     let onCenterTap: () -> Void
     let onPageCommitted: (Int) -> Void
+    let onReachEnd: (() -> Void)?
     @ViewBuilder let content: (Int) -> PageContent
 
     @Environment(\.colorScheme) private var colorScheme
@@ -1486,8 +1594,13 @@ private struct MacBookFlipPager<PageContent: View>: View {
                     let threshold = max(28, width * 0.05)
                     let wantsNext = scrollAccumX < -threshold || (scrollAccumX < -12 && scrollLastDeltaX < -7)
                     let wantsPrevious = scrollAccumX > threshold || (scrollAccumX > 12 && scrollLastDeltaX > 7)
-                    if wantsNext, !controller.isLastPage {
-                        finishTurn(to: controller.currentPage + 1)
+                    if wantsNext {
+                        if controller.isLastPage {
+                            snapBackCurrentTurn()
+                            onReachEnd?()
+                        } else {
+                            finishTurn(to: controller.currentPage + 1)
+                        }
                     } else if wantsPrevious, !controller.isFirstPage {
                         finishTurn(to: controller.currentPage - 1)
                     } else {
@@ -1521,9 +1634,13 @@ private struct MacBookFlipPager<PageContent: View>: View {
             case .vertical:
                 if !scrollCommittedTurn && !isAnimating {
                     let verticalThreshold: CGFloat = 48
-                    if scrollAccumY <= -verticalThreshold, !controller.isLastPage {
+                    if scrollAccumY <= -verticalThreshold {
                         scrollCommittedTurn = true
-                        finishTurn(to: controller.currentPage + 1)
+                        if controller.isLastPage {
+                            onReachEnd?()
+                        } else {
+                            finishTurn(to: controller.currentPage + 1)
+                        }
                     } else if scrollAccumY >= verticalThreshold, !controller.isFirstPage {
                         scrollCommittedTurn = true
                         finishTurn(to: controller.currentPage - 1)
@@ -1552,9 +1669,13 @@ private struct MacBookFlipPager<PageContent: View>: View {
             guard now - lastDiscreteWheelTime >= 0.24 else { return }
             let dominant = abs(event.deltaX) > abs(event.deltaY) ? event.deltaX : event.deltaY
             guard abs(dominant) >= 1 else { return }
-            if dominant < 0, !controller.isLastPage {
+            if dominant < 0 {
                 lastDiscreteWheelTime = now
-                finishTurn(to: controller.currentPage + 1)
+                if controller.isLastPage {
+                    onReachEnd?()
+                } else {
+                    finishTurn(to: controller.currentPage + 1)
+                }
             } else if dominant > 0, !controller.isFirstPage {
                 lastDiscreteWheelTime = now
                 finishTurn(to: controller.currentPage - 1)

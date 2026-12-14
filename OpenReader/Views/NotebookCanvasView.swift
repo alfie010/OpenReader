@@ -413,6 +413,7 @@ struct NotebookAlignedMarkdownLayer: View {
             .padding(.bottom, metrics.bottomInset)
             .frame(width: pageSize.width, height: pageSize.height, alignment: .topLeading)
             .clipped()
+            .environment(\.colorScheme, tone.isDark ? .dark : .light)
         }
     }
 }
@@ -466,7 +467,7 @@ struct NotebookHandwrittenPagePreview: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
+                .strokeBorder(paperTone.inkColor.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
         }
         .shadow(
             color: Color.black.opacity(paperTone.isDark ? 0.34 : 0.11),
@@ -781,7 +782,7 @@ struct NotebookPageCanvasView: View {
                         .overlay {
                             if showsPaperCardChrome {
                                 RoundedRectangle(cornerRadius: paperCornerRadius, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
+                                    .strokeBorder(paperTone.inkColor.opacity(paperTone.isDark ? 0.16 : 0.10), lineWidth: 0.8)
                             }
                         }
                         .shadow(

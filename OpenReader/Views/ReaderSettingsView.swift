@@ -43,6 +43,7 @@ struct ReaderSettingsView: View {
 
     @AppStorage(ReaderSettingsKeys.theme) private var themeRawValue: String = ReaderTheme.paper.rawValue
     @AppStorage(ReaderSettingsKeys.typographyPreset) private var typographyPresetRawValue: String = ReaderTypographyPreset.normal.rawValue
+    @AppStorage(ReaderSettingsKeys.textLandscapeLayout) private var textLandscapeLayoutRawValue: String = TextLandscapeLayoutMode.splitSinglePage.rawValue
     @AppStorage("library.viewMode") private var libraryViewModeRawValue: String = LibraryViewMode.compact.rawValue
     @AppStorage(AppLanguageKeys.preference) private var appLanguageRawValue: String = AppLanguage.system.rawValue
     @State private var isLLMSettingsPresented = false
@@ -54,6 +55,10 @@ struct ReaderSettingsView: View {
 
     private var typographyPreset: ReaderTypographyPreset {
         ReaderTypographyPreset(rawValue: typographyPresetRawValue) ?? .normal
+    }
+
+    private var textLandscapeLayout: TextLandscapeLayoutMode {
+        TextLandscapeLayoutMode(rawValue: textLandscapeLayoutRawValue) ?? .splitSinglePage
     }
 
     private var libraryViewMode: LibraryViewMode {
@@ -146,6 +151,10 @@ struct ReaderSettingsView: View {
             Rectangle().fill(cardDividerColor).frame(height: 0.6)
 
             typographySection
+
+            Rectangle().fill(cardDividerColor).frame(height: 0.6)
+
+            textLandscapeLayoutSection
 
             Rectangle().fill(cardDividerColor).frame(height: 0.6)
 
@@ -303,6 +312,57 @@ struct ReaderSettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(preset.title)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private var textLandscapeLayoutSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("TXT 横屏布局")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(theme.inkColor)
+
+                Spacer()
+
+                Text(textLandscapeLayout.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.secondaryInkColor)
+            }
+
+            GlassEffectContainer(spacing: 7) {
+                HStack(spacing: 7) {
+                    ForEach(TextLandscapeLayoutMode.allCases) { mode in
+                        let isSelected = textLandscapeLayout == mode
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                textLandscapeLayoutRawValue = mode.rawValue
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: mode.systemImage)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text(mode.title)
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(
+                                isSelected
+                                    ? theme.pageColor
+                                    : theme.secondaryInkColor
+                            )
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 33)
+                            .liquidGlassCapsule(
+                                tint: isSelected ? theme.inkColor : nil,
+                                interactive: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(mode.title)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }

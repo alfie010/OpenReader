@@ -16,11 +16,13 @@ nonisolated struct TextPageLayout: Hashable, Sendable {
     let size: CGSize
     let columnCount: Int
     let gutter: CGFloat
+    let fillsVerticalHeight: Bool
 
-    init(size: CGSize, columnCount: Int, gutter: CGFloat = 0) {
+    init(size: CGSize, columnCount: Int, gutter: CGFloat = 0, fillsVerticalHeight: Bool = false) {
         self.size = size
         self.columnCount = max(1, columnCount)
         self.gutter = max(0, gutter)
+        self.fillsVerticalHeight = fillsVerticalHeight
         if self.columnCount > 1 {
             let usableWidth = max(1, self.size.width - CGFloat(self.columnCount - 1) * self.gutter)
             columnWidth = usableWidth / CGFloat(self.columnCount)

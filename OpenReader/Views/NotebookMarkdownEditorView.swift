@@ -61,20 +61,24 @@ struct NotebookMarkdownEditorView: View {
     @State private var didCopyMarkdown = false
     @FocusState private var isEditorFocused: Bool
 
+    private var editorSurfaceColor: Color {
+        theme.pageColor
+    }
+
     private var surfaceInkColor: Color {
-        paperTone.inkColor
+        theme.inkColor
     }
 
     private var surfaceSecondaryInkColor: Color {
-        paperTone.inkColor.opacity(paperTone.isDark ? 0.62 : 0.56)
+        theme.secondaryInkColor
     }
 
     private var surfaceDividerColor: Color {
-        paperTone.inkColor.opacity(paperTone.isDark ? 0.14 : 0.10)
+        theme.inkColor.opacity(theme == .night ? 0.14 : 0.10)
     }
 
     private var surfaceControlFill: Color {
-        paperTone.inkColor.opacity(paperTone.isDark ? 0.10 : 0.055)
+        theme.inkColor.opacity(theme == .night ? 0.11 : 0.055)
     }
 
     private var characterCount: Int {
@@ -129,7 +133,8 @@ struct NotebookMarkdownEditorView: View {
                 contentStage(isSideBySide: isSideBySide)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .background(paperTone.backgroundColor)
+            .background(editorSurfaceColor)
+            .environment(\.colorScheme, theme == .night ? .dark : .light)
             .onAppear {
                 loadCurrentPageFromStore()
             }
@@ -322,11 +327,13 @@ struct NotebookMarkdownEditorView: View {
                 .font(.system(size: isCompactContainer ? 13.5 : 15))
                 .lineSpacing(5)
                 .foregroundStyle(surfaceInkColor)
+                .tint(theme.accentColor)
                 .padding(.horizontal, isCompactContainer ? 10 : 18)
                 .padding(.vertical, isCompactContainer ? 8 : 14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .background(paperTone.backgroundColor)
+        .background(editorSurfaceColor)
+        .environment(\.colorScheme, theme == .night ? .dark : .light)
     }
 
     private var handwrittenPreviewPane: some View {

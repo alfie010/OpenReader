@@ -397,6 +397,65 @@ final class CoreTextPageGeometry {
                     ColumnSnapshot(rect: col1, lines: rightSnapshots)
                 ]
             )
+        } else if renderLayout.fillsVerticalHeight {
+            let lastLineBottom: CGFloat = {
+                if let last = canonicalLines.last {
+                    return max(canonicalSize.height, last.topY + last.rawAscent + last.rawDescent)
+                }
+                return canonicalSize.height
+            }()
+            let contentH = max(1, lastLineBottom)
+            let rawSX = renderLayout.size.width / canonicalSize.width
+            let maxFitSY = renderLayout.size.height / contentH
+            let sX = min(rawSX, maxFitSY)
+            let sY = min(maxFitSY, sX * 1.55)
+            let offsetX = max(0, (renderLayout.size.width - canonicalSize.width * sX) * 0.5)
+            let offsetY = max(0, (renderLayout.size.height - contentH * sY) * 0.45)
+
+            var snapshots: [LineSnapshot] = []
+            snapshots.reserveCapacity(canonicalLines.count)
+            for item in canonicalLines {
+                let drawOriginX = offsetX + item.originX * sX
+                let drawTopY = offsetY + item.topY * sY
+                let scaledAscent = item.rawAscent * sX
+                let scaledDescent = item.rawDescent * sX
+                let baselineY = drawTopY + scaledAscent
+                let viewRect = CGRect(
+                    x: drawOriginX,
+                    y: drawTopY,
+                    width: item.rawWidth * sX,
+                    height: max(1, scaledAscent + scaledDescent)
+                )
+                snapshots.append(
+                    LineSnapshot(
+                        line: item.line,
+                        drawOriginX: drawOriginX,
+                        baselineY: baselineY,
+                        glyphScale: sX,
+                        ascent: scaledAscent,
+                        descent: scaledDescent,
+                        localRange: item.localRange,
+                        trimmedLocalEnd: item.trimmedLocalEnd,
+                        viewRect: viewRect
+                    )
+                )
+            }
+
+            let transform = CGAffineTransform(scaleX: sX, y: sY)
+                .concatenating(CGAffineTransform(translationX: offsetX, y: offsetY))
+            let colRect = CGRect(origin: .zero, size: renderLayout.size)
+            return CoreTextPageGeometry(
+                pageRange: pageRange,
+                pageSize: renderLayout.size,
+                canonicalSize: canonicalSize,
+                splitY: splitY,
+                isSplitTwoColumn: false,
+                localSpineX: renderLayout.size.width * 0.5,
+                localTopTransform: transform,
+                localBottomTransform: transform,
+                inkScale: sX,
+                columns: [ColumnSnapshot(rect: colRect, lines: snapshots)]
+            )
         } else {
             let s = min(
                 1.0,

@@ -94,12 +94,14 @@ struct NotebookEditorView: View {
                         let contentWidth = (isShowingLibrarySidebar && isLandscapeSidebar)
                             ? max(320, fullSize.width - leftSidebarWidth - 12)
                             : fullSize.width
-                        let isTwoRowTopBar = contentWidth < 540 && !isCompactHeight && !duo.isActive
+                        let isTwoRowTopBar = contentWidth < 540 && !isCompactHeight && !duo.isActive && !duo.isTopBarBesideStatus
 
                         if inputMode == .handwriting {
                             GeometryReader { stageProxy in
                                 let stageSize = stageProxy.size
-                                let topInset: CGFloat = isTwoRowTopBar ? 94 : (isCompactHeight ? 46 : (duo.isActive ? 54 : 64))
+                                let topInset: CGFloat = duo.isTopBarBesideStatus
+                                    ? 72
+                                    : (isTwoRowTopBar ? 94 : (isCompactHeight ? 46 : (duo.isActive ? 54 : 64)))
                                 let bottomInset: CGFloat = isCompactHeight ? 56 : (duo.isActive ? 68 : 76)
                                 let sideInset: CGFloat = (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 14 : 24
                                 let availW = max(220, stageSize.width - sideInset * 2)
@@ -149,17 +151,17 @@ struct NotebookEditorView: View {
                             .overlay {
                                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                                     .strokeBorder(
-                                        Color.primary.opacity(notebook.paperTone.isDark ? 0.16 : 0.10),
+                                        theme.inkColor.opacity(theme == .night ? 0.16 : 0.10),
                                         lineWidth: 0.8
                                     )
                             }
                             .shadow(
-                                color: Color.black.opacity(notebook.paperTone.isDark ? 0.36 : 0.10),
+                                color: Color.black.opacity(theme == .night ? 0.42 : 0.10),
                                 radius: 18,
                                 y: 8
                             )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.top, isTwoRowTopBar ? 88 : (isCompactHeight ? 44 : (duo.isActive ? 48 : 58)))
+                            .padding(.top, duo.isTopBarBesideStatus ? 68 : (isTwoRowTopBar ? 88 : (isCompactHeight ? 44 : (duo.isActive ? 48 : 58))))
                             .padding(.horizontal, (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 10 : 16)
                             .padding(.bottom, isCompactHeight ? 56 : (duo.isActive ? 66 : 76))
                             .zIndex(0)
@@ -169,16 +171,18 @@ struct NotebookEditorView: View {
                         VStack {
                             topBar(
                                 for: notebook,
-                                availableWidth: contentWidth,
+                                availableWidth: duo.isTopBarBesideStatus ? max(320, contentWidth - duo.topBarTrailingClearance) : contentWidth,
                                 isCompactHeight: isCompactHeight,
-                                isDuoRailActive: duo.isActive
+                                isDuoRailActive: duo.isActive,
+                                isBesideStatus: duo.isTopBarBesideStatus
                             )
+                            .padding(.trailing, duo.isTopBarBesideStatus ? max(0, duo.topBarTrailingClearance - 16) : 0)
                             Spacer()
                             bottomBar(for: notebook)
                         }
                         .padding(.horizontal, (duo.isActive || isCompactHeight || isTwoRowTopBar) ? 10 : 16)
-                        .padding(.top, (duo.isActive || isCompactHeight) ? 6 : 10)
-                        .padding(.bottom, (duo.isActive || isCompactHeight) ? 6 : 14)
+                        .padding(.top, duo.isTopBarBesideStatus ? duo.topBarTopPadding(barHeight: 34, fallback: 10) : ((duo.isActive || isCompactHeight) ? 6 : 10))
+                        .padding(.bottom, (duo.isActive || isCompactHeight || duo.isTopBarBesideStatus) ? 10 : 14)
                         .zIndex(2)
                     } else {
                         VStack(spacing: 12) {
@@ -231,7 +235,8 @@ struct NotebookEditorView: View {
                             )
                             .frame(width: min(300, fullSize.width * 0.78))
                             .padding(.leading, 10)
-                            .padding(.vertical, 10)
+                            .padding(.top, duo.isTopBarBesideStatus ? 20 : 10)
+                            .padding(.bottom, 10)
 
                             Spacer()
                         }
@@ -294,13 +299,14 @@ struct NotebookEditorView: View {
         for notebook: ReaderNotebook,
         availableWidth: CGFloat,
         isCompactHeight: Bool = false,
-        isDuoRailActive: Bool = false
+        isDuoRailActive: Bool = false,
+        isBesideStatus: Bool = false
     ) -> some View {
-        let isPhoneBar = availableWidth < 540 && !isCompactHeight && !isDuoRailActive
-        let isWideBar = availableWidth >= 900
-        let isCompactBar = availableWidth < 820 || isCompactHeight
-        let isIconOnlyBack = availableWidth < 740 || isCompactHeight
-        let controlHeight: CGFloat = isCompactHeight ? 34 : 36
+        let isPhoneBar = availableWidth < 540 && !isCompactHeight && !isDuoRailActive && !isBesideStatus
+        let isWideBar = availableWidth >= 900 && !isBesideStatus
+        let isCompactBar = availableWidth < 820 || isCompactHeight || isBesideStatus
+        let isIconOnlyBack = availableWidth < 740 || isCompactHeight || isBesideStatus
+        let controlHeight: CGFloat = (isCompactHeight || isBesideStatus) ? 34 : 36
 
         return Group {
             if isPhoneBar {

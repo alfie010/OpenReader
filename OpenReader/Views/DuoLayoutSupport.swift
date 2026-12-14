@@ -25,6 +25,12 @@ struct DuoLayoutContext: Equatable {
     let isActive: Bool
     /// True when the vertical rail is shown in a compact-height posture (e.g. closed landscape `466 pt` tall).
     let isCompactRail: Bool
+    /// True on iPhone Duo unfolded landscape (`951×669 pt`), where the right-edge system status bar
+    /// overlaps wide content unless explicitly hidden.
+    let isUnfoldedDuoLandscape: Bool
+    /// True on iPhone Duo unfolded portrait (`669×951 pt`) where the time & Wi-Fi cluster sit only in
+    /// the top-right corner, leaving the top-left/center open so the top toolbar sits side-by-side with the time.
+    let isTopBarBesideStatus: Bool
     /// True when horizontal margins should be symmetrically balanced to keep content 100% physically centered
     /// (both in Duo vertical-rail mode AND in any landscape posture with asymmetric camera/status safe areas).
     let usesSymmetricHorizontalCentering: Bool
@@ -33,17 +39,45 @@ struct DuoLayoutContext: Equatable {
     let statusOnTrailingEdge: Bool
     let leadingGlobalGap: CGFloat
     let trailingGlobalGap: CGFloat
+    let topGlobalGap: CGFloat
+    let bottomGlobalGap: CGFloat
 
     static let inactive = DuoLayoutContext(
         isActive: false,
         isCompactRail: false,
+        isUnfoldedDuoLandscape: false,
+        isTopBarBesideStatus: false,
         usesSymmetricHorizontalCentering: false,
         safeAreaInsets: EdgeInsets(),
         fullSize: .zero,
         statusOnTrailingEdge: false,
         leadingGlobalGap: 0,
-        trailingGlobalGap: 0
+        trailingGlobalGap: 0,
+        topGlobalGap: 0,
+        bottomGlobalGap: 0
     )
+
+    var isLandscape: Bool {
+        fullSize.width > fullSize.height
+    }
+
+    /// True across all 4 postures of iPhone Duo (unfolded landscape/portrait & closed landscape/portrait),
+    /// and false on macOS, iPad, and regular iPhones.
+    var isDuoDevice: Bool {
+        isActive || isTopBarBesideStatus
+    }
+
+    /// Trailing clearance reserved for the top-right time + Wi-Fi cluster in Duo portrait.
+    var topBarTrailingClearance: CGFloat {
+        isTopBarBesideStatus ? 132 : 0
+    }
+
+    /// Top padding from the physical screen top edge that vertically centers a toolbar of `barHeight`
+    /// alongside the iPhone Duo portrait status cluster (measured centerY ≈ 43.3 pt).
+    func topBarTopPadding(barHeight: CGFloat, fallback: CGFloat = 6) -> CGFloat {
+        guard isTopBarBesideStatus else { return fallback }
+        return max(8, (43.3 - barHeight * 0.5).rounded())
+    }
 
     /// Width of the sleek vertical Liquid Glass button rail on the right edge.
     var railWidth: CGFloat { isCompactRail ? 42 : 48 }
@@ -72,13 +106,14 @@ struct DuoLayoutContext: Equatable {
         return isCompactRail ? 14 : 24
     }
 
-    /// Symmetric horizontal margin applied to BOTH leading and trailing edges of the main content
-    /// (measured from the full physical screen edges), guaranteeing exact 50% physical centering
-    /// while leaving clean breathing room beside the right vertical button rail or asymmetric sensor bar.
+    /// Symmetric horizontal margin applied to BOTH leading and trailing edges of the main content:
+    /// - On iPhone Duo (`isActive == true`): ZERO added side padding — content spans the full
+    ///   physical screen width edge-to-edge (100% centered), while the Liquid Glass action rail
+    ///   floats directly over the right edge of the content.
+    /// - On other landscape devices with hardware cutouts (e.g. Dynamic Island): symmetric safe-area margin.
     var symmetricHorizontalMargin: CGFloat {
         if isActive {
-            let railOuterSpan = railTrailingEdgePadding + railWidth + (isCompactRail ? 12 : 16)
-            return max(safeAreaInsets.leading, safeAreaInsets.trailing, railOuterSpan, isCompactRail ? 64 : 76)
+            return max(leadingGlobalGap, trailingGlobalGap)
         }
         if usesSymmetricHorizontalCentering {
             return max(safeAreaInsets.leading, safeAreaInsets.trailing)
@@ -100,6 +135,27 @@ struct DuoLayoutContext: Equatable {
             return max(0, symmetricHorizontalMargin - trailingGlobalGap)
         }
         return max(0, safeAreaInsets.trailing - trailingGlobalGap)
+    }
+
+    /// Top padding to apply inside the full-bleed stage:
+    /// - iPhone Duo portrait (`isTopBarBesideStatus`): ZERO top inset so the top toolbar aligns
+    ///   directly beside the top-right time & Wi-Fi cluster and book pages extend edge-to-edge.
+    /// - All other postures: preserves standard top safe-area inset.
+    var contentTopInset: CGFloat {
+        if isTopBarBesideStatus {
+            return 0
+        }
+        return max(0, safeAreaInsets.top - topGlobalGap)
+    }
+
+    /// Bottom padding to apply inside the full-bleed stage:
+    /// - iPhone Duo: ZERO bottom padding across all postures so content extends cleanly to the bottom edge.
+    /// - iPad / regular iPhone: preserves standard bottom safe-area inset for the home indicator.
+    var contentBottomInset: CGFloat {
+        if isDuoDevice {
+            return 0
+        }
+        return max(0, safeAreaInsets.bottom - bottomGlobalGap)
     }
 
     static func resolve(
@@ -128,11 +184,18 @@ struct DuoLayoutContext: Equatable {
         let hasSystemVerticalEdge = (toolbarVerticalEdge != nil)
         let horizontalSafeDiff = abs(safeAreaInsets.trailing - safeAreaInsets.leading)
         let isUnfoldedDuoDimensions = width >= 680 && height >= 480
+        // Uniquely matches iPhone Duo unfolded landscape (`951×669 pt`, invariant to status bar visibility;
+        // regular iPhones are <= 440 pt tall in landscape, iPads are >= 744 pt tall in landscape).
+        let isUnfoldedDuoLandscape = width > height && width >= 820 && height >= 560 && height < 720
 
         // Activate vertical right rail whenever iOS reports a vertical toolbar edge (any Duo posture/orientation
-        // with side status chrome), or as a fallback on unfolded Duo asymmetric dimensions.
-        let isActive = hasSystemVerticalEdge || (horizontalSafeDiff >= 34 && isUnfoldedDuoDimensions)
+        // with side status chrome), on unfolded Duo landscape, or as a fallback on asymmetric Duo dimensions.
+        let isActive = hasSystemVerticalEdge || isUnfoldedDuoLandscape || (horizontalSafeDiff >= 34 && isUnfoldedDuoDimensions)
         let isCompactRail = isActive && height < 520
+
+        // Detect iPhone Duo unfolded portrait (`669×951 pt`): portrait width >= 560 with tall top safe area
+        // (unlike regular iPhone width <= 466 or iPad top safe area == 24 pt).
+        let isTopBarBesideStatus = !isActive && height > width && width >= 560 && safeAreaInsets.top >= 52
 
         // Keep content 100% physically centered in Duo rail mode AND in any landscape posture
         // where one side has a larger safe area (e.g. closed Duo landscape or iPhone Dynamic Island landscape).
@@ -148,27 +211,37 @@ struct DuoLayoutContext: Equatable {
 
         let leadingGap = fullGlobalFrame.width > 0 ? fullGlobalFrame.minX : 0
         let trailingGap = fullGlobalFrame.width > 0 ? (width - fullGlobalFrame.maxX) : 0
+        let topGap = fullGlobalFrame.height > 0 ? fullGlobalFrame.minY : 0
+        let bottomGap = fullGlobalFrame.height > 0 ? (height - fullGlobalFrame.maxY) : 0
 
         return DuoLayoutContext(
             isActive: isActive,
             isCompactRail: isCompactRail,
+            isUnfoldedDuoLandscape: isUnfoldedDuoLandscape,
+            isTopBarBesideStatus: isTopBarBesideStatus,
             usesSymmetricHorizontalCentering: usesSymmetricCentering,
             safeAreaInsets: safeAreaInsets,
             fullSize: CGSize(width: width, height: height),
             statusOnTrailingEdge: statusOnTrailing,
             leadingGlobalGap: leadingGap,
-            trailingGlobalGap: trailingGap
+            trailingGlobalGap: trailingGap,
+            topGlobalGap: topGap,
+            bottomGlobalGap: bottomGap
         )
         #else
         return DuoLayoutContext(
             isActive: false,
             isCompactRail: false,
+            isUnfoldedDuoLandscape: false,
+            isTopBarBesideStatus: false,
             usesSymmetricHorizontalCentering: false,
             safeAreaInsets: safeAreaInsets,
             fullSize: fullGlobalFrame.size,
             statusOnTrailingEdge: false,
             leadingGlobalGap: 0,
-            trailingGlobalGap: 0
+            trailingGlobalGap: 0,
+            topGlobalGap: 0,
+            bottomGlobalGap: 0
         )
         #endif
     }
@@ -247,19 +320,21 @@ struct DuoAdaptiveShell<Background: View, Content: View, RightRail: View>: View 
 
                 ZStack {
                     content(duo)
+                        .padding(.top, duo.contentTopInset)
                         .padding(.leading, duo.contentLeadingInset)
                         .padding(.trailing, duo.contentTrailingInset)
+                        .padding(.bottom, duo.contentBottomInset)
                         .frame(width: fullProxy.size.width, height: fullProxy.size.height)
 
                     if duo.isActive {
                         HStack(spacing: 0) {
                             Spacer(minLength: 0)
                             VStack(spacing: 0) {
-                                Spacer(minLength: duo.railTopClearance)
+                                Spacer(minLength: duo.isUnfoldedDuoLandscape ? 16 : duo.railTopClearance)
                                 rightRail(duo)
                                     .environment(\.duoRailCompact, duo.isCompactRail)
-                                Spacer(minLength: duo.isCompactRail ? 12 : 24)
                             }
+                            .padding(.bottom, duo.isCompactRail ? 54 : 68)
                             .padding(.trailing, duo.railTrailingPaddingInStage)
                         }
                         .frame(width: fullProxy.size.width, height: fullProxy.size.height)
@@ -270,8 +345,11 @@ struct DuoAdaptiveShell<Background: View, Content: View, RightRail: View>: View 
                         .zIndex(20)
                     }
                 }
+                #if os(iOS)
+                .statusBarHidden(duo.isUnfoldedDuoLandscape)
+                #endif
             }
-            .ignoresSafeArea(.container, edges: .horizontal)
+            .ignoresSafeArea(.container, edges: [.horizontal, .top, .bottom])
         }
     }
 }
@@ -328,7 +406,7 @@ struct DuoRailButton: View {
         let resolvedIconSize: CGFloat = isCompact ? max(13, iconSize - 1.5) : iconSize
 
         Button(action: action) {
-            ZStack(alignment: .topTrailing) {
+            ZStack {
                 if let filledAccent {
                     Circle()
                         .fill(filledAccent)
@@ -340,7 +418,8 @@ struct DuoRailButton: View {
                     .foregroundStyle(filledAccent != nil ? Color.white : foreground)
                     .frame(width: hitSize, height: hitSize)
                     .contentShape(Circle())
-
+            }
+            .overlay(alignment: .topTrailing) {
                 if let badgeColor {
                     Circle()
                         .fill(badgeColor)

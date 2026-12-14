@@ -870,7 +870,7 @@ struct LibraryWebBrowserView: View {
             content: { duo in
                 let isCompactHeight = duo.fullSize.height > 0 && duo.fullSize.height < 520
                 VStack(spacing: 0) {
-                    browserTopBar(isDuoRailActive: duo.isActive, isCompactHeight: isCompactHeight)
+                    browserTopBar(duo: duo, isCompactHeight: isCompactHeight)
 
                     if webController.isLoading && webController.estimatedProgress > 0.01 && webController.estimatedProgress < 0.99 {
                         GeometryReader { barProxy in
@@ -967,21 +967,31 @@ struct LibraryWebBrowserView: View {
         }
     }
 
-    private func browserTopBar(isDuoRailActive: Bool, isCompactHeight: Bool = false) -> some View {
-        HStack(spacing: 8) {
+    private func browserTopBar(duo: DuoLayoutContext, isCompactHeight: Bool = false) -> some View {
+        let isDuoRailActive = duo.isActive
+        let isTopBarBesideStatus = duo.isTopBarBesideStatus
+        return HStack(spacing: 8) {
             Button {
                 dismiss()
             } label: {
-                HStack(spacing: 4) {
+                if isTopBarBesideStatus {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Text("书库")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.inkColor)
+                        .frame(width: 32, height: 32)
+                        .background(theme.inkColor.opacity(0.06), in: Circle())
+                } else {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("书库")
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(theme.inkColor)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(theme.inkColor.opacity(0.06), in: Capsule())
                 }
-                .foregroundStyle(theme.inkColor)
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(theme.inkColor.opacity(0.06), in: Capsule())
             }
             .buttonStyle(.plain)
 
@@ -1069,8 +1079,10 @@ struct LibraryWebBrowserView: View {
                 .help("在外部浏览器中打开")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, isCompactHeight ? 5 : 8)
+        .padding(.leading, 12)
+        .padding(.trailing, isTopBarBesideStatus ? duo.topBarTrailingClearance : 12)
+        .padding(.top, isTopBarBesideStatus ? duo.topBarTopPadding(barHeight: 32, fallback: 8) : (isCompactHeight ? 5 : 8))
+        .padding(.bottom, isCompactHeight ? 5 : 8)
         .background(theme.pageColor)
     }
 

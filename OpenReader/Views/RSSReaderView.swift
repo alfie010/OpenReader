@@ -659,7 +659,10 @@ struct RSSReaderView: View {
                             canDockAISidebar: canDockAISidebar,
                             isPhoneWidth: isPhoneWidth,
                             isCompactHeight: isCompactHeight,
-                            isDuoRailActive: duo.isActive
+                            isDuoRailActive: duo.isActive,
+                            isTopBarBesideStatus: duo.isTopBarBesideStatus,
+                            topBarTopPadding: duo.topBarTopPadding(barHeight: 34, fallback: 10),
+                            topBarTrailingClearance: duo.topBarTrailingClearance
                         )
 
                         Divider()
@@ -745,6 +748,7 @@ struct RSSReaderView: View {
                         }
                     )
                     .frame(width: min(320, geo.size.width * 0.82))
+                    .padding(.top, duo.isTopBarBesideStatus ? 16 : 0)
                     .transition(.move(edge: .leading))
                 }
             }
@@ -794,7 +798,7 @@ struct RSSReaderView: View {
                 #if os(macOS)
                 .padding(.top, 12)
                 #else
-                .padding(.top, 64)
+                .padding(.top, duo.isTopBarBesideStatus ? 76 : 64)
                 #endif
             }
             .onChange(of: isTwoPane) { _, wide in
@@ -972,11 +976,14 @@ struct RSSReaderView: View {
         canDockAISidebar: Bool,
         isPhoneWidth: Bool,
         isCompactHeight: Bool = false,
-        isDuoRailActive: Bool = false
+        isDuoRailActive: Bool = false,
+        isTopBarBesideStatus: Bool = false,
+        topBarTopPadding: CGFloat = 10,
+        topBarTrailingClearance: CGFloat = 0
     ) -> some View {
         let isRefreshing = library.rssStore.isRefreshing(feedID)
         let activeArticle = selectedArticle ?? (isTwoPane ? filteredArticles.first : nil)
-        let btnSize: CGFloat = (isPhoneWidth || isCompactHeight) ? 34 : 36
+        let btnSize: CGFloat = (isPhoneWidth || isCompactHeight || isTopBarBesideStatus) ? 34 : 36
 
         return HStack(spacing: isPhoneWidth ? 8 : 10) {
             GlassEffectContainer(spacing: 6) {
@@ -1137,7 +1144,7 @@ struct RSSReaderView: View {
                                 }
                             }
                             .foregroundStyle(theme.inkColor)
-                            .frame(width: 36, height: 36)
+                            .frame(width: btnSize, height: btnSize)
                             .liquidGlassCircle(interactive: true)
                         }
                         .buttonStyle(.plain)
@@ -1152,7 +1159,7 @@ struct RSSReaderView: View {
                                 Image(systemName: "checkmark.circle")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(theme.inkColor)
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: btnSize, height: btnSize)
                                     .liquidGlassCircle(interactive: true)
                             }
                             .buttonStyle(.plain)
@@ -1173,7 +1180,7 @@ struct RSSReaderView: View {
                                 Image(systemName: "sparkles")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(isAISidebarActive ? theme.pageColor : theme.accentColor)
-                                    .frame(width: 36, height: 36)
+                                    .frame(width: btnSize, height: btnSize)
                                     .liquidGlassCircle(
                                         tint: isAISidebarActive ? theme.accentColor : nil,
                                         interactive: true
@@ -1189,7 +1196,7 @@ struct RSSReaderView: View {
                             Image(systemName: "gearshape")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(theme.inkColor)
-                                .frame(width: 36, height: 36)
+                                .frame(width: btnSize, height: btnSize)
                                 .liquidGlassCircle(interactive: true)
                         }
                         .buttonStyle(.plain)
@@ -1199,8 +1206,10 @@ struct RSSReaderView: View {
             }
             }
         }
-        .padding(.horizontal, isPhoneWidth ? 12 : 16)
-        .padding(.vertical, (isPhoneWidth || isCompactHeight) ? 6 : 10)
+        .padding(.leading, isPhoneWidth ? 12 : 16)
+        .padding(.trailing, isTopBarBesideStatus ? topBarTrailingClearance : (isPhoneWidth ? 12 : 16))
+        .padding(.top, isTopBarBesideStatus ? topBarTopPadding : ((isPhoneWidth || isCompactHeight) ? 6 : 10))
+        .padding(.bottom, (isPhoneWidth || isCompactHeight) ? 6 : 10)
         .background(theme.pageColor.opacity(0.86))
     }
 
